@@ -107,15 +107,22 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     localStorage.clear();
     sessionStorage.clear();
     localStorage.setItem('user', JSON.stringify(adminUser));
+    const pendingMe = new Promise((resolve) => {
+      answerMe = resolve;
+    });
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockReturnValue(
-        new Promise((resolve) => {
-          answerMe = resolve;
-        })
+      vi.fn((url: string) =>
+        url === '/api/auth/me' ? pendingMe : Promise.reject(new Error(`unexpected fetch: ${url}`))
       )
     );
   });
+
+  // The Session check is the only request this scenario may make.
+  function expectOnlySessionCheckFetch() {
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
+  }
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -145,6 +152,8 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
       answerMe({ ok: true, status: 200 });
     });
 
+    expectOnlySessionCheckFetch();
+
     expect(screen.getByTestId('admin-content')).toBeInTheDocument();
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
   });
@@ -157,6 +166,8 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     await act(async () => {
       answerMe({ ok: false, status: 401 });
     });
+
+    expectOnlySessionCheckFetch();
 
     expect(screen.getByTestId('login-page')).toHaveTextContent('login from /admin');
     expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();

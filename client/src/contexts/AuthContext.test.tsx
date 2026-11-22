@@ -85,7 +85,12 @@ describe('AuthContext', () => {
         resolve = res;
         reject = rej;
       });
-      vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          url === '/api/auth/me' ? pending : Promise.reject(new Error(`unexpected fetch: ${url}`))
+        )
+      );
       return { resolve, reject };
     }
 
@@ -175,7 +180,7 @@ describe('AuthContext', () => {
       });
 
       it('should end the session check unauthenticated when /auth/me never answers', async () => {
-        hangingFetch();
+        const fetchMock = hangingFetch();
 
         render(
           <AuthProvider>
@@ -194,6 +199,8 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
         expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
         expect(localStorage.getItem('user')).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
       });
 
       it('should not abort /auth/me once it has answered', async () => {
@@ -218,6 +225,8 @@ describe('AuthContext', () => {
           await vi.advanceTimersByTimeAsync(20_000);
         });
 
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
         expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
         expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
         expect(vi.getTimerCount()).toBe(0);
