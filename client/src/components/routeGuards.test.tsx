@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AuthContext, type User } from '../contexts/AuthContext';
+import { AuthProvider } from '../contexts/AuthProvider';
 import ProtectedRoute from './ProtectedRoute';
 import RequirePermission from './RequirePermission';
 import { ADMIN_PERMISSIONS } from '../utils/adminPermissions';
@@ -96,5 +97,69 @@ describe.each(guards)('$name while the session check is pending', ({ wrap }) => 
     );
 
     expect(screen.getByTestId('admin-content')).toBeInTheDocument();
+  });
+});
+
+describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
+  let answerMe: (res: { ok: boolean; status: number }) => void;
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('user', JSON.stringify(adminUser));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockReturnValue(
+        new Promise((resolve) => {
+          answerMe = resolve;
+        })
+      )
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  function renderReloadedAdminRoute() {
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin']}>
+          <Routes>
+            <Route path="/admin" element={wrap(<div data-testid="admin-content">Admin</div>)} />
+            <Route path="/login" element={<LoginProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+  }
+
+  it('renders the admin content once /auth/me answers 200', async () => {
+    renderReloadedAdminRoute();
+
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();
+
+    await act(async () => {
+      answerMe({ ok: true, status: 200 });
+    });
+
+    expect(screen.getByTestId('admin-content')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
+  });
+
+  it('redirects to /login, keeping the target page, once /auth/me answers 401', async () => {
+    renderReloadedAdminRoute();
+
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
+
+    await act(async () => {
+      answerMe({ ok: false, status: 401 });
+    });
+
+    expect(screen.getByTestId('login-page')).toHaveTextContent('login from /admin');
+    expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();
+    expect(localStorage.getItem('user')).toBeNull();
   });
 });
