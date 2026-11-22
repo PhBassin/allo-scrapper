@@ -12,6 +12,11 @@ export interface User {
 
 interface AuthContextType {
     isAuthenticated: boolean;
+    /**
+     * True while the stored user is being validated against `/api/auth/me`
+     * (the Session check). Guards must not decide while it is true.
+     */
+    isSessionLoading: boolean;
     user: User | null;
     isAdmin: boolean;
     hasPermission: (permission: PermissionName) => boolean;
@@ -21,6 +26,7 @@ interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType>({
     isAuthenticated: false,
+    isSessionLoading: false,
     user: null,
     isAdmin: false,
     hasPermission: () => false,

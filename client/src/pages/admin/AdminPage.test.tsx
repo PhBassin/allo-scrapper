@@ -69,6 +69,7 @@ const fakeAdminUser: User = {
 
 const makeAuthContext = (user: User) => ({
   isAuthenticated: true,
+  isSessionLoading: false,
   token: 'mock-token',
   user,
   isAdmin: user.role_name === 'admin' && user.is_system_role === true,

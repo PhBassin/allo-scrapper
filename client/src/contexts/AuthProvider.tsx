@@ -11,7 +11,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         const savedUser = localStorage.getItem('user');
         return savedUser ? JSON.parse(savedUser) : null;
     });
-    const [sessionChecked, setSessionChecked] = useState(false);
+    // Nothing to validate without a stored user: the Session check is only
+    // pending when a `localStorage` user awaits confirmation by /auth/me.
+    const [sessionChecked, setSessionChecked] = useState(() => user === null);
 
     useEffect(() => {
         localStorage.removeItem('token');
@@ -51,12 +53,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         }
         if (user) {
             validateSession();
-        } else {
-            setSessionChecked(true);
         }
         return () => { cancelled = true; };
     }, []);
 
+    const isSessionLoading = !sessionChecked;
     const isAuthenticated = sessionChecked ? !!user : false;
     const isAdmin = user?.role_name === 'admin' && user?.is_system_role === true;
 
@@ -98,7 +99,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ isAuthenticated, user, isAdmin, hasPermission, login, logout }}>
+        <AuthContext.Provider value={{ isAuthenticated, isSessionLoading, user, isAdmin, hasPermission, login, logout }}>
             {children}
         </AuthContext.Provider>
     );

@@ -7,6 +7,7 @@ import { SettingsContext } from '../contexts/SettingsContext';
 
 const mockAuthContext = {
   isAuthenticated: false,
+  isSessionLoading: false,
   user: null,
   logout: vi.fn(),
   login: vi.fn(),

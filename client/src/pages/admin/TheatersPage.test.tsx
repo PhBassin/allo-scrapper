@@ -73,6 +73,7 @@ vi.mock('../../components/ScrapeProgress', () => ({
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   token: 'mock-token',
   user: { id: 1, username: 'admin', role_id: 1, role_name: 'admin', is_system_role: true, permissions: ['theaters:read', 'theaters:create', 'scraper:trigger'] as PermissionName[] },
   login: vi.fn(),

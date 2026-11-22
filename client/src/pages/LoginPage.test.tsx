@@ -21,6 +21,7 @@ const mockUser = {
 
 const authValue = {
   isAuthenticated: false,
+  isSessionLoading: false,
   token: null,
   user: mockUser,
   isAdmin: false,

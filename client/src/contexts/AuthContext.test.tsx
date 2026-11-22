@@ -28,6 +28,7 @@ function ContextConsumer() {
   return (
     <div>
       <span data-testid="isAuthenticated">{String(ctx.isAuthenticated)}</span>
+      <span data-testid="isSessionLoading">{String(ctx.isSessionLoading)}</span>
       <span data-testid="isAdmin">{String(ctx.isAdmin)}</span>
       <span data-testid="username">{ctx.user?.username ?? ''}</span>
       <span data-testid="role_name">{ctx.user?.role_name ?? ''}</span>
@@ -73,6 +74,111 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
       });
       expect(screen.getByTestId('username').textContent).toBe('operator');
+    });
+  });
+
+  describe('Session check (isSessionLoading)', () => {
+    function deferredFetch() {
+      let resolve!: (res: { ok: boolean }) => void;
+      let reject!: (err: Error) => void;
+      const pending = new Promise<{ ok: boolean }>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending));
+      return { resolve, reject };
+    }
+
+    it('should report a pending session check while /auth/me is in flight for a stored user', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
+
+      await act(async () => {
+        me.resolve({ ok: true });
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+    });
+
+    it('should end the session check unauthenticated when /auth/me answers 401', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.resolve({ ok: false });
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(localStorage.getItem('user')).toBeNull();
+    });
+
+    it('should end the session check unauthenticated when /auth/me fails on the network', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.reject(new Error('network down'));
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+    });
+
+    it('should not report a pending session check when no user is stored', () => {
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('should not report a pending session check even on the first render when no user is stored', () => {
+      const seen: boolean[] = [];
+      function RenderRecorder() {
+        seen.push(useContext(AuthContext).isSessionLoading);
+        return null;
+      }
+
+      render(
+        <AuthProvider>
+          <RenderRecorder />
+        </AuthProvider>
+      );
+
+      expect(seen[0]).toBe(false);
+      expect(seen).not.toContain(true);
     });
   });
 

@@ -7,6 +7,7 @@ import { ReportResumeAction } from './ReportResumeAction.js';
 function authWith(permissions: PermissionName[], isAuthenticated = true) {
   return {
     isAuthenticated,
+    isSessionLoading: false,
     user: isAuthenticated
       ? { id: 1, username: 'op', role_id: 2, role_name: 'operator', is_system_role: true, permissions }
       : null,
