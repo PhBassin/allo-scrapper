@@ -2,6 +2,10 @@ import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { AuthContext, type User } from './AuthContext';
 
+// Upper bound on the Session check: an /auth/me that never answers ends it
+// as a failure instead of keeping the LoadingScreen up indefinitely.
+const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
 interface AuthProviderProps {
     children: ReactNode;
 }
@@ -22,7 +26,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     useEffect(() => {
         let cancelled = false;
+        const controller = new AbortController();
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
         async function validateSession() {
+            timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
             try {
                 const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/)?.[1];
                 const headers: Record<string, string> = {};
@@ -33,6 +40,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                     method: 'GET',
                     credentials: 'include',
                     headers,
+                    signal: controller.signal,
                 });
                 if (!res.ok) {
                     if (!cancelled) {
@@ -46,6 +54,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                     localStorage.removeItem('user');
                 }
             } finally {
+                clearTimeout(timeoutId);
                 if (!cancelled) {
                     setSessionChecked(true);
                 }
@@ -54,7 +63,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         if (user) {
             validateSession();
         }
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            clearTimeout(timeoutId);
+            controller.abort();
+        };
     }, []);
 
     const isSessionLoading = !sessionChecked;

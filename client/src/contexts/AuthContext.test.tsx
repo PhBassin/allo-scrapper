@@ -152,6 +152,91 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
     });
 
+    describe('timeout', () => {
+      // Like a real fetch to an API that accepts the connection but never
+      // answers: it only settles when its signal aborts.
+      function hangingFetch() {
+        const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        return fetchMock;
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        localStorage.setItem('user', JSON.stringify(adminUser));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('should end the session check unauthenticated when /auth/me never answers', async () => {
+        hangingFetch();
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(9_999);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+        expect(localStorage.getItem('user')).toBeNull();
+      });
+
+      it('should not abort /auth/me once it has answered', async () => {
+        let answer!: (res: { ok: boolean }) => void;
+        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean }>>(() =>
+          new Promise((resolve) => {
+            answer = resolve;
+          })
+        );
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+
+        await act(async () => {
+          answer({ ok: true });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(20_000);
+        });
+
+        expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('should clear its timer when unmounted during the session check', () => {
+        hangingFetch();
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+
     it('should not report a pending session check when no user is stored', () => {
       render(
         <AuthProvider>
