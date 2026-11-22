@@ -17,12 +17,18 @@ interface RequirePermissionProps {
  * - anyOf → requires at least one of the listed permissions
  * - allOf → requires all listed permissions
  *
- * Redirects unauthenticated users to /login,
+ * Renders nothing while the Session check is pending (`isSessionLoading`),
+ * then redirects unauthenticated users to /login,
  * and insufficiently-permitted users to / with an error state.
  */
 const RequirePermission: React.FC<RequirePermissionProps> = ({ children, permission, anyOf, allOf }) => {
-    const { isAuthenticated, hasPermission } = useContext(AuthContext);
+    const { isAuthenticated, isSessionLoading, hasPermission } = useContext(AuthContext);
     const location = useLocation();
+
+    // The Session check has not ended yet: neither allow nor redirect.
+    if (isSessionLoading) {
+        return null;
+    }
 
     if (!isAuthenticated) {
         const isSessionExpired = sessionStorage.getItem('auth:expired') === '1';

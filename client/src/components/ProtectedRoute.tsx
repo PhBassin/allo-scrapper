@@ -7,8 +7,13 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-    const { isAuthenticated } = useContext(AuthContext);
+    const { isAuthenticated, isSessionLoading } = useContext(AuthContext);
     const location = useLocation();
+
+    // The Session check has not ended yet: neither allow nor redirect.
+    if (isSessionLoading) {
+        return null;
+    }
 
     if (!isAuthenticated) {
         const isSessionExpired = sessionStorage.getItem('auth:expired') === '1';
