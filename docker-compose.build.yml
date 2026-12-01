@@ -14,7 +14,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-ics}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
