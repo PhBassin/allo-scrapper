@@ -161,10 +161,12 @@ COMMIT;
 
 ### Fresh Install (No Existing Database)
 
+The app builds its **whole schema** itself: an empty PostgreSQL database is all it needs, whether it runs in Docker, on a managed service (RDS, Cloud SQL, Scaleway…), under Kubernetes or in CI. No `init.sql` or other bootstrap script has to be applied first.
+
 When the server starts with a **fresh database**:
 
 1. **Creates `schema_migrations` table**
-2. **Applies all migrations in order** (001 → 007)
+2. **Applies all migrations in order**, starting with `000_baseline.sql`, which creates the base tables (`theaters`, `movies`, `showtimes`, `weekly_programs`, `scrape_reports`) and the `pg_trgm` extension
 3. **Seeds default admin user** (migration 007):
    - Generates random 16-character password
    - Logs password prominently (save it immediately!)
@@ -204,6 +206,8 @@ When the server starts with an **existing database**:
 2. **Compares checksums** of applied migrations (warns if file modified)
 3. **Applies only new migrations** (e.g., if DB has 001-005, applies 006-007)
 4. **Skips admin seeding** if any admin user already exists
+
+A database created before `000_baseline.sql` existed (its base tables came from the former `docker/init.sql`) gets `000_baseline.sql` recorded as applied on the next start, with no change: the baseline does nothing when `showtimes` already exists.
 
 **Output Example (Upgrading from v2.2.0 to v3.1.0):**
 
@@ -247,6 +251,14 @@ If a migration file is **modified after being applied**, you'll see:
 ---
 
 ## Applied Migrations Reference
+
+### 000_baseline.sql
+
+**Issue:** #1375
+
+The base schema that `docker/init.sql` used to create, which the postgres image only ran on an empty data volume: `pg_trgm`, `theaters`, `movies`, `showtimes`, `weekly_programs`, `scrape_reports` and their indexes. It runs only on an empty database (no `showtimes` table) and does nothing otherwise, so a database from before v4.7.0, still holding `cinemas`/`films`, reaches migration 023 untouched.
+
+**Frozen:** never edit it. Schema changes go into new migrations.
 
 ### 001_neutralize_references.sql
 

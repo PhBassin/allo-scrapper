@@ -93,11 +93,9 @@ chmod +x scripts/deploy-update.sh
 
 # Download .env.example
 curl -O https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/.env.example
-
-# Download database initialization script
-mkdir -p docker
-curl -o docker/init.sql https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/docker/init.sql
 ```
+
+No database initialization script is needed: the app creates its whole schema at first start.
 
 ### 3. Configure Environment
 

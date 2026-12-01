@@ -24,8 +24,9 @@ jobs:
     permissions:
       contents: read
 
-    # Real PostgreSQL for the scraper's DB behaviour tests
-    # (scraper/tests/unit/db/*.pg.test.ts). Same version as docker-compose.
+    # Real PostgreSQL for the DB behaviour tests (*.pg.test.ts): the scraper's
+    # queries, and the server's migrations on an empty and on an existing
+    # database. Same version as docker-compose.
     services:
       postgres:
         image: postgres:15-alpine
@@ -71,10 +72,14 @@ jobs:
       - name: Run tests
         run: npm run test:run
         working-directory: server
+        env:
+          SERVER_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
       - name: Check test coverage
         run: npm run test:coverage
         working-directory: server
+        env:
+          SERVER_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
       - name: Scraper tests & coverage
         run: npm run test:coverage

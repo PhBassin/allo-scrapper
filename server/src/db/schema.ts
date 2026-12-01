@@ -24,7 +24,8 @@ export async function initializeDatabase() {
   if (autoMigrate) {
     logger.info('Auto-migration enabled, applying pending migrations...');
     try {
-      await runMigrations(db);
+      // One connection for the whole run: runMigrations holds an advisory lock.
+      await db.withSession((session) => runMigrations(session));
       logger.info('✅ Database initialization complete');
     } catch (error) {
       // Log only the error message to prevent sensitive data exposure

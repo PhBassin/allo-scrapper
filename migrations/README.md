@@ -10,7 +10,7 @@ This directory contains SQL migration scripts for the theater showtimes database
 
 1. **Server starts** → Migration runner checks for pending migrations
 2. **Compares files** in `migrations/` directory with `schema_migrations` table
-3. **Applies pending migrations** in sequential order (001, 002, 003, ...)
+3. **Applies pending migrations** in sequential order (000, 001, 002, ...), under a PostgreSQL advisory lock so that several replicas starting together apply each one once
 4. **Tracks applied migrations** with SHA-256 checksums for integrity verification
 5. **Seeds admin user** if none exists (migration 007)
 
@@ -28,10 +28,13 @@ AUTO_MIGRATE=false
 
 ### Fresh Install Behavior
 
+The app builds its **whole schema** itself, so an empty PostgreSQL database is enough: Docker, managed PostgreSQL (RDS, Cloud SQL, Scaleway…), Kubernetes or CI need no `init.sql` or other bootstrap script.
+
 On a **fresh database** (no tables), the migration runner will:
 
 1. Create `schema_migrations` tracking table
-2. Apply all 7 migrations in order:
+2. Apply all migrations in order, among them:
+   - 000: Baseline schema (`theaters`, `movies`, `showtimes`, `weekly_programs`, `scrape_reports`, `pg_trgm`)
    - 001: Neutralize references (source_url)
    - 002: Add pg_trgm extension for fuzzy search
    - 003: Create users table
@@ -103,6 +106,12 @@ docker compose exec ics-db psql -U postgres -d ics -c "SELECT * FROM schema_migr
 Migrations are numbered sequentially and should be applied in order. Each migration is idempotent (safe to run multiple times).
 
 ## Available Migrations
+
+### 000_baseline.sql
+**Issue:** #1375  
+**Description:** Creates the base schema that `docker/init.sql` used to create (`pg_trgm`, `theaters`, `movies`, `showtimes`, `weekly_programs`, `scrape_reports` and their indexes). Runs only on an empty database (no `showtimes` table); on an existing one it does nothing, so a database from before v4.7.0 (`cinemas`/`films`) still reaches migration 023.
+
+**Frozen:** never edit it — the runner checksums applied migrations. Schema changes go into new migrations.
 
 ### 001_neutralize_references.sql
 **Version:** 2.0.1  
@@ -187,6 +196,8 @@ Migrations are numbered sequentially and should be applied in order. Each migrat
 ### Prerequisites
 - Database backup created
 - Docker containers running
+
+On an **empty database**, apply every file in order, starting with `000_baseline.sql`: it creates the base tables (`theaters`, `movies`, `showtimes`…) that `001` and later migrations expect. The examples below show a single file.
 
 ### Method 1: Using Docker Compose
 

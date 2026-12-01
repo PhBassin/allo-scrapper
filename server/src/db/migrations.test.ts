@@ -6,6 +6,7 @@ import {
   getPendingMigrations,
   applyMigration,
   runMigrations,
+  MIGRATION_LOCK_KEY,
   type Migration,
 } from './migrations.js';
 import fs from 'fs/promises';
@@ -330,6 +331,7 @@ describe('Migration System', () => {
     it('should skip already-applied migrations', async () => {
       // Mock applied migrations
       const mockQuery = vi.fn()
+        .mockResolvedValueOnce({ rows: [{ locked: true }] }) // pg_try_advisory_lock
         .mockResolvedValueOnce({ rows: [] }) // CREATE TABLE schema_migrations
         .mockResolvedValueOnce({ rows: [] }) // CREATE INDEX
         .mockResolvedValueOnce({ rows: [] }) // SELECT for verifyChecksums
@@ -375,6 +377,7 @@ describe('Migration System', () => {
 
       // Mock applied migration with different checksum
       const mockQuery = vi.fn()
+        .mockResolvedValueOnce({ rows: [{ locked: true }] }) // pg_try_advisory_lock
         .mockResolvedValueOnce({ rows: [] }) // CREATE TABLE
         .mockResolvedValueOnce({ rows: [] }) // CREATE INDEX
         .mockResolvedValueOnce({
@@ -420,9 +423,13 @@ describe('Migration System', () => {
 
     it('should stop on migration failure', async () => {
       const mockQuery = vi.fn()
+        .mockResolvedValueOnce({ rows: [{ locked: true }] }) // pg_try_advisory_lock
         .mockResolvedValueOnce({ rows: [] }) // CREATE TABLE
-        .mockResolvedValueOnce({ rows: [] }) // SELECT applied migrations
-        .mockRejectedValueOnce(new Error('SQL error')); // First migration fails
+        .mockResolvedValueOnce({ rows: [] }) // CREATE INDEX
+        .mockResolvedValueOnce({ rows: [] }) // SELECT for verifyChecksums
+        .mockResolvedValueOnce({ rows: [] }) // SELECT for getPendingMigrations
+        .mockRejectedValueOnce(new Error('SQL error')) // First migration fails
+        .mockResolvedValue({ rows: [] }); // ROLLBACK, pg_advisory_unlock
 
       db.query = mockQuery;
 
@@ -440,6 +447,94 @@ describe('Migration System', () => {
         expect.stringContaining('INSERT INTO schema_migrations'),
         expect.arrayContaining(['002_should_not_run.sql', expect.any(String)])
       );
+    });
+
+    it('should hold the advisory lock around the whole run', async () => {
+      const mockQuery = vi.fn().mockImplementation(async (text: string) =>
+        text.includes('pg_try_advisory_lock') ? { rows: [{ locked: true }] } : { rows: [] }
+      );
+      db.query = mockQuery;
+
+      vi.mocked(fs.readdir).mockResolvedValue(['001_initial.sql'] as any);
+      vi.mocked(fs.readFile).mockResolvedValue('-- Migration 001');
+
+      await runMigrations(db);
+
+      const calls = mockQuery.mock.calls;
+      expect(calls[0]).toEqual(['SELECT pg_try_advisory_lock($1) AS locked', [MIGRATION_LOCK_KEY]]);
+      expect(calls[calls.length - 1]).toEqual(['SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]]);
+      const migrationIndex = calls.findIndex((c) => c[0] === '-- Migration 001');
+      expect(migrationIndex).toBeGreaterThan(0);
+      expect(migrationIndex).toBeLessThan(calls.length - 1);
+      // Lock free at once: no blocking wait, no rollback.
+      expect(mockQuery).not.toHaveBeenCalledWith('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+      expect(mockQuery).not.toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    it('should log and wait when another instance holds the lock', async () => {
+      const { logger } = await import('../utils/logger.js');
+      const mockQuery = vi.fn().mockImplementation(async (text: string) =>
+        text.includes('pg_try_advisory_lock') ? { rows: [{ locked: false }] } : { rows: [] }
+      );
+      db.query = mockQuery;
+
+      vi.mocked(fs.readdir).mockResolvedValue([] as any);
+
+      await runMigrations(db);
+
+      const texts = mockQuery.mock.calls.map((c) => c[0] as string);
+      const waitIndex = texts.indexOf('SELECT pg_advisory_lock($1)');
+      expect(waitIndex).toBe(1);
+      expect(texts.findIndex((t) => t.includes('CREATE TABLE IF NOT EXISTS schema_migrations'))).toBeGreaterThan(waitIndex);
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('waiting'));
+    });
+
+    it('should roll back, then release the advisory lock, when a migration fails', async () => {
+      const mockQuery = vi.fn().mockImplementation(async (text: string) => {
+        if (text === 'INVALID SQL;') throw new Error('SQL error');
+        return { rows: [] };
+      });
+      db.query = mockQuery;
+
+      vi.mocked(fs.readdir).mockResolvedValue(['001_failing.sql'] as any);
+      vi.mocked(fs.readFile).mockResolvedValue('INVALID SQL;');
+
+      await expect(runMigrations(db)).rejects.toThrow('SQL error');
+
+      const texts = mockQuery.mock.calls.map((c) => c[0] as string);
+      expect(texts.slice(-2)).toEqual(['ROLLBACK', 'SELECT pg_advisory_unlock($1)']);
+      expect(mockQuery).toHaveBeenLastCalledWith('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+    });
+
+    it('should report the migration error when the rollback fails too', async () => {
+      const mockQuery = vi.fn().mockImplementation(async (text: string) => {
+        if (text === 'INVALID SQL;') throw new Error('SQL error');
+        if (text === 'ROLLBACK') throw new Error('connection lost');
+        return { rows: [] };
+      });
+      db.query = mockQuery;
+
+      vi.mocked(fs.readdir).mockResolvedValue(['001_failing.sql'] as any);
+      vi.mocked(fs.readFile).mockResolvedValue('INVALID SQL;');
+
+      await expect(runMigrations(db)).rejects.toThrow('SQL error');
+      expect(mockQuery).toHaveBeenLastCalledWith('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+    });
+
+    it('should report the migration error, not a failed unlock', async () => {
+      const { logger } = await import('../utils/logger.js');
+      const mockQuery = vi.fn().mockImplementation(async (text: string) => {
+        if (text === 'INVALID SQL;') throw new Error('SQL error');
+        if (text.startsWith('SELECT pg_advisory_unlock')) throw new Error('connection lost');
+        return { rows: [] };
+      });
+      db.query = mockQuery;
+
+      vi.mocked(fs.readdir).mockResolvedValue(['001_failing.sql'] as any);
+      vi.mocked(fs.readFile).mockResolvedValue('INVALID SQL;');
+
+      await expect(runMigrations(db)).rejects.toThrow('SQL error');
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('connection lost'));
     });
   });
 });
