@@ -19,7 +19,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { DB } from './index.js';
-import { applyMigration, runMigrations } from './migrations.js';
+import { applyMigration, createSchemaTable, runMigrations } from './migrations.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../migrations');
@@ -106,6 +106,7 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     // A previous release: the base schema came from docker/init.sql (the
     // baseline's content), run by the postgres image, then 001+ by the runner.
     await client.query(await fs.readFile(path.join(migrationsDir, BASELINE), 'utf8'));
+    await createSchemaTable(db);
     for (const file of (await migrationFiles()).filter((f) => f !== BASELINE)) {
       await applyMigration(db, file);
     }
@@ -135,7 +136,7 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
         id TEXT PRIMARY KEY, film_id INTEGER NOT NULL,
         cinema_id TEXT NOT NULL REFERENCES cinemas(id), date TEXT NOT NULL)`);
 
-    await client.query('CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL)');
+    await createSchemaTable(db);
     await applyMigration(db, BASELINE);
 
     expect(await tables(client)).toEqual(['cinemas', 'schema_migrations', 'showtimes']);

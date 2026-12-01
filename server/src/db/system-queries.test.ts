@@ -80,6 +80,7 @@ describe('System Queries', () => {
       const mockDb: DB = {
         query: vi.fn().mockResolvedValue({
           rows: [
+            { version: '000_baseline.sql' },
             { version: '001_neutralize_references.sql' },
             { version: '002_add_pg_trgm_extension.sql' },
             { version: '003_add_users_table.sql' },
