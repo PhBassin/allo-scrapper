@@ -38,7 +38,7 @@ Before pushing, run the checks in [CONTRIBUTING.md → Before you push](./CONTRI
 ## Architecture (non-obvious)
 
 - **The API does NOT scrape.** API publishes jobs to Redis queue `scrape:jobs`; the scraper microservice consumes them, fetches the source site, and writes results **directly to PostgreSQL**. Progress flows back API-side via Redis pub/sub → SSE → client. **Redis is mandatory.**
-- Migrations: sequential numbered SQL in `migrations/`, idempotent, tracked in `schema_migrations` with SHA-256 checksums. Applied automatically at server startup when `AUTO_MIGRATE=true` (default). On fresh DB a random admin password is logged once. When adding one, use the next number and keep it idempotent (note: some numbers like 017/018 were duplicated historically — verify the real next free number).
+- Migrations: sequential numbered SQL in `migrations/`, idempotent, tracked in `schema_migrations` with SHA-256 checksums. Applied automatically at server startup when `AUTO_MIGRATE=true` (default). On fresh DB a random admin password is logged once. When adding one, use the next number and keep it idempotent (note: some numbers like 017/018 were duplicated historically — verify the real next free number). `000_baseline.sql` is the frozen base schema (sorts first, never edit it); new migrations still take the next free number.
 
 ## Security/code patterns to honor (from `.jules/sentinel.md`)
 

@@ -10,7 +10,7 @@ This directory contains SQL migration scripts for the theater showtimes database
 
 1. **Server starts** → Migration runner checks for pending migrations
 2. **Compares files** in `migrations/` directory with `schema_migrations` table
-3. **Applies pending migrations** in sequential order (001, 002, 003, ...)
+3. **Applies pending migrations** in sequential order (000, 001, 002, ...), under a PostgreSQL advisory lock so that several replicas starting together apply each one once
 4. **Tracks applied migrations** with SHA-256 checksums for integrity verification
 5. **Seeds admin user** if none exists (migration 007)
 
@@ -196,6 +196,8 @@ Migrations are numbered sequentially and should be applied in order. Each migrat
 ### Prerequisites
 - Database backup created
 - Docker containers running
+
+On an **empty database**, apply every file in order, starting with `000_baseline.sql`: it creates the base tables (`theaters`, `movies`, `showtimes`…) that `001` and later migrations expect. The examples below show a single file.
 
 ### Method 1: Using Docker Compose
 
