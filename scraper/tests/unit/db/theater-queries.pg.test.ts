@@ -33,7 +33,7 @@ describe.skipIf(!databaseUrl)('upsertTheater (PostgreSQL)', () => {
     await client.connect();
     await client.query(`CREATE SCHEMA ${schema}`);
     await client.query(`SET search_path TO ${schema}`);
-    // Same columns as the theaters table (docker/init.sql + migrations).
+    // Same columns as the theaters table (migrations/000_baseline.sql + later migrations).
     await client.query(`
       CREATE TABLE theaters (
         id TEXT PRIMARY KEY,

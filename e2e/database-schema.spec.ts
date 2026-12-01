@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
  * 
  * Prerequisites:
  * - Docker containers must be running
- * - Database must be initialized with docker/init.sql or migrations applied
+ * - Database must have the migrations applied (the server does it at startup)
  */
 
 test.describe('Database Schema', () => {

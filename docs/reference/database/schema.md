@@ -739,7 +739,7 @@ See [Database Migrations Guide](./migrations.md) for detailed migration document
 
 ### Index Usage
 
-All indexes are created automatically by migrations or init.sql:
+All indexes are created automatically by migrations (the base tables' ones by `000_baseline.sql`):
 
 - **Primary keys** (`id` columns) - implicit B-tree indexes
 - **Foreign keys** - no automatic indexes (consider adding if joins are slow)
