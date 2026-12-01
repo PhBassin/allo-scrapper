@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { seedTheatersIfEmpty } from './schema.js';
+import { initializeDatabase, seedTheatersIfEmpty } from './schema.js';
 
 // Mock db client
 vi.mock('./internal/client.js', () => ({
   db: {
     query: vi.fn(),
+    withSession: vi.fn(),
   },
+}));
+
+// Mock the migration runner
+vi.mock('./migrations.js', () => ({
+  runMigrations: vi.fn(),
 }));
 
 // Mock fs/promises
@@ -24,6 +30,7 @@ vi.mock('../utils/logger.js', () => ({
 
 import { db } from './internal/client.js';
 import { readFile } from 'fs/promises';
+import { runMigrations } from './migrations.js';
 
 describe('seedTheatersIfEmpty', () => {
   beforeEach(() => {
@@ -80,5 +87,25 @@ describe('seedTheatersIfEmpty', () => {
 
     // Assert: only COUNT was executed (no INSERTs)
     expect(db.query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('initializeDatabase', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Theaters already seeded: only the migration step matters here.
+    vi.mocked(db.query).mockResolvedValue({ rows: [{ count: '1' }], command: '', rowCount: 0, oid: 0, fields: [] } as any);
+  });
+
+  it('runs the migrations on a single session, not on the pool', async () => {
+    // runMigrations holds an advisory lock, which belongs to one connection.
+    const session = { query: vi.fn() };
+    vi.mocked(db.withSession).mockImplementation(async (fn) => fn(session as any));
+
+    await initializeDatabase();
+
+    expect(db.withSession).toHaveBeenCalledTimes(1);
+    expect(runMigrations).toHaveBeenCalledWith(session);
+    expect(runMigrations).not.toHaveBeenCalledWith(db);
   });
 });

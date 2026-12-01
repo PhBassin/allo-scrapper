@@ -216,9 +216,16 @@ async function verifyChecksums(db: MigrationDb, migrationFiles: string[]): Promi
 export async function runMigrations(db: MigrationDb): Promise<void> {
   logger.info('Checking for pending database migrations...');
 
-  await db.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+  await acquireMigrationLock(db);
   try {
     await runPendingMigrations(db);
+  } catch (error) {
+    // A migration that fails between its own BEGIN and COMMIT leaves the
+    // session in an aborted transaction, where the unlock below would fail
+    // and the lock would stay held. ROLLBACK ends it (it only warns when no
+    // transaction is open).
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     try {
       await db.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
@@ -228,6 +235,23 @@ export async function runMigrations(db: MigrationDb): Promise<void> {
       logger.warn(`Could not release the migration lock: ${msg}`);
     }
   }
+}
+
+/**
+ * Take the migration lock, saying so in the logs when another server instance
+ * holds it: the wait has no time limit, since that instance may be applying a
+ * long migration.
+ */
+async function acquireMigrationLock(db: MigrationDb): Promise<void> {
+  const attempt = await db.query<{ locked: boolean }>(
+    'SELECT pg_try_advisory_lock($1) AS locked',
+    [MIGRATION_LOCK_KEY]
+  );
+  if (attempt.rows[0]?.locked === true) return;
+
+  logger.info('Another server instance is applying migrations, waiting for it to finish...');
+  await db.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+  logger.info('Migration lock acquired');
 }
 
 async function runPendingMigrations(db: MigrationDb): Promise<void> {

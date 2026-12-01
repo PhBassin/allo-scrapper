@@ -13,13 +13,13 @@
  * migrations look tables up by name in information_schema and install a
  * database-wide extension, so a schema per test would not isolate them.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import pg from 'pg';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { DB } from './index.js';
-import { applyMigration, createSchemaTable, runMigrations } from './migrations.js';
+import { applyMigration, createSchemaTable, MIGRATION_LOCK_KEY, runMigrations } from './migrations.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../migrations');
@@ -52,7 +52,7 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     await admin?.end();
   });
 
-  async function emptyDatabase(): Promise<{ client: pg.Client; db: DB; connect: () => Promise<DB> }> {
+  async function emptyDatabase(): Promise<{ client: pg.Client; db: DB; connect: () => Promise<DB>; url: string }> {
     const name = `test_migrations_${process.pid}_${Date.now()}_${created.length}`;
     await admin.query(`CREATE DATABASE ${name}`);
     const entry = { name, clients: [] as pg.Client[] };
@@ -67,7 +67,7 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
       return { query: (text: string, params?: unknown[]) => client.query(text, params) } as unknown as DB;
     }
     const db = await connect();
-    return { client: entry.clients[0], db, connect };
+    return { client: entry.clients[0], db, connect, url: url.toString() };
   }
 
   async function migrationFiles(): Promise<string[]> {
@@ -165,5 +165,83 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     expect(applied.rows.map((r) => r.version)).toEqual(await migrationFiles());
     const users = await client.query('SELECT username FROM users');
     expect(users.rows).toEqual([{ username: 'admin' }]);
+  });
+
+  it('frees the lock and the session when a migration fails inside its own transaction', async () => {
+    const { client, db, connect } = await emptyDatabase();
+    // The baseline fails after its own BEGIN, as a real migration file would,
+    // leaving the session in an aborted transaction.
+    const failing = {
+      query: (text: string, params?: unknown[]) =>
+        text.startsWith('-- Migration 000')
+          ? db.query('BEGIN; SELECT 1/0; COMMIT;')
+          : db.query(text, params as never),
+    } as unknown as DB;
+
+    await expect(runMigrations(failing)).rejects.toThrow('division by zero');
+
+    // Same session: usable again (no aborted transaction left).
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    // Another session: the lock is free.
+    const other = await connect();
+    const lock = await other.query('SELECT pg_try_advisory_lock($1) AS locked', [MIGRATION_LOCK_KEY]);
+    expect(lock.rows[0].locked).toBe(true);
+  });
+
+  describe('server startup path (db.withSession on the real pool)', () => {
+    // The pool reads its connection settings when internal/client.js loads:
+    // load a fresh copy pointed at the throwaway database.
+    async function loadServerDb(url: string) {
+      const previous = process.env.DATABASE_URL;
+      process.env.DATABASE_URL = url;
+      vi.resetModules();
+      try {
+        const { db } = await import('./internal/client.js');
+        const { initializeDatabase } = await import('./schema.js');
+        return { db, initializeDatabase };
+      } finally {
+        if (previous === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = previous;
+      }
+    }
+
+    it('applies each migration once when two instances run initializeDatabase together', async () => {
+      const { client, url } = await emptyDatabase();
+      const { db, initializeDatabase } = await loadServerDb(url);
+
+      try {
+        await Promise.all([initializeDatabase(), initializeDatabase()]);
+      } finally {
+        await db.end();
+      }
+
+      const applied = await client.query('SELECT version FROM schema_migrations ORDER BY version');
+      expect(applied.rows.map((r) => r.version)).toEqual(await migrationFiles());
+      const users = await client.query('SELECT username FROM users');
+      expect(users.rows).toEqual([{ username: 'admin' }]);
+    });
+
+    it('closes the connection, and so drops its locks, when the callback fails', async () => {
+      const { url, connect } = await emptyDatabase();
+      const { db } = await loadServerDb(url);
+      const other = await connect();
+
+      try {
+        await expect(
+          db.withSession(async (session) => {
+            await session.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+            throw new Error('callback failed');
+          })
+        ).rejects.toThrow('callback failed');
+
+        // Released to the pool, the connection would keep the lock.
+        await vi.waitFor(async () => {
+          const lock = await other.query('SELECT pg_try_advisory_lock($1) AS locked', [MIGRATION_LOCK_KEY]);
+          expect(lock.rows[0].locked).toBe(true);
+        });
+      } finally {
+        await db.end();
+      }
+    });
   });
 });

@@ -56,12 +56,18 @@ export const db = {
    */
   withSession: async <T>(fn: (session: SessionClient) => Promise<T>): Promise<T> => {
     const client = await pool.connect();
+    // After a failure the session may still hold a lock or an open
+    // transaction: close the connection rather than hand it back to the pool.
+    let discard = false;
     try {
       return await fn({
         query: <R extends pg.QueryResultRow = any>(text: string, params?: any[]) => client.query<R>(text, params),
       });
+    } catch (error) {
+      discard = true;
+      throw error;
     } finally {
-      client.release();
+      client.release(discard);
     }
   },
   // Méthode utilitaire pour fermer la connexion (utile pour les scripts one-off)
