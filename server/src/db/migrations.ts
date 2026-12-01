@@ -10,6 +10,15 @@ import { hashPassword } from '../utils/password.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/** What the migration runner needs from the database: plain queries. */
+export type MigrationDb = Pick<DB, 'query'>;
+
+/**
+ * Key of the advisory lock held by `runMigrations` (any fixed bigint; it only
+ * has to differ from other advisory locks taken on the same database).
+ */
+export const MIGRATION_LOCK_KEY = 7_243_900_001;
+
 /**
  * Calculate SHA-256 checksum for migration file content
  * Used to detect if migration files have been modified after application
@@ -27,7 +36,7 @@ export function calculateChecksum(sql: string): string {
  * 
  * @param db - Database client
  */
-export async function createSchemaTable(db: DB): Promise<void> {
+export async function createSchemaTable(db: MigrationDb): Promise<void> {
   await db.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY,
@@ -85,7 +94,7 @@ async function readMigrationFile(filename: string): Promise<string> {
  * @param db - Database client
  * @returns Array of migration filenames to apply
  */
-export async function getPendingMigrations(db: DB): Promise<string[]> {
+export async function getPendingMigrations(db: MigrationDb): Promise<string[]> {
   // Get all migration files
   const migrationsDir = getMigrationsDir();
   const allFiles = await fs.readdir(migrationsDir);
@@ -119,7 +128,7 @@ export async function getPendingMigrations(db: DB): Promise<string[]> {
  * @param db - Database client
  * @param filename - Migration filename to apply
  */
-export async function applyMigration(db: DB, filename: string): Promise<void> {
+export async function applyMigration(db: MigrationDb, filename: string): Promise<void> {
   logger.info(`Applying migration ${filename}...`);
 
   // Read and execute migration SQL
@@ -165,7 +174,7 @@ export async function applyMigration(db: DB, filename: string): Promise<void> {
  * @param db - Database client
  * @param migrationFiles - All migration files in migrations/ directory
  */
-async function verifyChecksums(db: DB, migrationFiles: string[]): Promise<void> {
+async function verifyChecksums(db: MigrationDb, migrationFiles: string[]): Promise<void> {
   const result = await db.query<{ version: string; checksum: string }>(
     'SELECT version, checksum FROM schema_migrations'
   );
@@ -195,12 +204,33 @@ async function verifyChecksums(db: DB, migrationFiles: string[]): Promise<void> 
 /**
  * Run all pending migrations in order
  * Main entry point for automatic migration system
- * 
- * @param db - Database client
+ *
+ * Holds a PostgreSQL advisory lock for the whole run, so that several server
+ * replicas starting together on the same database apply each migration once:
+ * the others wait, then find nothing pending.
+ *
+ * @param db - A single connection (`db.withSession`): the advisory lock belongs
+ *   to the session that took it, so it must not be a pool whose queries may
+ *   each run on a different connection.
  */
-export async function runMigrations(db: DB): Promise<void> {
+export async function runMigrations(db: MigrationDb): Promise<void> {
   logger.info('Checking for pending database migrations...');
 
+  await db.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+  try {
+    await runPendingMigrations(db);
+  } finally {
+    try {
+      await db.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+    } catch (error) {
+      // Never hide the migration's own error; the lock goes with the session.
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn(`Could not release the migration lock: ${msg}`);
+    }
+  }
+}
+
+async function runPendingMigrations(db: MigrationDb): Promise<void> {
   // Ensure schema_migrations table exists
   await createSchemaTable(db);
 
@@ -246,7 +276,7 @@ export async function runMigrations(db: DB): Promise<void> {
  * 
  * @param db - Database client
  */
-async function handleAdminSeed(db: DB): Promise<void> {
+async function handleAdminSeed(db: MigrationDb): Promise<void> {
   // Check if any admin exists
   const adminCountResult = await db.query<{ count: string }>(
     `SELECT COUNT(*) as count FROM users WHERE role = 'admin'`
@@ -312,7 +342,7 @@ async function handleAdminSeed(db: DB): Promise<void> {
  *
  * @param db - Database client
  */
-async function handleAdminRoleIdSeed(db: DB): Promise<void> {
+async function handleAdminRoleIdSeed(db: MigrationDb): Promise<void> {
   // Get admin role ID
   const adminRoleResult = await db.query<{ id: number }>(
     `SELECT id FROM roles WHERE name = 'admin'`

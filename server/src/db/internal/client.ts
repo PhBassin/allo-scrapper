@@ -24,6 +24,11 @@ interface TransactionClient {
   query: (text: string, params?: any[]) => Promise<pg.QueryResult<any>>;
 }
 
+/** One pooled connection, held for the whole callback (see `db.withSession`). */
+export interface SessionClient {
+  query: <T extends pg.QueryResultRow = any>(text: string, params?: any[]) => Promise<pg.QueryResult<T>>;
+}
+
 // Wrapper pour garder une API similaire si nécessaire, ou on utilise directement pool
 export const db = {
   query: <T extends pg.QueryResultRow = any>(text: string, params?: any[]) => pool.query<T>(text, params),
@@ -40,6 +45,21 @@ export const db = {
       } catch {
       }
       throw error;
+    } finally {
+      client.release();
+    }
+  },
+  /**
+   * Run `fn` on a single connection, outside any transaction. Needed for
+   * session state such as `pg_advisory_lock`, which `db.query` cannot hold:
+   * each `db.query` may run on a different pooled connection.
+   */
+  withSession: async <T>(fn: (session: SessionClient) => Promise<T>): Promise<T> => {
+    const client = await pool.connect();
+    try {
+      return await fn({
+        query: <R extends pg.QueryResultRow = any>(text: string, params?: any[]) => client.query<R>(text, params),
+      });
     } finally {
       client.release();
     }

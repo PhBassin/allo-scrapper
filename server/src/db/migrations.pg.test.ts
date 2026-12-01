@@ -27,7 +27,7 @@ const BASELINE = '000_baseline.sql';
 
 describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
   let admin: pg.Client;
-  const created: { name: string; client: pg.Client }[] = [];
+  const created: { name: string; clients: pg.Client[] }[] = [];
 
   beforeAll(async () => {
     admin = new pg.Client({ connectionString: databaseUrl });
@@ -35,26 +35,39 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
   });
 
   afterEach(async () => {
-    for (const { name, client } of created.splice(0)) {
-      await client.end();
-      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    // Each database is dropped even when a step for another one fails, so a
+    // broken connection never leaves throwaway databases behind.
+    const errors: unknown[] = [];
+    for (const { name, clients } of created.splice(0)) {
+      for (const client of clients) {
+        await client.end().catch((error: unknown) => errors.push(error));
+      }
+      // WITH (FORCE) also ends a connection a failed client.end() left open.
+      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch((error: unknown) => errors.push(error));
     }
+    if (errors.length > 0) throw errors[0];
   });
 
   afterAll(async () => {
     await admin?.end();
   });
 
-  async function emptyDatabase(): Promise<{ client: pg.Client; db: DB }> {
+  async function emptyDatabase(): Promise<{ client: pg.Client; db: DB; connect: () => Promise<DB> }> {
     const name = `test_migrations_${process.pid}_${Date.now()}_${created.length}`;
     await admin.query(`CREATE DATABASE ${name}`);
+    const entry = { name, clients: [] as pg.Client[] };
+    created.push(entry);
     const url = new URL(databaseUrl!);
     url.pathname = `/${name}`;
-    const client = new pg.Client({ connectionString: url.toString() });
-    await client.connect();
-    created.push({ name, client });
-    const db = { query: (text: string, params?: unknown[]) => client.query(text, params) } as unknown as DB;
-    return { client, db };
+    // Another connection to the same database, as a second server replica has.
+    async function connect(): Promise<DB> {
+      const client = new pg.Client({ connectionString: url.toString() });
+      entry.clients.push(client);
+      await client.connect();
+      return { query: (text: string, params?: unknown[]) => client.query(text, params) } as unknown as DB;
+    }
+    const db = await connect();
+    return { client: entry.clients[0], db, connect };
   }
 
   async function migrationFiles(): Promise<string[]> {
@@ -140,5 +153,17 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     await applyMigration(db, BASELINE);
 
     expect(await tables(client)).toEqual(['cinemas', 'schema_migrations', 'showtimes']);
+  });
+
+  it('applies each migration once when two replicas start together', async () => {
+    const { client, db, connect } = await emptyDatabase();
+    const secondReplica = await connect();
+
+    await Promise.all([runMigrations(db), runMigrations(secondReplica)]);
+
+    const applied = await client.query('SELECT version FROM schema_migrations ORDER BY version');
+    expect(applied.rows.map((r) => r.version)).toEqual(await migrationFiles());
+    const users = await client.query('SELECT username FROM users');
+    expect(users.rows).toEqual([{ username: 'admin' }]);
   });
 });
