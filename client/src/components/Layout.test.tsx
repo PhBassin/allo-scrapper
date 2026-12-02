@@ -231,3 +231,25 @@ describe('Layout - Header navigation changes', () => {
     });
   });
 });
+
+describe('Layout - Visitor login link', () => {
+  const visitorAuthContext = { ...mockNonAdminAuthContext, isAuthenticated: false };
+
+  it('points the "Connexion" link to /login', () => {
+    renderWithProviders(visitorAuthContext);
+
+    expect(screen.getByRole('link', { name: 'Connexion' })).toHaveAttribute('href', '/login');
+  });
+
+  // A full page load lets the Cloudflare rule on /login challenge the visitor;
+  // a client-side route change never reaches Cloudflare.
+  it('lets the browser load /login instead of routing client-side', () => {
+    renderWithProviders(visitorAuthContext);
+    const link = screen.getByRole('link', { name: 'Connexion' });
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(click);
+
+    expect(click.defaultPrevented).toBe(false);
+  });
+});
