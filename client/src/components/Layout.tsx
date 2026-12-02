@@ -74,12 +74,13 @@ function Header({ appName, logo, isAuthenticated, username, hasAdminAccess, onLo
             {isAuthenticated ? (
               <UserMenu username={username} onLogout={onLogout} />
             ) : (
-              <Link
-                to="/login"
+              // A plain <a> forces a full page load so the Cloudflare rule on /login can challenge the visitor.
+              <a
+                href="/login"
                 className="text-sm bg-primary text-black hover:bg-yellow-500 font-medium px-4 py-2 rounded transition"
               >
                 Connexion
-              </Link>
+              </a>
             )}
           </nav>
         </div>
