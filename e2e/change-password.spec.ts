@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 
 test.describe('Change Password Flow', () => {
     // Helper function to login
@@ -9,6 +9,40 @@ test.describe('Change Password Flow', () => {
         await page.fill('#password', password);
         await page.click('button[type="submit"]');
         await page.waitForSelector('[data-testid="user-menu-button"]', { timeout: 10000 });
+    }
+
+    // Admin calls through the API. The login plants the session cookies in
+    // `request`; every API write also needs the double-submit CSRF header.
+    async function adminApi(request: APIRequestContext) {
+        const loginResponse = await request.post('/api/auth/login', {
+            data: { username: 'admin', password: 'admin' },
+        });
+        expect(loginResponse.ok()).toBeTruthy();
+        const { cookies } = await request.storageState();
+        const csrfToken = cookies.find((cookie) => cookie.name === 'csrf_token')?.value;
+        expect(csrfToken).toBeTruthy();
+        const headers = { 'X-CSRF-Token': csrfToken as string };
+
+        return {
+            async createUser(username: string, password: string): Promise<number> {
+                const rolesResponse = await request.get('/api/roles');
+                expect(rolesResponse.ok()).toBeTruthy();
+                const roles: { id: number; name: string }[] = (await rolesResponse.json()).data;
+                const role = roles.find((candidate) => candidate.name !== 'admin');
+                expect(role).toBeDefined();
+
+                const response = await request.post('/api/users', {
+                    headers,
+                    data: { username, password, role_id: role!.id },
+                });
+                expect(response.status()).toBe(201);
+                return (await response.json()).data.id;
+            },
+            async deleteUser(id: number): Promise<void> {
+                const response = await request.delete(`/api/users/${id}`, { headers });
+                expect(response.ok()).toBeTruthy();
+            },
+        };
     }
 
     test('unauthenticated users cannot access change password page', async ({ page }) => {
@@ -49,11 +83,9 @@ test.describe('Change Password Flow', () => {
         await expect(page.locator('button').filter({ hasText: /Cancel/i })).toBeVisible();
 
         // Check password requirements are shown
-        await expect(page.locator('text=At least 8 characters')).toBeVisible();
-        await expect(page.locator('text=One uppercase letter')).toBeVisible();
-        await expect(page.locator('text=One lowercase letter')).toBeVisible();
-        await expect(page.locator('text=One number')).toBeVisible();
-        await expect(page.locator('text=One special character')).toBeVisible();
+        await expect(page.locator('text=At least 12 characters')).toBeVisible();
+        await expect(page.locator('text=At most 128 characters')).toBeVisible();
+        await expect(page.locator('text=One uppercase letter')).toHaveCount(0);
     });
 
     test('shows error when passwords do not match', async ({ page }) => {
@@ -62,8 +94,8 @@ test.describe('Change Password Flow', () => {
         await page.waitForLoadState('networkidle');
 
         await page.fill('#currentPassword', 'admin');
-        await page.fill('#newPassword', 'NewPass123!');
-        await page.fill('#confirmPassword', 'DifferentPass123!');
+        await page.fill('#newPassword', 'new cinema passphrase');
+        await page.fill('#confirmPassword', 'other cinema passphrase');
         await page.click('button[type="submit"]');
 
         // Should show error message
@@ -81,7 +113,7 @@ test.describe('Change Password Flow', () => {
         await page.click('button[type="submit"]');
 
         // Should show password strength error
-        await expect(page.locator('text=/Password must be at least 8 characters/i')).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=/Password must be at least 12 characters/i')).toBeVisible({ timeout: 5000 });
     });
 
     test('shows error when current password is incorrect', async ({ page }) => {
@@ -90,63 +122,67 @@ test.describe('Change Password Flow', () => {
         await page.waitForLoadState('networkidle');
 
         await page.fill('#currentPassword', 'WrongPassword123!');
-        await page.fill('#newPassword', 'NewPass123!');
-        await page.fill('#confirmPassword', 'NewPass123!');
+        await page.fill('#newPassword', 'new cinema passphrase');
+        await page.fill('#confirmPassword', 'new cinema passphrase');
         await page.click('button[type="submit"]');
 
         // Should show error from API
         await expect(page.locator('text=/Current password is incorrect/i')).toBeVisible({ timeout: 10000 });
     });
 
-    test('successfully changes password and allows login with new password', async ({ page }) => {
-        // Step 1: Login with default credentials
-        await login(page, 'admin', 'admin');
+    // The password policy refuses 'admin' as a new password, so this test must
+    // not change the admin's password: it could never put it back, and every
+    // later test logging in as admin/admin would fail. It works on a throwaway
+    // user, created and deleted through the API, instead.
+    test('successfully changes password and allows login with new password', async ({ page, request }) => {
+        const admin = await adminApi(request);
+        const username = `pwchange${Date.now() % 10_000_000}`;
+        const initialPassword = 'first cinema passphrase';
+        const newPassword = 'second cinema passphrase';
+        const userId = await admin.createUser(username, initialPassword);
 
-        // Step 2: Navigate to change password page
-        await page.goto('/change-password');
-        await page.waitForLoadState('networkidle');
+        try {
+            // Step 1: Login as the throwaway user
+            await login(page, username, initialPassword);
 
-        // Step 3: Fill form with valid data
-        const newPassword = 'NewAdminPass123!';
-        await page.fill('#currentPassword', 'admin');
-        await page.fill('#newPassword', newPassword);
-        await page.fill('#confirmPassword', newPassword);
-        await page.click('button[type="submit"]');
+            // Step 2: Navigate to change password page
+            await page.goto('/change-password');
+            await page.waitForLoadState('networkidle');
 
-        // Step 4: Wait for success message
-        await expect(page.locator('text=/Password changed successfully/i')).toBeVisible({ timeout: 10000 });
+            // Step 3: Fill form with valid data
+            await page.fill('#currentPassword', initialPassword);
+            await page.fill('#newPassword', newPassword);
+            await page.fill('#confirmPassword', newPassword);
+            await page.click('button[type="submit"]');
 
-        // Step 5: Verify form is cleared
-        await expect(page.locator('#currentPassword')).toHaveValue('');
-        await expect(page.locator('#newPassword')).toHaveValue('');
-        await expect(page.locator('#confirmPassword')).toHaveValue('');
+            // Step 4: Wait for success message
+            await expect(page.locator('text=/Password changed successfully/i')).toBeVisible({ timeout: 10000 });
 
-        // Step 6: Logout
-        await page.click('[data-testid="user-menu-button"]');
-        await page.click('[data-testid="logout-button"]');
-        await page.waitForLoadState('networkidle');
+            // Step 5: Verify form is cleared
+            await expect(page.locator('#currentPassword')).toHaveValue('');
+            await expect(page.locator('#newPassword')).toHaveValue('');
+            await expect(page.locator('#confirmPassword')).toHaveValue('');
 
-        // Step 7: Try to login with old password (should fail)
-        await page.goto('/login');
-        await page.fill('#username', 'admin');
-        await page.fill('#password', 'admin');
-        await page.click('button[type="submit"]');
-        await expect(page.locator('text=/Invalid credentials/i')).toBeVisible({ timeout: 5000 });
+            // Step 6: Logout
+            await page.click('[data-testid="user-menu-button"]');
+            await page.click('[data-testid="logout-button"]');
+            await page.waitForLoadState('networkidle');
 
-        // Step 8: Login with new password (should succeed)
-        await page.fill('#username', 'admin');
-        await page.fill('#password', newPassword);
-        await page.click('button[type="submit"]');
-        await expect(page.locator('[data-testid="user-menu-button"]')).toBeVisible({ timeout: 10000 });
+            // Step 7: Try to login with old password (should fail)
+            await page.goto('/login');
+            await page.fill('#username', username);
+            await page.fill('#password', initialPassword);
+            await page.click('button[type="submit"]');
+            await expect(page.locator('text=/Invalid credentials/i')).toBeVisible({ timeout: 5000 });
 
-        // Step 9: Reset password back to 'admin' for other tests
-        await page.goto('/change-password');
-        await page.waitForLoadState('networkidle');
-        await page.fill('#currentPassword', newPassword);
-        await page.fill('#newPassword', 'admin');
-        await page.fill('#confirmPassword', 'admin');
-        await page.click('button[type="submit"]');
-        await expect(page.locator('text=/Password changed successfully/i')).toBeVisible({ timeout: 10000 });
+            // Step 8: Login with new password (should succeed)
+            await page.fill('#username', username);
+            await page.fill('#password', newPassword);
+            await page.click('button[type="submit"]');
+            await expect(page.locator('[data-testid="user-menu-button"]')).toBeVisible({ timeout: 10000 });
+        } finally {
+            await admin.deleteUser(userId);
+        }
     });
 
     test('cancel button navigates back to home page', async ({ page }) => {
