@@ -1,14 +1,49 @@
+import { readFileSync } from 'node:fs';
+
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * The common-password blocklist, read once when this module loads. The file
+ * sits next to this module: `src/utils/` under tsx and vitest, `dist/utils/`
+ * in a build (the server `build` script copies it there). Loading eagerly
+ * makes a build that lost the file fail at startup instead of silently
+ * accepting every password.
+ */
+const COMMON_PASSWORDS_FILE = new URL('./common-passwords.txt', import.meta.url);
+
+function loadCommonPasswords(file: URL): ReadonlySet<string> {
+  const entries = new Set<string>();
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const entry = normalizeForComparison(line);
+    if (entry && !entry.startsWith('#')) {
+      entries.add(entry);
+    }
+  }
+  return entries;
+}
+
+/** Trim and lowercase, so comparisons ignore case and surrounding spaces. */
+function normalizeForComparison(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+const COMMON_PASSWORDS = loadCommonPasswords(COMMON_PASSWORDS_FILE);
+
+/** True when the password is on the embedded common-password blocklist. */
+export function isCommonPassword(password: string): boolean {
+  return COMMON_PASSWORDS.has(normalizeForComparison(password));
+}
 
 /**
  * Check a password that is being set (account creation, self-service change,
  * admin reset). Never called on login: existing hashes are not re-checked.
  *
- * Follows NIST SP 800-63B: length only, no composition rules. Length counts
- * Unicode code points, so a passphrase in any script gets the same budget.
- * The minimum ignores surrounding spaces (so a run of spaces is not a
- * password); the maximum counts the raw value.
+ * Follows NIST SP 800-63B: length plus a blocklist of common passwords, no
+ * composition rules. Length counts Unicode code points, so a passphrase in
+ * any script gets the same budget. The minimum ignores surrounding spaces
+ * (so a run of spaces is not a password); the maximum counts the raw value.
+ * The blocklist comparison ignores case and surrounding spaces.
  *
  * Takes `unknown` because callers pass request-body values: anything that is
  * not a string is refused here instead of throwing further down.
@@ -24,6 +59,9 @@ export function validatePasswordStrength(password: unknown): string | null {
   }
   if ([...password].length > PASSWORD_MAX_LENGTH) {
     return `Password must be at most ${PASSWORD_MAX_LENGTH} characters`;
+  }
+  if (isCommonPassword(password)) {
+    return 'This password is too common, choose another one';
   }
   return null;
 }

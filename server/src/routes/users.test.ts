@@ -363,6 +363,22 @@ describe('User Management Routes', () => {
       expect(response.body.error).toBe('Username and password are required');
     });
 
+    it('should reject a common password', async () => {
+      const response = await request(app)
+        .post('/api/users')
+        .set('Authorization', 'Bearer valid-admin-token')
+        .send({
+          username: 'newuser',
+          password: 'Password123!',
+          role_id: 2,
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error).toBe('This password is too common, choose another one');
+      expect(userQueries.createUser).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['a number', 123456789012345],
       ['an array of strings', Array(12).fill('a')],
