@@ -7,7 +7,7 @@ import { getRedisPublisher, getRedisConsumer, getRedisSubscriber, disconnectRedi
 import { db } from './db/client.js';
 import { createScrapeReport, updateScrapeReport } from './db/report-queries.js';
 import { getEnabledSchedules, updateScheduleRunStatus } from './db/schedule-queries.js';
-import { CronScheduler, type ScheduleDefinition } from './cron/cron-scheduler.js';
+import { CronScheduler, parseReconcileIntervalMs, RECONCILE_INTERVAL_ENV, type ScheduleDefinition } from './cron/cron-scheduler.js';
 import { completeScrapeReport } from './scraper/report-status.js';
 
 // ---------------------------------------------------------------------------
@@ -225,6 +225,7 @@ async function runCron(): Promise<void> {
     },
     runSchedule: executeSchedule,
     logger,
+    reconcileIntervalMs: parseReconcileIntervalMs(process.env[RECONCILE_INTERVAL_ENV], logger),
   });
 
   // Registered before the initial load: a stop must also end its retries.

@@ -3,6 +3,7 @@ import {
   CronScheduler,
   type CronSchedulerOptions,
   type ScheduleDefinition,
+  parseReconcileIntervalMs,
 } from '../../../src/cron/cron-scheduler.js';
 
 // ---------------------------------------------------------------------------
@@ -318,5 +319,181 @@ describe('CronScheduler.handleScheduleChange', () => {
 
     // One task per Schedule: the event's task is not planned a second time.
     expect(cron.live().map((t) => t.expression).sort()).toEqual(['0 3 * * 3', '0 6 * * *']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CA2 — periodic reconciliation with the database
+// ---------------------------------------------------------------------------
+
+describe('CronScheduler — periodic reconciliation', () => {
+  const INTERVAL = 300_000;
+
+  async function startedWith(initial: ScheduleDefinition[]) {
+    const ctx = setup({ reconcileIntervalMs: INTERVAL });
+    ctx.loadSchedules.mockResolvedValueOnce(initial);
+    await ctx.scheduler.start();
+    return ctx;
+  }
+
+  it('adds a schedule that appeared in the DB (e.g. a missed Redis event)', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly]);
+    loadSchedules.mockResolvedValue([weekly, daily]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(scheduler.taskCount).toBe(2);
+    expect(cron.live().map((t) => t.expression)).toEqual(['0 3 * * 3', '0 6 * * *']);
+    scheduler.stop();
+  });
+
+  it('removes a schedule deleted or disabled in the DB', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly, daily]);
+    loadSchedules.mockResolvedValue([daily]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(scheduler.taskCount).toBe(1);
+    expect(cron.live().map((t) => t.expression)).toEqual(['0 6 * * *']);
+    scheduler.stop();
+  });
+
+  it('replans a schedule whose cron expression changed', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly]);
+    loadSchedules.mockResolvedValue([{ ...weekly, cron_expression: '30 2 * * 3' }]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(cron.live().map((t) => t.expression)).toEqual(['30 2 * * 3']);
+    scheduler.stop();
+  });
+
+  it('leaves an unchanged schedule untouched (no stop/replan churn)', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly]);
+    loadSchedules.mockResolvedValue([{ ...weekly }]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL * 3);
+
+    expect(cron.schedule).toHaveBeenCalledTimes(1);
+    expect(cron.tasks[0].stop).not.toHaveBeenCalled();
+    scheduler.stop();
+  });
+
+  it('keeps the current tasks when the DB read fails during a reconciliation', async () => {
+    const { scheduler, loadSchedules, cron, logger } = await startedWith([weekly, daily]);
+    loadSchedules.mockRejectedValue(dbNotReady());
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+
+    expect(loadSchedules).toHaveBeenCalledTimes(2);
+    expect(scheduler.taskCount).toBe(2);
+    expect(cron.live()).toHaveLength(2);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('reconcile'), expect.any(Error));
+    scheduler.stop();
+  });
+
+  it('keeps reconciling after a failed reconciliation', async () => {
+    const { scheduler, loadSchedules } = await startedWith([weekly]);
+    loadSchedules.mockRejectedValueOnce(dbNotReady()).mockResolvedValue([weekly, daily]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(scheduler.taskCount).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(scheduler.taskCount).toBe(2);
+    scheduler.stop();
+  });
+
+  it('starts reconciling only after the initial load succeeded', async () => {
+    const { scheduler, loadSchedules } = setup({ reconcileIntervalMs: INTERVAL });
+    loadSchedules.mockRejectedValueOnce(dbNotReady()).mockResolvedValue([weekly]);
+
+    const started = scheduler.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await started;
+    expect(loadSchedules).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL - 1);
+    expect(loadSchedules).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(loadSchedules).toHaveBeenCalledTimes(3);
+    scheduler.stop();
+  });
+
+  it('never runs two reconciliations at once when the DB is slow', async () => {
+    const { scheduler, loadSchedules } = await startedWith([weekly]);
+    loadSchedules.mockReturnValue(new Promise(() => {})); // never answers
+
+    await vi.advanceTimersByTimeAsync(INTERVAL * 5);
+
+    expect(loadSchedules).toHaveBeenCalledTimes(2);
+    scheduler.stop();
+  });
+
+  it('does not let a snapshot read before an event undo that event', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly]);
+    let resolveLoad!: (value: ScheduleDefinition[]) => void;
+    loadSchedules.mockReturnValueOnce(new Promise((resolve) => { resolveLoad = resolve; }));
+
+    await vi.advanceTimersByTimeAsync(INTERVAL); // reconciliation in flight
+    scheduler.handleScheduleChange({ action: 'created', scheduleId: 2, schedule: { ...daily, enabled: true } });
+    scheduler.handleScheduleChange({
+      action: 'updated',
+      scheduleId: 1,
+      schedule: { ...weekly, cron_expression: '30 2 * * 3', enabled: true },
+    });
+    resolveLoad([weekly]); // stale: read before both events
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cron.live().map((t) => t.expression).sort()).toEqual(['0 6 * * *', '30 2 * * 3']);
+    scheduler.stop();
+  });
+
+  it('stops reconciling on stop(), even with a reconciliation in flight', async () => {
+    const { scheduler, loadSchedules, cron } = await startedWith([weekly]);
+    let resolveLoad!: (value: ScheduleDefinition[]) => void;
+    loadSchedules.mockReturnValueOnce(new Promise((resolve) => { resolveLoad = resolve; }));
+
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    scheduler.stop();
+    resolveLoad([weekly, daily]);
+    await vi.advanceTimersByTimeAsync(INTERVAL * 2);
+
+    expect(loadSchedules).toHaveBeenCalledTimes(2);
+    expect(cron.live()).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('logs an invalid expression once, not at every reconciliation', async () => {
+    const broken = { id: 3, name: 'Broken', cron_expression: 'not a cron' };
+    const { scheduler, loadSchedules, logger } = await startedWith([broken]);
+    loadSchedules.mockResolvedValue([broken]);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL * 3);
+
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    scheduler.stop();
+  });
+});
+
+describe('parseReconcileIntervalMs', () => {
+  const logger = { warn: vi.fn() };
+
+  beforeEach(() => logger.warn.mockClear());
+
+  it('defaults to 5 minutes when the variable is unset or empty', () => {
+    expect(parseReconcileIntervalMs(undefined, logger)).toBe(300_000);
+    expect(parseReconcileIntervalMs('', logger)).toBe(300_000);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('reads a number of seconds', () => {
+    expect(parseReconcileIntervalMs('60', logger)).toBe(60_000);
+    expect(parseReconcileIntervalMs(' 120 ', logger)).toBe(120_000);
+  });
+
+  it.each(['abc', '1.5', '0', '-10', '5m', '99999999'])('falls back to the default and warns on %j', (raw) => {
+    expect(parseReconcileIntervalMs(raw, logger)).toBe(300_000);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('SCHEDULE_RECONCILE_INTERVAL_SECONDS'));
   });
 });
