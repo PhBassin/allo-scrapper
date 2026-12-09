@@ -1,0 +1,264 @@
+# ---------------------------------------------------------------------------
+# allo-scrapper on Kubernetes — transposition of ../../docker-compose.yaml
+#
+# Usage (from the repo root):
+#   cp deploy/k8s/secrets.env.example deploy/k8s/secrets.env   # fill it in
+#   cp deploy/k8s/app.env.example     deploy/k8s/app.env       # fill it in
+#   kubectl apply -k deploy/k8s
+#
+# docker-compose.yaml stays the source of truth for images, env vars and
+# commands: keep both in sync. The differences are only what Kubernetes needs:
+#   - no depends_on: every pod starts in parallel, so init containers wait for
+#     the DB (and, for the cron, for the migrated scrape_schedules table);
+#   - healthchecks become probes;
+#   - the Traefik labels of deploy/docker-compose.prod.yml become an Ingress.
+# Namespace, image tag and ConfigMap/Secret come from kustomization.yaml.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------- PostgreSQL
+apiVersion: v1
+kind: Service
+metadata:
+  name: ics-db
+spec:
+  selector: { app: ics-db }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ics-db
+spec:
+  serviceName: ics-db
+  replicas: 1
+  selector: { matchLabels: { app: ics-db } }
+  template:
+    metadata: { labels: { app: ics-db } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - { name: POSTGRES_DB, value: ics }
+            # The volume root holds lost+found on most storage classes
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: POSTGRES_PASSWORD } }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        # No storageClassName: the cluster's default class is used
+        resources: { requests: { storage: 5Gi } }
+---
+# --------------------------------------------------------------------- Redis
+apiVersion: v1
+kind: Service
+metadata:
+  name: ics-redis
+spec:
+  selector: { app: ics-redis }
+  ports: [{ port: 6379 }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ics-redis
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ics-redis
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # RWO volume: never two pods at once
+  selector: { matchLabels: { app: ics-redis } }
+  template:
+    metadata: { labels: { app: ics-redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: [redis-server, --appendonly, "yes", --maxmemory, 256mb, --maxmemory-policy, allkeys-lru]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 384Mi }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: ics-redis }
+---
+# ----------------------------------------------------------------------- Web
+apiVersion: v1
+kind: Service
+metadata:
+  name: ics-web
+spec:
+  selector: { app: ics-web }
+  ports: [{ name: http, port: 3000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ics-web
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ics-web } }
+  template:
+    metadata: { labels: { app: ics-web } }
+    spec:
+      # depends_on: ics-db (service_healthy)
+      initContainers:
+        - name: wait-db
+          image: postgres:15-alpine
+          command: [sh, -c, "until pg_isready -h ics-db -U postgres; do sleep 2; done"]
+      containers:
+        - name: web
+          image: ghcr.io/phbassin/allo-scrapper
+          envFrom: [{ configMapRef: { name: allo-config } }]
+          env:
+            - { name: PORT, value: "3000" }
+            - { name: AUTO_MIGRATE, value: "true" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: POSTGRES_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: JWT_SECRET } }
+          ports: [{ containerPort: 3000 }]
+          # First start runs the migrations: allow up to 3 min
+          startupProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+---
+# ------------------------------------------------------------------- Scraper
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ics-scraper
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ics-scraper } }
+  template:
+    metadata: { labels: { app: ics-scraper } }
+    spec:
+      initContainers:
+        - name: wait-db
+          image: postgres:15-alpine
+          command: [sh, -c, "until pg_isready -h ics-db -U postgres; do sleep 2; done"]
+      containers:
+        - name: scraper
+          image: ghcr.io/phbassin/allo-scrapper-scraper
+          envFrom: [{ configMapRef: { name: allo-config } }]
+          env:
+            - { name: RUN_MODE, value: consumer }
+            - { name: SCRAPE_MODE, value: from_today_limited }
+            - { name: SCRAPE_DAYS, value: "7" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: POSTGRES_PASSWORD } }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1536Mi }
+          volumeMounts: [{ name: dshm, mountPath: /dev/shm }]
+      volumes:
+        # Headless Chromium needs more than the default 64 MiB of /dev/shm
+        - name: dshm
+          emptyDir: { medium: Memory, sizeLimit: 256Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ics-scraper-cron
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # one scheduler at a time: no double run during a rollout
+  selector: { matchLabels: { app: ics-scraper-cron } }
+  template:
+    metadata: { labels: { app: ics-scraper-cron } }
+    spec:
+      # Safety net: scrape_schedules is created by the ics-web migrations, so
+      # wait until the table exists. Since #1381 the cron scraper also retries
+      # loading the schedules by itself; this keeps the startup quiet and lets
+      # older images (which read the schedules only once) start correctly.
+      initContainers:
+        - name: wait-schedules
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: POSTGRES_PASSWORD } }
+          command:
+            - sh
+            - -c
+            - >-
+              until [ "$(psql -h ics-db -U postgres -d ics -tAc
+              "select to_regclass('public.scrape_schedules') is not null" 2>/dev/null)" = t ];
+              do sleep 3; done
+      containers:
+        - name: scraper-cron
+          image: ghcr.io/phbassin/allo-scrapper-scraper
+          envFrom: [{ configMapRef: { name: allo-config } }]
+          env:
+            - { name: RUN_MODE, value: cron }
+            # Schedules are managed in the admin (scrape_schedules table)
+            - { name: SCRAPE_MODE, value: weekly }
+            - { name: SCRAPE_DAYS, value: "7" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: allo-secrets, key: POSTGRES_PASSWORD } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 1536Mi }
+          volumeMounts: [{ name: dshm, mountPath: /dev/shm }]
+      volumes:
+        - name: dshm
+          emptyDir: { medium: Memory, sizeLimit: 256Mi }
+---
+# ------------------------------------------------------------------- Ingress
+# Replaces the Traefik labels of deploy/docker-compose.prod.yml. Works with any
+# ingress controller; set DOMAIN in kustomization.yaml (patch) and the TLS
+# secret to one your cluster provides (cert-manager, default certificate…).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ics-web
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt   # if cert-manager is installed
+spec:
+  # ingressClassName: traefik                       # omit to use the default class
+  tls:
+    - hosts: [allo-scrapper.example.fr]
+      secretName: ics-web-tls
+  rules:
+    - host: allo-scrapper.example.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: ics-web, port: { name: http } }
