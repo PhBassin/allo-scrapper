@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Render the Kubernetes template (deploy/k8s) and validate it.
+#
+#   bash .github/scripts/validate-k8s.sh
+#
+# 1. Copies the template to a temporary directory and creates app.env and
+#    secrets.env there from the .example files: the real deploy/k8s/app.env and
+#    deploy/k8s/secrets.env (git-ignored) are neither read nor modified.
+# 2. Renders it with kustomize (the engine of `kubectl kustomize`).
+# 3. Validates the rendered manifests with `kubeconform -strict` against the
+#    Kubernetes schemas of KUBERNETES_VERSION.
+#
+# Tools are downloaded once, at pinned versions with pinned SHA-256 checksums,
+# into a cache directory (K8S_TOOLS_DIR, default ~/.cache/allo-scrapper/k8s-tools).
+# Needs bash, curl, tar, sha256sum (or shasum) and network access (downloads
+# and kubeconform's schemas). Used as is by the CI job "Kubernetes manifests".
+set -euo pipefail
+
+KUSTOMIZE_VERSION="v5.8.3"
+KUBECONFORM_VERSION="v0.8.0"
+# Kubernetes API version the manifests are validated against.
+KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.34.0}"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+template_dir="$repo_root/deploy/k8s"
+tools_dir="${K8S_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/allo-scrapper/k8s-tools}"
+
+log() { printf '[validate-k8s] %s\n' "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+# ---------------------------------------------------------------- platform
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "unsupported OS $(uname -s) (linux or darwin)" ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "unsupported architecture $(uname -m) (amd64 or arm64)" ;;
+esac
+
+# Checksums from the upstream release files (checksums.txt / CHECKSUMS).
+kustomize_sha256() {
+  case "$1" in
+    linux_amd64) echo cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61 ;;
+    linux_arm64) echo 9867b76482cfc6d25b546abc1d2b5a32bd137505aba640649b4b378f64f6d68f ;;
+    darwin_amd64) echo d08fb85846c3d977f0e2a66e7ff45f1b5264c294685e5e726e1a8bdfe0da8dee ;;
+    darwin_arm64) echo 4cbb08e209d8fff47cd60bfb6407daaf5ee699f9b9295849a1065024fac2d1ef ;;
+  esac
+}
+kubeconform_sha256() {
+  case "$1" in
+    linux-amd64) echo 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883 ;;
+    linux-arm64) echo 1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87 ;;
+    darwin-amd64) echo 71dbc87ac9f24099a62b93570e65aa06312ba6ac8aea63b7f86e9d999edf5a92 ;;
+    darwin-arm64) echo f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67 ;;
+  esac
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+# install_tool <name> <version> <url> <sha256>: downloads, verifies and
+# unpacks the tarball once; prints the path of the binary.
+install_tool() {
+  local name="$1" version="$2" url="$3" expected="$4"
+  local dir="$tools_dir/$name-$version-$os-$arch"
+  if [[ ! -x "$dir/$name" ]]; then
+    log "downloading $name $version"
+    local tmp
+    tmp="$(mktemp -d)"
+    curl -fsSL --retry 3 -o "$tmp/archive.tar.gz" "$url"
+    local actual
+    actual="$(sha256_of "$tmp/archive.tar.gz")"
+    if [[ "$actual" != "$expected" ]]; then
+      rm -rf "$tmp"
+      die "checksum mismatch for $url (expected $expected, got $actual)"
+    fi
+    tar -xzf "$tmp/archive.tar.gz" -C "$tmp" "$name"
+    mkdir -p "$dir"
+    mv "$tmp/$name" "$dir/$name"
+    rm -rf "$tmp"
+  fi
+  echo "$dir/$name"
+}
+
+kustomize="$(install_tool kustomize "$KUSTOMIZE_VERSION" \
+  "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_${os}_${arch}.tar.gz" \
+  "$(kustomize_sha256 "${os}_${arch}")")"
+kubeconform="$(install_tool kubeconform "$KUBECONFORM_VERSION" \
+  "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-${os}-${arch}.tar.gz" \
+  "$(kubeconform_sha256 "${os}-${arch}")")"
+
+# ------------------------------------------------------------------ render
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Only the committed template files: never the filled-in app.env / secrets.env.
+cp "$template_dir"/*.yaml "$work"/
+cp "$template_dir/app.env.example" "$work/app.env"
+cp "$template_dir/secrets.env.example" "$work/secrets.env"
+
+log "rendering deploy/k8s with kustomize $KUSTOMIZE_VERSION"
+"$kustomize" build "$work" > "$work/rendered.yaml"
+
+# --------------------------------------------------------------- validate
+log "validating with kubeconform $KUBECONFORM_VERSION -strict (Kubernetes $KUBERNETES_VERSION)"
+"$kubeconform" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" "$work/rendered.yaml"
