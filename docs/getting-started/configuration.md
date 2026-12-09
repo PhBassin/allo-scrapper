@@ -62,11 +62,11 @@ These are the **only 5 variables** you need for production:
 - **Example**: `https://my-app.xyz,https://www.my-app.xyz`
 - **Notes**: Comma-separated CORS origins. Add every domain/browser origin that accesses the app.
 
-### `SCRAPE_CRON_SCHEDULE`
-- **Default**: `0 8 * * 3` (every Wednesday at 08:00)
-- **Example**: `0 3 * * *` (every day at 3 AM)
-- **Format**: Standard cron expression (minute hour dayOfMonth month dayOfWeek)
-- **Tool**: Use [crontab.guru](https://crontab.guru/) to build expressions
+### Scrape schedules (not an environment variable)
+- Automatic scrapes follow the **schedules managed in the admin** (Admin → Schedules), stored in the `scrape_schedules` table. The default one runs every Wednesday at 03:00 (`0 3 * * 3`).
+- **Format**: Standard cron expression (minute hour dayOfMonth month dayOfWeek), in the `TZ` timezone. Use [crontab.guru](https://crontab.guru/) to build expressions.
+- The cron scraper applies a change at once, and re-reads the schedules every `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (default `300`, set on `ics-scraper-cron`) to catch any change it missed.
+- Older setups set `SCRAPE_CRON_SCHEDULE` / `CRON_SCHEDULE`: they were ignored and can be deleted from `.env`.
 
 ### `COOKIE_SECURE`
 - **Default**: `true`
@@ -158,14 +158,13 @@ Alternatively, append these variables directly to your main `.env` file.
 
 ## Coolify Deployment (.env.coolify)
 
-Template for Coolify deployments with the 5 essential variables:
+Template for Coolify deployments with the 4 essential variables:
 
 ```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=your-secure-password
 JWT_SECRET=your-jwt-secret
 ALLOWED_ORIGINS=https://your-domain.coolify.io
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 ```
 
 ---
@@ -200,12 +199,11 @@ To override any of these, edit `docker-compose.yaml` directly.
 ### Production (Docker)
 
 ```bash
-# .env — only 5 variables needed
+# .env — only 4 variables needed
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
 JWT_SECRET=$(openssl rand -base64 64)
 ALLOWED_ORIGINS=https://theater.example.com
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 ```
 
 ```bash
@@ -220,7 +218,6 @@ IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
 JWT_SECRET=$(openssl rand -base64 64)
 ALLOWED_ORIGINS=https://theater.example.com
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 
 # .env.monitoring
 OTEL_ENABLED=true

@@ -97,7 +97,7 @@ npm install --legacy-peer-deps
 cat .env.example .env.dev.example > .env
 ```
 
-This gives you the production base (IMAGE_TAG, POSTGRES_PASSWORD, ALLOWED_ORIGINS, SCRAPE_CRON_SCHEDULE, JWT_SECRET) plus dev overrides (POSTGRES_HOST=localhost, NODE_ENV=development, etc.).
+This gives you the production base (IMAGE_TAG, POSTGRES_PASSWORD, ALLOWED_ORIGINS, JWT_SECRET) plus dev overrides (POSTGRES_HOST=localhost, NODE_ENV=development, etc.).
 
 ### 2. Set Required Secrets
 

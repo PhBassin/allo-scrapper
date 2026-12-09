@@ -100,7 +100,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       REDIS_URL: redis://ics-redis:6379
       RUN_MODE: cron
-      CRON_SCHEDULE: ${SCRAPE_CRON_SCHEDULE:-0 8 * * 3}
       SCRAPE_MODE: weekly
       SCRAPE_DAYS: "7"
       LOG_LEVEL: info

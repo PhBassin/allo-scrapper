@@ -43,7 +43,11 @@ async function startMetricsServer(): Promise<void> {
  * RUN_MODE controls how this container behaves:
  *  - "oneshot"  : Pop one job from Redis queue, execute it, then exit. (default)
  *  - "consumer" : Long-running process that polls Redis queue continuously.
- *  - "cron"     : Run scraper on a schedule (no Redis, uses CRON_SCHEDULE env).
+ *  - "cron"     : Long-running process that runs the enabled Schedules (the
+ *                 scrape_schedules table, managed in the admin). Retries their
+ *                 initial load until the DB is ready, reconciles them every
+ *                 SCHEDULE_RECONCILE_INTERVAL_SECONDS and applies the Redis
+ *                 ScheduleChangeEvents (see cron/cron-scheduler.ts).
  *  - "direct"   : Run scraper immediately once and exit (for local dev / manual use).
  */
 type RunMode = 'oneshot' | 'consumer' | 'cron' | 'direct';

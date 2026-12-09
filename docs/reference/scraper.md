@@ -158,7 +158,8 @@ git push
 
 ### Automatic Scraping
 
-- **Runs on schedule** defined by `SCRAPE_CRON_SCHEDULE` (default: Wednesdays at 8 AM Paris time)
+- **Runs on the schedules managed in the admin** (Admin → Schedules, `scrape_schedules` table; default: Wednesdays at 3 AM, `TZ` timezone), by the cron scraper (`RUN_MODE=cron`)
+- **Startup does not depend on the database**: if the schedules cannot be read yet (database starting, migrations not applied), the cron scraper retries with backoff until they can; `scraper_cron_active_tasks` on port 9091 reports the planned tasks
 - **Cron jobs always use `weekly` mode** for 7 days
 - **Trigger type**: `cron`
 
@@ -213,7 +214,6 @@ Controlled by `SCRAPE_MODE` environment variable:
 
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
-| `SCRAPE_CRON_SCHEDULE` | Cron expression for scheduled scraping | `0 8 * * 3` | `0 3 * * *` |
 | `SCRAPE_THEATER_DELAY_MS` | Delay between theater scrapes (ms) | `3000` | `5000` |
 | `SCRAPE_MOVIE_DELAY_MS` | Delay between movie detail fetches (ms) | `500` | `1000` |
 | `SCRAPE_DAYS` | Number of days to scrape (1-14) | `7` | `14` |

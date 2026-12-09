@@ -219,11 +219,12 @@ docker compose up -d --scale ics-scraper=1
 ```yaml
 environment:
   RUN_MODE: cron
-  CRON_SCHEDULE: "0 8 * * 3"  # Every Wednesday at 8 AM
+  # Schedules come from the database (Admin → Schedules), not from env vars
 ```
 
 **Behavior:**
-- Container starts and loads cron schedules from database
+- Container starts and loads cron schedules from database, retrying with backoff until the database (and its migrations) is ready
+- Re-reads them every `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (default 300) to catch missed changes
 - Watches for schedule changes via Redis pub/sub
 - Executes scraper on schedule (e.g., daily, weekly)
 - Can trigger ad-hoc scrapes from admin panel
@@ -238,7 +239,7 @@ environment:
 **Cron Expression Examples:**
 ```
 "0 8 * * *"         # Every day at 8 AM
-"0 8 * * 3"         # Every Wednesday at 8 AM (from docker-compose.yaml default)
+"0 3 * * 3"         # Every Wednesday at 3 AM (the default schedule)
 "0 0,6,12,18 * * *" # Every 6 hours
 "*/30 * * * *"      # Every 30 minutes
 ```

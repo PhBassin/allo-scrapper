@@ -398,7 +398,7 @@ docker inspect ics-web | jq '.[0].State.Health'
 - Uses pre-built images from GHCR
 - Includes all base services (db, redis, web, scraper consumer, scraper cron)
 - Supports the optional monitoring stack via `docker-compose.monitoring.yml`
-- Only 5 env vars needed: IMAGE_TAG, POSTGRES_PASSWORD, JWT_SECRET, ALLOWED_ORIGINS, SCRAPE_CRON_SCHEDULE
+- Only 4 env vars needed: IMAGE_TAG, POSTGRES_PASSWORD, JWT_SECRET, ALLOWED_ORIGINS (scrape schedules are managed in the admin)
 - Optimized for production
 
 ### docker-compose.dev.yml (Development)

@@ -56,9 +56,8 @@ Only 5 variables in `.env`:
 | `POSTGRES_PASSWORD` | PostgreSQL password |
 | `JWT_SECRET` | JWT signing secret (min 32 chars) |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) |
-| `SCRAPE_CRON_SCHEDULE` | Cron expression for auto-scraping |
 
-All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`.
+All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
 
 ## CI/CD Pipeline
 
