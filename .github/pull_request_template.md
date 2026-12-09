@@ -75,6 +75,7 @@ npm run test:coverage
 
 - [ ] A version label is added (`patch`, `minor` or `major`)
 - [ ] The description has a **Deployment changes** section listing the new or changed env vars and compose changes since the last release, or "None" (see [CONTRIBUTING.md → Releases and versioning](../CONTRIBUTING.md#releases-and-versioning))
+- [ ] `newTag` in `deploy/k8s/kustomization.yaml` is set to the version this release will get, and the compose changes are mirrored in `deploy/k8s/`
 
 ### Code Quality
 
@@ -82,6 +83,7 @@ npm run test:coverage
 - [ ] I have removed any debugging code or console.logs
 - [ ] No new warnings are introduced
 - [ ] TypeScript compiles without errors
+- [ ] If a service of `docker-compose.yaml` changed (image, env var, command, volume): the same change is made in `deploy/k8s/`
 
 ## Screenshots (if applicable)
 
