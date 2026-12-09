@@ -155,7 +155,7 @@ A fire-and-forget pub/sub notification on the Redis `scraper:schedule:changed` c
 
 ### Schedule reconciliation
 
-How the scraper's cron mode (`RUN_MODE=cron`) keeps its in-process cron tasks — one per enabled, valid Schedule — equal to the `scrape_schedules` table. It lives in `CronScheduler` (`scraper/src/cron/cron-scheduler.ts`), wired by `runCron()` in `scraper/src/index.ts` (issue #1381). Three paths change the tasks:
+How the scraper's cron mode (`RUN_MODE=cron`) keeps its in-process cron tasks — one per enabled, valid Schedule — equal to the `scrape_schedules` table. It lives in `CronScheduler` (`scraper/src/cron/cron-scheduler.ts`), wired to the database, node-cron, Redis, the gauge and the process signals by `runCronMode()` (`scraper/src/cron/cron-mode.ts`), which `runCron()` in `scraper/src/index.ts` calls (issue #1381). Three paths change the tasks:
 
 - **Initial load**: read the enabled Schedules at startup and plan them. A failed read (database starting, migrations not applied yet) is retried with a capped exponential backoff (1 s doubling to 60 s) until it succeeds; the cron mode never gives up or exits on it. Stopping the process ends the retries.
 - **ScheduleChangeEvent**: applied at once (see above). A `created` or `updated` event replaces the task already planned for that id, never adds a second one.

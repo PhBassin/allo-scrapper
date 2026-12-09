@@ -7,7 +7,8 @@ import { getRedisPublisher, getRedisConsumer, getRedisSubscriber, disconnectRedi
 import { db } from './db/client.js';
 import { createScrapeReport, updateScrapeReport } from './db/report-queries.js';
 import { getEnabledSchedules, updateScheduleRunStatus } from './db/schedule-queries.js';
-import { CronScheduler, parseReconcileIntervalMs, RECONCILE_INTERVAL_ENV, type ScheduleDefinition } from './cron/cron-scheduler.js';
+import type { ScheduleDefinition } from './cron/cron-scheduler.js';
+import { runCronMode } from './cron/cron-mode.js';
 import { completeScrapeReport } from './scraper/report-status.js';
 
 // ---------------------------------------------------------------------------
@@ -47,7 +48,7 @@ async function startMetricsServer(): Promise<void> {
  *                 scrape_schedules table, managed in the admin). Retries their
  *                 initial load until the DB is ready, reconciles them every
  *                 SCHEDULE_RECONCILE_INTERVAL_SECONDS and applies the Redis
- *                 ScheduleChangeEvents (see cron/cron-scheduler.ts).
+ *                 ScheduleChangeEvents (see cron/cron-mode.ts).
  *  - "direct"   : Run scraper immediately once and exit (for local dev / manual use).
  */
 type RunMode = 'oneshot' | 'consumer' | 'cron' | 'direct';
@@ -221,39 +222,18 @@ async function runCron(): Promise<void> {
     }
   }
 
-  const scheduler = new CronScheduler({
+  await runCronMode({
     loadSchedules: () => getEnabledSchedules(db),
-    cron: {
-      validate: (expression) => cron.validate(expression),
-      schedule: (expression, run) => cron.schedule(expression, run),
-    },
+    cron,
     runSchedule: executeSchedule,
     logger,
-    reconcileIntervalMs: parseReconcileIntervalMs(process.env[RECONCILE_INTERVAL_ENV], logger),
     activeTasksGauge: cronActiveTasks,
+    subscribe: (channel, handler) => getRedisSubscriber().subscribe(channel, handler),
+    env: process.env,
+    onSignal: (signal, handler) => process.on(signal, handler),
+    closers: [disconnectRedis, () => db.end()],
+    exit: (code) => process.exit(code),
   });
-
-  // Registered before the initial load: a stop must also end its retries.
-  async function shutdown(): Promise<void> {
-    logger.info('[scraper] Shutting down cron mode...');
-    scheduler.stop();
-    await disconnectRedis();
-    await db.end();
-    process.exit(0);
-  }
-
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
-
-  // Subscribed first, so that an admin change made while the initial load is
-  // still retrying is not lost.
-  await getRedisSubscriber().subscribe('scraper:schedule:changed', (event) => {
-    scheduler.handleScheduleChange(event);
-  });
-
-  if (await scheduler.start()) {
-    logger.info(`[scraper] ${scheduler.taskCount} cron task(s) scheduled. Listening for schedule changes...`);
-  }
 }
 
 // ---------------------------------------------------------------------------
