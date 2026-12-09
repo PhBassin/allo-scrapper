@@ -1,5 +1,5 @@
 import { logger } from './utils/logger.js';
-import { registry, scrapeJobsTotal, scrapeDurationSeconds, moviesScrapedTotal, showtimesScrapedTotal } from './utils/metrics.js';
+import { registry, cronActiveTasks, scrapeJobsTotal, scrapeDurationSeconds, moviesScrapedTotal, showtimesScrapedTotal } from './utils/metrics.js';
 import { initTracing } from './utils/tracer.js';
 
 import { runScraper, addTheaterAndScrape } from './scraper/index.js';
@@ -226,6 +226,7 @@ async function runCron(): Promise<void> {
     runSchedule: executeSchedule,
     logger,
     reconcileIntervalMs: parseReconcileIntervalMs(process.env[RECONCILE_INTERVAL_ENV], logger),
+    activeTasksGauge: cronActiveTasks,
   });
 
   // Registered before the initial load: a stop must also end its retries.

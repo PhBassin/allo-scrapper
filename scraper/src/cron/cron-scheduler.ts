@@ -30,6 +30,8 @@ export interface CronSchedulerOptions {
   retryMaxDelayMs?: number;
   /** Period of the reconciliation with the database. */
   reconcileIntervalMs?: number;
+  /** Receives the number of active cron tasks whenever it may have changed. */
+  activeTasksGauge?: { set(value: number): void };
 }
 
 export const DEFAULT_RETRY_INITIAL_DELAY_MS = 1_000;
@@ -108,6 +110,7 @@ export class CronScheduler {
   async start(): Promise<boolean> {
     const maxDelay = this.options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS;
     let delay = this.options.retryInitialDelayMs ?? DEFAULT_RETRY_INITIAL_DELAY_MS;
+    this.reportTaskCount();
 
     while (!this.stopped) {
       try {
@@ -145,6 +148,7 @@ export class CronScheduler {
     } else {
       this.options.logger.info(`[scraper] Schedule ${scheduleId} is disabled, not scheduling`);
     }
+    this.reportTaskCount();
   }
 
   /** Stops every cron task, any pending retry and the reconciliation. */
@@ -154,6 +158,7 @@ export class CronScheduler {
     this.timer = null;
     this.wakeUp?.();
     for (const id of [...this.tasks.keys()]) this.unplan(id);
+    this.reportTaskCount();
   }
 
   /**
@@ -172,6 +177,7 @@ export class CronScheduler {
     if (this.stopped) return false;
     // An event received during the read is newer than the snapshot: keep it.
     this.apply(schedules.filter((s) => !changed.has(s.id)), changed);
+    this.reportTaskCount();
     return true;
   }
 
@@ -227,6 +233,10 @@ export class CronScheduler {
     logger.info(`[scraper] Scheduling "${schedule.name}" with cron: ${schedule.cron_expression}`);
     const handle = cron.schedule(schedule.cron_expression, () => this.run(schedule));
     this.tasks.set(schedule.id, { schedule, handle });
+  }
+
+  private reportTaskCount(): void {
+    this.options.activeTasksGauge?.set(this.tasks.size);
   }
 
   private unplan(id: number): void {

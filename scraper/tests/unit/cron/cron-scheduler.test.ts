@@ -5,6 +5,7 @@ import {
   type ScheduleDefinition,
   parseReconcileIntervalMs,
 } from '../../../src/cron/cron-scheduler.js';
+import { cronActiveTasks, registry } from '../../../src/utils/metrics.js';
 
 // ---------------------------------------------------------------------------
 // Test doubles: a fake node-cron that records every planned task
@@ -495,5 +496,61 @@ describe('parseReconcileIntervalMs', () => {
   it.each(['abc', '1.5', '0', '-10', '5m', '99999999'])('falls back to the default and warns on %j', (raw) => {
     expect(parseReconcileIntervalMs(raw, logger)).toBe(300_000);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('SCHEDULE_RECONCILE_INTERVAL_SECONDS'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CA3 — active cron tasks exposed as a Prometheus gauge
+// ---------------------------------------------------------------------------
+
+describe('CronScheduler — active tasks gauge', () => {
+  const INTERVAL = 300_000;
+
+  async function gaugeValue(): Promise<number | undefined> {
+    return (await cronActiveTasks.get()).values[0]?.value;
+  }
+
+  function setupWithGauge() {
+    cronActiveTasks.set(-1); // sentinel: proves the scheduler wrote it
+    return setup({ activeTasksGauge: cronActiveTasks, reconcileIntervalMs: INTERVAL });
+  }
+
+  it('is exported on the scraper metrics registry', async () => {
+    expect(await registry.metrics()).toContain('# TYPE scraper_cron_active_tasks gauge');
+  });
+
+  it('is 0 while the initial load is failing, so "no task" can be alerted on', async () => {
+    const { scheduler, loadSchedules } = setupWithGauge();
+    loadSchedules.mockRejectedValue(dbNotReady());
+
+    void scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await gaugeValue()).toBe(0);
+    scheduler.stop();
+  });
+
+  it('follows the initial load, the reconciliation and the events', async () => {
+    const { scheduler, loadSchedules } = setupWithGauge();
+    loadSchedules.mockResolvedValueOnce([weekly]);
+
+    await scheduler.start();
+    expect(await gaugeValue()).toBe(1);
+
+    loadSchedules.mockResolvedValue([weekly, daily]);
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(await gaugeValue()).toBe(2);
+
+    scheduler.handleScheduleChange({ action: 'deleted', scheduleId: 2 });
+    expect(await gaugeValue()).toBe(1);
+
+    scheduler.handleScheduleChange({ action: 'created', scheduleId: 3, schedule: { ...daily, id: 3, enabled: true } });
+    expect(await gaugeValue()).toBe(2);
+
+    scheduler.handleScheduleChange({ action: 'updated', scheduleId: 3, schedule: { ...daily, id: 3, enabled: false } });
+    expect(await gaugeValue()).toBe(1);
+
+    scheduler.stop();
+    expect(await gaugeValue()).toBe(0);
   });
 });

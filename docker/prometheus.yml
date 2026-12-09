@@ -24,6 +24,13 @@ scrape_configs:
     metrics_path: /metrics
     scrape_interval: 15s
 
+  # Scraper cron mode: exposes scraper_cron_active_tasks (alert when 0)
+  - job_name: ics-scraper-cron
+    static_configs:
+      - targets: ['ics-scraper-cron:9091']
+    metrics_path: /metrics
+    scrape_interval: 15s
+
   # PostgreSQL exporter
   - job_name: ics-postgres
     static_configs:
