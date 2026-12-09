@@ -393,6 +393,8 @@ docker inspect ics-web | jq '.[0].State.Health'
 
 ## Docker Compose Files
 
+Kubernetes users: [`deploy/k8s/`](../../../deploy/k8s/README.md) transposes `docker-compose.yaml` to a Kustomize template.
+
 ### docker-compose.yaml (Production)
 
 - Uses pre-built images from GHCR

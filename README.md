@@ -368,7 +368,7 @@ rm -rf node_modules
 npm install --legacy-peer-deps
 ```
 
-For production deployment and advanced configuration, see the [production deployment guide](./docs/guides/deployment/production.md) and the [Docker guide](./docs/guides/deployment/docker.md).
+For production deployment and advanced configuration, see the [production deployment guide](./docs/guides/deployment/production.md) and the [Docker guide](./docs/guides/deployment/docker.md). For Kubernetes, see [`deploy/k8s/`](./deploy/k8s/README.md).
 
 ---
 

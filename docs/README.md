@@ -21,6 +21,7 @@ Step-by-step tutorials and how-to guides for common tasks.
 #### Deployment
 - [Production Deployment](./guides/deployment/production.md) - Deploy to production
 - [Docker Setup](./guides/deployment/docker.md) - Docker configuration and profiles
+- [Kubernetes](../deploy/k8s/README.md) - Kustomize template (`kubectl apply -k deploy/k8s`)
 - [Backup & Restore](./guides/deployment/backup-restore.md) - Database backup workflows
 - [Monitoring](./guides/deployment/monitoring.md) - Observability stack setup
 - [Networking](./guides/deployment/networking.md) - Network configuration and SSL

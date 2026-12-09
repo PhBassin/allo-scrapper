@@ -2,6 +2,10 @@
 
 Complete guide for deploying Allo-Scrapper to production using Docker.
 
+Deploying to Kubernetes (k3s, k3d, kind, a managed cluster) instead? Use the
+Kustomize template in [`deploy/k8s/`](../../../deploy/k8s/README.md): bootstrap,
+update, rollback, TLS, `TRUST_PROXY` and `ALLOWED_ORIGINS` are covered there.
+
 ## Table of Contents
 
 - [Prerequisites](#prerequisites)
