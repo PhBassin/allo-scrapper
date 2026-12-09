@@ -56,7 +56,7 @@ namespace allo-scrapper
 
 | docker-compose | Kubernetes |
 | --- | --- |
-| `depends_on: ics-db (service_healthy)` | init container `wait-db` (`pg_isready`) on `ics-web` and `ics-scraper` |
+| `depends_on: ics-db, ics-redis (service_healthy)` | init containers `wait-db` (`pg_isready`) on `ics-web` and `ics-scraper`, and `wait-redis` (`redis-cli ping`) on `ics-web`, `ics-scraper` and `ics-scraper-cron` |
 | (no equivalent) | init container `wait-schedules` on `ics-scraper-cron`: waits until the migrated `scrape_schedules` table exists. The cron scraper also retries loading its schedules by itself; this is a safety net. |
 | `healthcheck` | `readinessProbe` (db, redis); `startupProbe`/`readinessProbe`/`livenessProbe` on `/api/health` (web) |
 | `postgres-data` volume | `volumeClaimTemplates` (5 Gi), `PGDATA` in a subdirectory (volume roots often hold `lost+found`) |
@@ -143,7 +143,7 @@ kubectl -n allo-scrapper wait --for=condition=Ready pod --all --timeout=10m
 ```
 
 All pods start in parallel; the init containers hold `ics-web` and
-`ics-scraper` until the database answers, and `ics-scraper-cron` until the
+`ics-scraper` until the database and Redis answer, and `ics-scraper-cron` until the
 `ics-web` migrations have created `scrape_schedules`. The first start pulls
 the images and runs every migration (a few minutes at most).
 

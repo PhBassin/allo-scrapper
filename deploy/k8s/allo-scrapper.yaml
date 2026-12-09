@@ -124,11 +124,14 @@ spec:
   template:
     metadata: { labels: { app: ics-web } }
     spec:
-      # depends_on: ics-db (service_healthy)
+      # depends_on: ics-db, ics-redis (service_healthy)
       initContainers:
         - name: wait-db
           image: postgres:15-alpine
           command: [sh, -c, "until pg_isready -h ics-db -U postgres; do sleep 2; done"]
+        - name: wait-redis
+          image: redis:7-alpine
+          command: [sh, -c, "until redis-cli -h ics-redis ping | grep -q PONG; do sleep 2; done"]
       containers:
         - name: web
           image: ghcr.io/phbassin/allo-scrapper
@@ -173,6 +176,9 @@ spec:
         - name: wait-db
           image: postgres:15-alpine
           command: [sh, -c, "until pg_isready -h ics-db -U postgres; do sleep 2; done"]
+        - name: wait-redis
+          image: redis:7-alpine
+          command: [sh, -c, "until redis-cli -h ics-redis ping | grep -q PONG; do sleep 2; done"]
       containers:
         - name: scraper
           image: ghcr.io/phbassin/allo-scrapper-scraper
@@ -208,6 +214,9 @@ spec:
       # loading the schedules by itself; this keeps the startup quiet and lets
       # older images (which read the schedules only once) start correctly.
       initContainers:
+        - name: wait-redis
+          image: redis:7-alpine
+          command: [sh, -c, "until redis-cli -h ics-redis ping | grep -q PONG; do sleep 2; done"]
         - name: wait-schedules
           image: postgres:15-alpine
           env:
