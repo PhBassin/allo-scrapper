@@ -11,7 +11,7 @@
 
 ### Production docker-compose.yaml
 
-The main compose file (`docker-compose.yaml`) includes all services (DB, Redis, web, scraper consumer, scraper cron). Only 5 environment variables are needed — everything else is hardcoded.
+The main compose file (`docker-compose.yaml`) includes all services (DB, Redis, web, scraper consumer, scraper cron). Only 4 environment variables are needed — everything else is hardcoded.
 
 ```yaml
 # Key services in docker-compose.yaml:
@@ -48,7 +48,7 @@ docker compose --env-file .env --env-file .env.monitoring \
 
 ## Environment Variables for Production
 
-Only 5 variables in `.env`:
+Only 4 variables in `.env`:
 
 | Variable | Purpose |
 |----------|---------|

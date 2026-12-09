@@ -22,7 +22,7 @@ The project uses **4 environment files** for different purposes:
 
 | File | Purpose | When to Use |
 |------|---------|-------------|
-| `.env.example` | Production template (5 variables) | Always copy to `.env` first |
+| `.env.example` | Production template (4 variables) | Always copy to `.env` first |
 | `.env.dev.example` | Development overrides | Append to `.env` for local dev |
 | `.env.monitoring.example` | Observability stack vars | Only when running monitoring |
 | `.env.coolify` | Coolify deployment template | Only for Coolify deployments |
@@ -39,7 +39,7 @@ Copy to `.env` and fill in:
 cp .env.example .env
 ```
 
-These are the **only 5 variables** you need for production:
+These are the **only 4 variables** you need for production:
 
 ### `IMAGE_TAG`
 - **Default**: `stable`

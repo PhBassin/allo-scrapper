@@ -104,7 +104,7 @@ No database initialization script is needed: the app creates its whole schema at
 ### 3. Configure Environment
 
 ```bash
-# Copy example environment file (5 variables only)
+# Copy example environment file (4 variables only)
 cp .env.example .env
 
 # Edit configuration

@@ -89,7 +89,7 @@ cd allo-scrapper
 #### 3. Configure Environment
 
 ```bash
-# Production base (5 variables)
+# Production base (4 variables)
 cp .env.example .env
 
 # Customize: set POSTGRES_PASSWORD and JWT_SECRET
@@ -255,7 +255,7 @@ For complete production deployment instructions, see:
 git clone https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 
-# Configure environment for production (5 variables only)
+# Configure environment for production (4 variables only)
 cp .env.example .env
 nano .env  # Set POSTGRES_PASSWORD and JWT_SECRET
 

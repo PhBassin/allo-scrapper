@@ -271,7 +271,7 @@ The easiest way to deploy is using pre-built Docker images from GitHub Container
 git clone https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 
-# Copy and edit the environment file (5 variables — see comments inside)
+# Copy and edit the environment file (4 variables — see comments inside)
 cp .env.example .env
 # Fill in POSTGRES_PASSWORD and JWT_SECRET in .env
 
