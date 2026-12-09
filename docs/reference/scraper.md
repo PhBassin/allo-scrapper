@@ -218,7 +218,7 @@ Controlled by `SCRAPE_MODE` environment variable:
 | `SCRAPE_MOVIE_DELAY_MS` | Delay between movie detail fetches (ms) | `500` | `1000` |
 | `SCRAPE_DAYS` | Number of days to scrape (1-14) | `7` | `14` |
 | `SCRAPE_MODE` | Start date mode | `weekly` | `from_today_limited` |
-| `SCHEDULE_RECONCILE_INTERVAL_SECONDS` | Cron mode only: how often the schedules are re-read from the database and the cron tasks brought in line (adds missing, removes deleted/disabled, replans changed ones). A failed read keeps the current tasks. | `300` | `60` |
+| `SCHEDULE_RECONCILE_INTERVAL_SECONDS` | Cron mode only: how often the schedules are re-read from the database and the cron tasks brought in line (adds missing, removes deleted/disabled, replans changed ones). A failed read keeps the current tasks. Compose: add it to the `environment:` of `ics-scraper-cron` in `docker-compose.yaml` (`.env` is not passed through). Kubernetes: `deploy/k8s/app.env`. | `300` | `60` |
 
 ---
 

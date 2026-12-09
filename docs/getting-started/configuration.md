@@ -65,7 +65,7 @@ These are the **only 4 variables** you need for production:
 ### Scrape schedules (not an environment variable)
 - Automatic scrapes follow the **schedules managed in the admin** (Admin → Schedules), stored in the `scrape_schedules` table. The default one runs every Wednesday at 03:00 (`0 3 * * 3`).
 - **Format**: Standard cron expression (minute hour dayOfMonth month dayOfWeek), in the `TZ` timezone. Use [crontab.guru](https://crontab.guru/) to build expressions.
-- The cron scraper applies a change at once, and re-reads the schedules every `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (default `300`, set on `ics-scraper-cron`) to catch any change it missed.
+- The cron scraper applies a change at once, and re-reads the schedules every 5 minutes to catch any change it missed. To change that period, set `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (seconds) in the `environment:` of `ics-scraper-cron` in `docker-compose.yaml`, **not in `.env`**: compose does not pass it through, like the other [internal variables](#internal-variables-hardcoded-in-compose). On Kubernetes, set it in `deploy/k8s/app.env`.
 - Older setups set `SCRAPE_CRON_SCHEDULE` / `CRON_SCHEDULE`: they were ignored and can be deleted from `.env`.
 
 ### `COOKIE_SECURE`
@@ -191,6 +191,8 @@ The following variables are **hardcoded** inside `docker-compose.yaml` and do **
 | `SCRAPE_DAYS` | `7` | ics-scraper, ics-scraper-cron |
 
 To override any of these, edit `docker-compose.yaml` directly.
+
+`SCHEDULE_RECONCILE_INTERVAL_SECONDS` (`ics-scraper-cron`, default `300` seconds) is not set there; add it to that service's `environment:` the same way to change how often the schedules are re-read.
 
 ---
 
