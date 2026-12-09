@@ -3,10 +3,11 @@ import { registry, scrapeJobsTotal, scrapeDurationSeconds, moviesScrapedTotal, s
 import { initTracing } from './utils/tracer.js';
 
 import { runScraper, addTheaterAndScrape } from './scraper/index.js';
-import { getRedisPublisher, getRedisConsumer, getRedisSubscriber, disconnectRedis, type ScrapeJob, type ScrapeJobScrape, type ScrapeJobAddTheater, type ScheduleChangeEvent } from './redis/client.js';
+import { getRedisPublisher, getRedisConsumer, getRedisSubscriber, disconnectRedis, type ScrapeJob, type ScrapeJobScrape, type ScrapeJobAddTheater } from './redis/client.js';
 import { db } from './db/client.js';
 import { createScrapeReport, updateScrapeReport } from './db/report-queries.js';
 import { getEnabledSchedules, updateScheduleRunStatus } from './db/schedule-queries.js';
+import { CronScheduler, type ScheduleDefinition } from './cron/cron-scheduler.js';
 import { completeScrapeReport } from './scraper/report-status.js';
 
 // ---------------------------------------------------------------------------
@@ -183,19 +184,9 @@ async function runConsumer(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function runCron(): Promise<void> {
-  const cronModule = await import('node-cron');
-  const cron = cronModule.default;
+  const { default: cron } = await import('node-cron');
 
-  interface ScheduleTask {
-    id: number;
-    name: string;
-    cron_expression: string;
-    task: ReturnType<typeof cron.schedule>;
-  }
-
-  const activeTasks = new Map<number, ScheduleTask>();
-
-  async function executeSchedule(schedule: { id?: number; name: string; cron_expression: string }): Promise<void> {
+  async function executeSchedule(schedule: ScheduleDefinition): Promise<void> {
     logger.info(`[scraper] Cron triggered for "${schedule.name}", starting scrape...`);
 
     let reportId: number;
@@ -222,101 +213,41 @@ async function runCron(): Promise<void> {
         errors: [{ theater_name: 'System', error: errorMessage }],
       }).catch(() => {});
 
-      if (schedule.id) {
-        await updateScheduleRunStatus(db, schedule.id, 'failed').catch(() => {});
-      }
+      await updateScheduleRunStatus(db, schedule.id, 'failed').catch(() => {});
     }
   }
 
-  function scheduleTask(schedule: { id: number; name: string; cron_expression: string }): ScheduleTask | null {
-    if (!cron.validate(schedule.cron_expression)) {
-      logger.error(`[scraper] Invalid cron expression for "${schedule.name}": ${schedule.cron_expression}`);
-      return null;
-    }
+  const scheduler = new CronScheduler({
+    loadSchedules: () => getEnabledSchedules(db),
+    cron: {
+      validate: (expression) => cron.validate(expression),
+      schedule: (expression, run) => cron.schedule(expression, run),
+    },
+    runSchedule: executeSchedule,
+    logger,
+  });
 
-    logger.info(`[scraper] Scheduling "${schedule.name}" with cron: ${schedule.cron_expression}`);
-
-    const task = cron.schedule(schedule.cron_expression, () => {
-      executeSchedule(schedule);
-    });
-
-    return { ...schedule, task };
-  }
-
-  async function handleScheduleChange(event: ScheduleChangeEvent): Promise<void> {
-    const { action, scheduleId, schedule } = event;
-
-    logger.info(`[scraper] Received schedule change event: ${action} for schedule ${scheduleId}`);
-
-    switch (action) {
-      case 'created':
-        if (schedule && schedule.enabled !== false) {
-          const task = scheduleTask(schedule);
-          if (task) {
-            activeTasks.set(scheduleId, task);
-            logger.info(`[scraper] Added new schedule task: "${schedule.name}" (id=${scheduleId})`);
-          }
-        }
-        break;
-
-      case 'updated':
-        activeTasks.get(scheduleId)?.task.stop();
-        activeTasks.delete(scheduleId);
-        if (schedule && schedule.enabled !== false) {
-          const task = scheduleTask(schedule);
-          if (task) {
-            activeTasks.set(scheduleId, task);
-            logger.info(`[scraper] Updated schedule task: "${schedule.name}" (id=${scheduleId})`);
-          }
-        } else {
-          logger.info(`[scraper] Schedule ${scheduleId} is disabled, not scheduling`);
-        }
-        break;
-
-      case 'deleted':
-        activeTasks.get(scheduleId)?.task.stop();
-        activeTasks.delete(scheduleId);
-        logger.info(`[scraper] Removed schedule task: id=${scheduleId}`);
-        break;
-    }
-  }
-
-  async function subscribeToScheduleChanges(): Promise<void> {
-    const subscriber = getRedisSubscriber();
-    await subscriber.subscribe('scraper:schedule:changed', handleScheduleChange);
-  }
-
-  async function loadInitialSchedules(): Promise<void> {
-    try {
-      const schedules = await getEnabledSchedules(db);
-      for (const schedule of schedules) {
-        const task = scheduleTask(schedule);
-        if (task) {
-          activeTasks.set(schedule.id, task);
-        }
-      }
-      logger.info(`[scraper] Loaded ${activeTasks.size} schedule(s) from database`);
-    } catch (err) {
-      logger.warn('[scraper] Failed to load schedules from database:', err);
-    }
-  }
-
-  await loadInitialSchedules();
-  await subscribeToScheduleChanges();
-
-  logger.info(`[scraper] ${activeTasks.size} cron task(s) scheduled. Listening for schedule changes...`);
-
+  // Registered before the initial load: a stop must also end its retries.
   async function shutdown(): Promise<void> {
     logger.info('[scraper] Shutting down cron mode...');
-    for (const task of activeTasks.values()) {
-      task.task.stop();
-    }
+    scheduler.stop();
     await disconnectRedis();
     await db.end();
+    process.exit(0);
   }
 
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+
+  // Subscribed first, so that an admin change made while the initial load is
+  // still retrying is not lost.
+  await getRedisSubscriber().subscribe('scraper:schedule:changed', (event) => {
+    scheduler.handleScheduleChange(event);
+  });
+
+  if (await scheduler.start()) {
+    logger.info(`[scraper] ${scheduler.taskCount} cron task(s) scheduled. Listening for schedule changes...`);
+  }
 }
 
 // ---------------------------------------------------------------------------
