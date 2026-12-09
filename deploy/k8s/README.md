@@ -136,6 +136,9 @@ Keep `COOKIE_SECURE=true` as soon as the site is served over HTTPS.
 
 ### 3. First apply
 
+On an empty database, check first that `newTag` in `kustomization.yaml` is a
+release after 4.10.1 (see [Prerequisites](#prerequisites)).
+
 ```bash
 kubectl kustomize deploy/k8s | less   # optional: review what will be applied
 kubectl apply -k deploy/k8s

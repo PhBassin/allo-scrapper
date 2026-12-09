@@ -10,6 +10,8 @@ resources:
 
 # Equivalent of IMAGE_TAG in deploy/.env. Pin a release: there is no
 # Watchtower here, a new tag is deployed by changing it and re-applying.
+# On an empty database, use a release after 4.10.1: 4.10.1 and older need
+# docker/init.sql to create the schema (see README.md → Prerequisites).
 images:
   - name: ghcr.io/phbassin/allo-scrapper
     newTag: "4.10.1"
