@@ -1,0 +1,40 @@
+# kubectl apply -k deploy/k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: allo-scrapper
+
+resources:
+  - namespace.yaml
+  - allo-scrapper.yaml
+
+# Equivalent of IMAGE_TAG in deploy/.env. Pin a release: there is no
+# Watchtower here, a new tag is deployed by changing it and re-applying.
+# On an empty database, use a release after 4.10.1: 4.10.1 and older need
+# docker/init.sql to create the schema (see README.md → Prerequisites).
+images:
+  - name: ghcr.io/phbassin/allo-scrapper
+    newTag: "4.10.1"
+  - name: ghcr.io/phbassin/allo-scrapper-scraper
+    newTag: "4.10.1"
+
+# Non-secret settings shared by ics-web and the scrapers (app.env, from app.env.example)
+configMapGenerator:
+  - name: allo-config
+    envs: [app.env]
+
+# Secrets (secrets.env, from secrets.env.example — never commit it)
+secretGenerator:
+  - name: allo-secrets
+    envs: [secrets.env]
+
+# Domain of the Ingress (same value as DOMAIN in deploy/.env)
+patches:
+  - target: { kind: Ingress, name: ics-web }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: allo-scrapper.example.fr
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: allo-scrapper.example.fr

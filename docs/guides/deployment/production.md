@@ -2,6 +2,10 @@
 
 Complete guide for deploying Allo-Scrapper to production using Docker.
 
+Deploying to Kubernetes (k3s, k3d, kind, a managed cluster) instead? Use the
+Kustomize template in [`deploy/k8s/`](../../../deploy/k8s/README.md): bootstrap,
+update, rollback, TLS, `TRUST_PROXY` and `ALLOWED_ORIGINS` are covered there.
+
 ## Table of Contents
 
 - [Prerequisites](#prerequisites)
@@ -100,7 +104,7 @@ No database initialization script is needed: the app creates its whole schema at
 ### 3. Configure Environment
 
 ```bash
-# Copy example environment file (5 variables only)
+# Copy example environment file (4 variables only)
 cp .env.example .env
 
 # Edit configuration
@@ -121,10 +125,9 @@ JWT_SECRET=<GENERATE_WITH_openssl_rand_-base64_64>  # REQUIRED, min 32 chars
 
 # CORS allowed origins
 ALLOWED_ORIGINS=https://theater.example.com
-
-# Scrape schedule (cron expression)
-SCRAPE_CRON_SCHEDULE=0 3 * * *    # Daily at 3 AM
 ```
+
+Scrape schedules are not set here: they are managed in the admin (see [Cron Scheduling](#cron-scheduling)).
 
 **All other variables** (NODE_ENV, POSTGRES_HOST, PORT, TZ, LOG_LEVEL, AUTO_MIGRATE, etc.) are **hardcoded** in `docker-compose.yaml`. You do not need to set them in `.env`.
 
@@ -251,20 +254,15 @@ See [Networking Guide](./networking.md) for detailed LAN setup.
 
 ### Cron Scheduling
 
-Configure automated scraping with cron expressions:
+Automated scraping follows the schedules managed in the admin (**Admin → Schedules**), stored in the `scrape_schedules` table. Each schedule is a cron expression, for example:
 
-```bash
-# Daily at 3 AM
-SCRAPE_CRON_SCHEDULE=0 3 * * *
+| Expression | Meaning |
+|---|---|
+| `0 3 * * 3` | Every Wednesday at 3 AM (the default schedule) |
+| `0 3 * * *` | Daily at 3 AM |
+| `0 */6 * * *` | Every 6 hours |
 
-# Every Wednesday at 8 AM (default)
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
-
-# Every 6 hours
-SCRAPE_CRON_SCHEDULE=0 */6 * * *
-```
-
-Use [crontab.guru](https://crontab.guru/) to build expressions.
+Use [crontab.guru](https://crontab.guru/) to build expressions. The cron scraper (`ics-scraper-cron`) applies a change at once and re-reads all schedules every `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (default 300). If the database is not ready when it starts, it retries until it is.
 
 **Timezone:**
 ```bash
@@ -850,9 +848,11 @@ docker compose restart ics-db
 
 **Check cron schedule:**
 ```bash
-docker compose logs ics-web | grep cron
-docker compose logs ics-web | grep scrape
+# Expect "N cron task(s) scheduled" with N > 0
+docker compose logs ics-scraper-cron | grep -E "cron task|schedule"
 ```
+
+The schedules themselves are in **Admin → Schedules** (enabled, cron expression, last run).
 
 **Manual trigger:**
 ```bash
@@ -861,8 +861,8 @@ curl -X POST http://localhost:3000/api/scraper/start
 
 **Verify cron configuration:**
 ```bash
-# Check .env
-grep SCRAPE_CRON_SCHEDULE .env
+# Planned tasks seen by the cron scraper
+docker compose logs ics-scraper-cron | grep "cron task"
 
 # Verify timezone
 grep TZ .env

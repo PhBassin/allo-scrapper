@@ -147,11 +147,25 @@ A discrete event published by the scraper onto the Redis `scrape:progress` pub/s
 
 ### ScheduleChangeEvent
 
-A fire-and-forget pub/sub notification on the Redis `scraper:schedule:changed` channel telling the scraper to reload its local cron registrations after the admin has created, updated, or deleted a `schedules` row. The event carries `action: 'created' | 'updated' | 'deleted'`, `scheduleId`, and the optional denormalized `schedule` snapshot. The **server is the source of truth** for the schedules table; the scraper subscribes and re-evaluates its in-process cron jobs in response.
+A fire-and-forget pub/sub notification on the Redis `scraper:schedule:changed` channel telling the scraper to reload its local cron registrations after the admin has created, updated, or deleted a `scrape_schedules` row. The event carries `action: 'created' | 'updated' | 'deleted'`, `scheduleId`, and the optional denormalized `schedule` snapshot. The **server is the source of truth** for the schedules table; the scraper subscribes and re-evaluates its in-process cron jobs in response.
 
 **Canonical home is `packages/scraper-protocol/src/events.ts`** (issue #1212). The previous scraper-side declaration at `scraper/src/redis/client.ts:9` and server-side declaration at `server/src/services/redis-client.ts:15` are now re-exports from the protocol package.
 
-**ScheduleChangeEvent is not Schedule.** A `Schedule` is the persisted row in the `schedules` table (server-admin CRUD via `routes/scraper-schedules.ts`); a `ScheduleChangeEvent` is the live pub/sub notification that one of those rows changed. The event's optional `schedule` snapshot is a payload convenience, NOT a redefinition of the row — readers should fetch the row from the DB if they need canonical state.
+**ScheduleChangeEvent is not Schedule.** A `Schedule` is the persisted row in the `scrape_schedules` table (server-admin CRUD via `routes/scraper-schedules.ts`); a `ScheduleChangeEvent` is the live pub/sub notification that one of those rows changed. The event's optional `schedule` snapshot is a payload convenience, NOT a redefinition of the row — readers should fetch the row from the DB if they need canonical state.
+
+### Schedule reconciliation
+
+How the scraper's cron mode (`RUN_MODE=cron`) keeps its in-process cron tasks — one per enabled, valid Schedule — equal to the `scrape_schedules` table. It lives in `CronScheduler` (`scraper/src/cron/cron-scheduler.ts`), wired to the database, node-cron, Redis, the gauge and the process signals by `runCronMode()` (`scraper/src/cron/cron-mode.ts`), which `runCron()` in `scraper/src/index.ts` calls (issue #1381). Three paths change the tasks:
+
+- **Initial load**: read the enabled Schedules at startup and plan them. A failed read (database starting, migrations not applied yet) is retried with a capped exponential backoff (1 s doubling to 60 s) until it succeeds; the cron mode never gives up or exits on it. Stopping the process ends the retries.
+- **ScheduleChangeEvent**: applied at once (see above). A `created` or `updated` event replaces the task already planned for that id, never adds a second one.
+- **Reconciliation**: every `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (default 300), re-read the enabled Schedules and diff: plan the missing ones, stop the deleted or disabled ones, replan the ones whose expression (or name) changed, leave the others untouched. A failed read keeps the current tasks. Two passes never overlap, and a Schedule changed by an event while a read was in flight keeps the event's state (the snapshot is older).
+
+**Active cron tasks** (`scraper_cron_active_tasks`, a Prometheus gauge in `scraper/src/utils/metrics.ts`, port 9091) is the number of planned tasks, updated after each of the three paths and on shutdown. It is 0 while the Schedules cannot be read, so an empty scheduler can be alerted on (on the cron scraper only: other run modes always report 0).
+
+**What Schedule reconciliation is *not*:**
+- Not a run of a Schedule. Reconciliation only plans cron tasks; a task firing runs a scrape (a ScrapeRun recorded in a ScrapeReport with trigger `cron`).
+- Not configured by environment variables: `CRON_SCHEDULE` / `SCRAPE_CRON_SCHEDULE` were never read by the cron mode and are gone. Schedules are managed in Admin → Schedules.
 
 ### RateLimitConfig
 

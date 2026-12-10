@@ -473,12 +473,7 @@ High failure risk due to duration
 Lower risk, can retry independently
 ```
 
-**Implementation:**
-```bash
-# Schedule smaller scrapes
-SCRAPE_CRON_SCHEDULE="0 8 * * 3"    # All theaters Wed 8am
-SCRAPE_CRON_SCHEDULE_2="0 20 * * 3" # Half theaters Wed 8pm
-```
+**Implementation:** create the schedules in **Admin → Schedules** (stored in the `scrape_schedules` table), for example `0 8 * * 3` (Wednesday 8am) and `0 20 * * 3` (Wednesday 8pm). Scrape schedules are not set through environment variables.
 
 ---
 
@@ -555,8 +550,8 @@ For **production deployments**, use this checklist:
 SCRAPE_THEATER_DELAY_MS=3000   # Start conservative
 SCRAPE_MOVIE_DELAY_MS=500      # Standard
 
-# ✅ Scheduling (avoid peak hours)
-SCRAPE_CRON_SCHEDULE="0 3 * * 3"  # Wednesday 3am (off-peak)
+# ✅ Scheduling (avoid peak hours): managed in Admin → Schedules,
+#    e.g. the default "0 3 * * 3" (Wednesday 3am, off-peak)
 
 # ✅ Monitoring
 LOG_LEVEL=info

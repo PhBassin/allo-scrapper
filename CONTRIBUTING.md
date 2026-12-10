@@ -126,6 +126,8 @@ Before asking for review, check that:
 - [ ] Documentation is updated
 - [ ] Release PRs (`develop`→`main`) only: a version label is added (`patch`, `minor`, or `major`)
 - [ ] Release PRs only: the description lists the new or changed env vars and the compose changes since the last release, or says there are none (see [Releases and versioning](#releases-and-versioning))
+- [ ] Release PRs only: `newTag` in `deploy/k8s/kustomization.yaml` is the version this release will get, and the compose changes are mirrored in `deploy/k8s/`
+- [ ] Any PR changing a service in `docker-compose.yaml` (image, env var, command, volume): the same change is made in `deploy/k8s/`
 
 Fill in the PR template: summary, related issue, type of change and checklist.
 
@@ -170,6 +172,11 @@ A release reaches production as a new image, which Watchtower swaps in while kee
 - the other changes to `docker-compose.yaml` and `deploy/docker-compose.prod.yml`.
 
 Find them with `git diff <last-tag>..develop -- docker-compose.yaml deploy/ .env.example`. Write "None" when the list is empty.
+
+The Kubernetes template in [`deploy/k8s/`](./deploy/k8s/README.md) pins its image tag and has no `deploy-update.sh`: operators deploy a release by taking that release's `deploy/k8s/` and re-applying it. So the release PR also:
+
+- sets both `newTag` values in `deploy/k8s/kustomization.yaml` to the version the release will get (the current version bumped by the PR's label, without the `v`: `4.11.0`);
+- checks that every compose change listed under **Deployment changes** is mirrored in `deploy/k8s/` (`allo-scrapper.yaml`, `app.env.example`, `secrets.env.example`); `docker-compose.yaml` stays the source of truth. Run `bash .github/scripts/validate-k8s.sh` after editing.
 
 ## Testing expectations
 

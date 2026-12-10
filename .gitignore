@@ -18,6 +18,9 @@ client/dist/
 !.env.example
 !.env.monitoring.example
 .env-*
+# Kubernetes template: filled-in copies of app.env.example / secrets.env.example
+deploy/k8s/app.env
+deploy/k8s/secrets.env
 *.bak
 
 # Compose files replaced by scripts/deploy-update.sh

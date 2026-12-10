@@ -22,7 +22,7 @@ The project uses **4 environment files** for different purposes:
 
 | File | Purpose | When to Use |
 |------|---------|-------------|
-| `.env.example` | Production template (5 variables) | Always copy to `.env` first |
+| `.env.example` | Production template (4 variables) | Always copy to `.env` first |
 | `.env.dev.example` | Development overrides | Append to `.env` for local dev |
 | `.env.monitoring.example` | Observability stack vars | Only when running monitoring |
 | `.env.coolify` | Coolify deployment template | Only for Coolify deployments |
@@ -39,7 +39,7 @@ Copy to `.env` and fill in:
 cp .env.example .env
 ```
 
-These are the **only 5 variables** you need for production:
+These are the **only 4 variables** you need for production:
 
 ### `IMAGE_TAG`
 - **Default**: `stable`
@@ -62,11 +62,11 @@ These are the **only 5 variables** you need for production:
 - **Example**: `https://my-app.xyz,https://www.my-app.xyz`
 - **Notes**: Comma-separated CORS origins. Add every domain/browser origin that accesses the app.
 
-### `SCRAPE_CRON_SCHEDULE`
-- **Default**: `0 8 * * 3` (every Wednesday at 08:00)
-- **Example**: `0 3 * * *` (every day at 3 AM)
-- **Format**: Standard cron expression (minute hour dayOfMonth month dayOfWeek)
-- **Tool**: Use [crontab.guru](https://crontab.guru/) to build expressions
+### Scrape schedules (not an environment variable)
+- Automatic scrapes follow the **schedules managed in the admin** (Admin → Schedules), stored in the `scrape_schedules` table. The default one runs every Wednesday at 03:00 (`0 3 * * 3`).
+- **Format**: Standard cron expression (minute hour dayOfMonth month dayOfWeek), in the `TZ` timezone. Use [crontab.guru](https://crontab.guru/) to build expressions.
+- The cron scraper applies a change at once, and re-reads the schedules every 5 minutes to catch any change it missed. To change that period, set `SCHEDULE_RECONCILE_INTERVAL_SECONDS` (seconds) in the `environment:` of `ics-scraper-cron` in `docker-compose.yaml`, **not in `.env`**: compose does not pass it through, like the other [internal variables](#internal-variables-hardcoded-in-compose). On Kubernetes, set it in `deploy/k8s/app.env`.
+- Older setups set `SCRAPE_CRON_SCHEDULE` / `CRON_SCHEDULE`: they were ignored and can be deleted from `.env`.
 
 ### `COOKIE_SECURE`
 - **Default**: `true`
@@ -158,14 +158,13 @@ Alternatively, append these variables directly to your main `.env` file.
 
 ## Coolify Deployment (.env.coolify)
 
-Template for Coolify deployments with the 5 essential variables:
+Template for Coolify deployments with the 4 essential variables:
 
 ```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=your-secure-password
 JWT_SECRET=your-jwt-secret
 ALLOWED_ORIGINS=https://your-domain.coolify.io
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 ```
 
 ---
@@ -193,6 +192,8 @@ The following variables are **hardcoded** inside `docker-compose.yaml` and do **
 
 To override any of these, edit `docker-compose.yaml` directly.
 
+`SCHEDULE_RECONCILE_INTERVAL_SECONDS` (`ics-scraper-cron`, default `300` seconds) is not set there; add it to that service's `environment:` the same way to change how often the schedules are re-read.
+
 ---
 
 ## Configuration Examples
@@ -200,12 +201,11 @@ To override any of these, edit `docker-compose.yaml` directly.
 ### Production (Docker)
 
 ```bash
-# .env — only 5 variables needed
+# .env — only 4 variables needed
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
 JWT_SECRET=$(openssl rand -base64 64)
 ALLOWED_ORIGINS=https://theater.example.com
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 ```
 
 ```bash
@@ -220,7 +220,6 @@ IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
 JWT_SECRET=$(openssl rand -base64 64)
 ALLOWED_ORIGINS=https://theater.example.com
-SCRAPE_CRON_SCHEDULE=0 8 * * 3
 
 # .env.monitoring
 OTEL_ENABLED=true

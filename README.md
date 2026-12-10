@@ -271,7 +271,7 @@ The easiest way to deploy is using pre-built Docker images from GitHub Container
 git clone https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 
-# Copy and edit the environment file (5 variables — see comments inside)
+# Copy and edit the environment file (4 variables — see comments inside)
 cp .env.example .env
 # Fill in POSTGRES_PASSWORD and JWT_SECRET in .env
 
@@ -368,7 +368,7 @@ rm -rf node_modules
 npm install --legacy-peer-deps
 ```
 
-For production deployment and advanced configuration, see the [production deployment guide](./docs/guides/deployment/production.md) and the [Docker guide](./docs/guides/deployment/docker.md).
+For production deployment and advanced configuration, see the [production deployment guide](./docs/guides/deployment/production.md) and the [Docker guide](./docs/guides/deployment/docker.md). For Kubernetes, see [`deploy/k8s/`](./deploy/k8s/README.md).
 
 ---
 

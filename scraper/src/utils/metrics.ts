@@ -1,4 +1,4 @@
-import { Registry, Counter, Histogram, collectDefaultMetrics } from 'prom-client';
+import { Registry, Counter, Gauge, Histogram, collectDefaultMetrics } from 'prom-client';
 
 /**
  * Prometheus metrics registry for the scraper microservice.
@@ -51,5 +51,15 @@ const redisQueueDepth = new Counter({
   name: 'redis_queue_depth_total',
   help: 'Total jobs popped from the Redis scrape queue',
   labelNames: [] as const,
+  registers: [registry],
+});
+
+/**
+ * Number of cron tasks planned by the cron mode (one per enabled, valid
+ * Schedule). Stays at 0 while the Schedules cannot be read: alert on it.
+ */
+export const cronActiveTasks = new Gauge({
+  name: 'scraper_cron_active_tasks',
+  help: 'Number of cron tasks currently planned by the scraper cron mode',
   registers: [registry],
 });

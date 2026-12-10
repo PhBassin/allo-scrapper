@@ -11,7 +11,7 @@
 
 ### Production docker-compose.yaml
 
-The main compose file (`docker-compose.yaml`) includes all services (DB, Redis, web, scraper consumer, scraper cron). Only 5 environment variables are needed — everything else is hardcoded.
+The main compose file (`docker-compose.yaml`) includes all services (DB, Redis, web, scraper consumer, scraper cron). Only 4 environment variables are needed — everything else is hardcoded.
 
 ```yaml
 # Key services in docker-compose.yaml:
@@ -48,7 +48,7 @@ docker compose --env-file .env --env-file .env.monitoring \
 
 ## Environment Variables for Production
 
-Only 5 variables in `.env`:
+Only 4 variables in `.env`:
 
 | Variable | Purpose |
 |----------|---------|
@@ -56,9 +56,8 @@ Only 5 variables in `.env`:
 | `POSTGRES_PASSWORD` | PostgreSQL password |
 | `JWT_SECRET` | JWT signing secret (min 32 chars) |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) |
-| `SCRAPE_CRON_SCHEDULE` | Cron expression for auto-scraping |
 
-All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`.
+All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
 
 ## CI/CD Pipeline
 

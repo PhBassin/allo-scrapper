@@ -198,19 +198,9 @@ docker compose restart ics-web
 
 ### Change Scrape Schedule
 
-Edit `.env`:
-```bash
-# Every day at 3 AM
-SCRAPE_CRON_SCHEDULE=0 3 * * *
+Scrape schedules are managed in the admin, not in `.env`: open **Admin → Schedules**, then create, edit, enable or disable a schedule (a standard cron expression, e.g. `0 3 * * *` for every day at 3 AM, `0 */6 * * *` for every 6 hours). The default schedule runs every Wednesday at 3 AM.
 
-# Every 6 hours
-SCRAPE_CRON_SCHEDULE=0 */6 * * *
-```
-
-Restart services:
-```bash
-npm run dev:down && npm run dev
-```
+The cron scraper (`ics-scraper-cron`) picks a change up at once; no restart is needed.
 
 ---
 

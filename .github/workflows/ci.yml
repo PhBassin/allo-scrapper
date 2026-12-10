@@ -89,3 +89,18 @@ jobs:
 
       - name: Scraper-protocol tests & coverage
         run: npm run test:coverage --workspace=allo-scrapper-scraper-protocol
+
+  k8s-manifests:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Renders deploy/k8s with kustomize and validates it with
+      # kubeconform -strict (pinned versions and checksums in the script).
+      - name: Render and validate deploy/k8s
+        run: bash .github/scripts/validate-k8s.sh

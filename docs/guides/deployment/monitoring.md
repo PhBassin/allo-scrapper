@@ -101,7 +101,7 @@ Dashboards are automatically provisioned from `docker/grafana/dashboards/`.
 
 ## Metrics Reference
 
-### Scraper Microservice (`ics-scraper`, port 9091)
+### Scraper Microservice (`ics-scraper` and `ics-scraper-cron`, port 9091)
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
@@ -109,6 +109,7 @@ Dashboards are automatically provisioned from `docker/grafana/dashboards/`.
 | `scrape_duration_seconds` | Histogram | `theater_id` | Time to scrape a single theater |
 | `movies_scraped_total` | Counter | — | Total movies written to DB |
 | `showtimes_scraped_total` | Counter | — | Total showtimes written to DB |
+| `scraper_cron_active_tasks` | Gauge | — | Cron tasks planned by the cron mode (`ics-scraper-cron`), one per enabled schedule. Exposed by every scraper; only meaningful on the cron one, where `0` means no scheduled scrape will run |
 
 **Example queries:**
 ```promql
@@ -120,6 +121,10 @@ histogram_quantile(0.95, rate(scrape_duration_seconds_bucket[5m]))
 
 # Total movies scraped today
 increase(movies_scraped_total[24h])
+
+# Alert: the cron scraper has no planned task (schedules unreadable or all disabled).
+# Filter on the cron scraper's job: the consumer scraper always reports 0.
+scraper_cron_active_tasks{job="ics-scraper-cron"} == 0
 ```
 
 ---
