@@ -9,7 +9,7 @@ import { createHash, timingSafeEqual } from 'crypto';
 import cookieParser from 'cookie-parser';
 import fs from 'fs';
 
-import { getCorsOptions } from './utils/cors-config.js';
+import { getAuthCorsDelegate, getCorsOptions } from './utils/cors-config.js';
 import { parseTrustProxy, warnOnceOnUntrustedForwardedFor } from './utils/trust-proxy.js';
 import { logger } from './utils/logger.js';
 import { generalLimiter, healthCheckLimiter } from './middleware/rate-limit.js';
@@ -121,8 +121,12 @@ export function createApp() {
   // Rate limiting for all API routes
   app.use('/api', generalLimiter);
 
-  // Auth routes use strict CORS to prevent sandboxed iframe attacks (issue #1096)
-  app.use('/api/auth', cors(getCorsOptions({ strict: true })), authRouter);
+  // Auth routes use the strict Auth CORS rule (getAuthCorsDelegate, CONTEXT.md):
+  // an allowed Origin passes; Origin null (sandboxed iframe, issue #1096) or
+  // unknown is rejected; with no Origin, Sec-Fetch-Site decides (same-origin
+  // only), and with neither header only GET/HEAD pass (issue #1384: browsers
+  // send no Origin on the app's own GET /me). A rejection is a static 403.
+  app.use('/api/auth', cors(getAuthCorsDelegate()), authRouter);
 
   // All other API routes use lenient CORS (allows curl/mobile requests without Origin header)
   app.use('/api', cors(getCorsOptions()));

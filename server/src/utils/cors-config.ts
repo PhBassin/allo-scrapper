@@ -2,10 +2,6 @@ import type { CorsOptions, CorsOptionsDelegate, CorsRequest } from 'cors';
 import { AppError } from './errors.js';
 import { logger } from './logger.js';
 
-export interface CorsConfigOptions {
-  strict?: boolean;
-}
-
 const getAllowedOrigins = (): string[] => {
   const allowedOriginsEnv = process.env.ALLOWED_ORIGINS;
   return allowedOriginsEnv
@@ -19,22 +15,12 @@ const sharedCorsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
 } satisfies CorsOptions;
 
-export const getCorsOptions = (opts: CorsConfigOptions = {}): CorsOptions => {
-  const { strict = false } = opts;
+/** Lenient CORS of every API route outside /api/auth (see getAuthCorsDelegate for those). */
+export const getCorsOptions = (): CorsOptions => {
   const allowedOrigins = getAllowedOrigins();
 
   return {
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      // Strict mode: block requests with no origin (prevents sandboxed iframe attacks)
-      if (strict && (!origin || origin === 'null')) {
-        return callback(
-          new Error(
-            `CORS blocked request with no or null origin in strict mode. ` +
-            `Requests to this endpoint must include a valid Origin header.`
-          )
-        );
-      }
-
       // Lenient mode: allow requests with no origin (mobile apps or curl requests)
       if (!origin) {
         return callback(null, true);
