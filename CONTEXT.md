@@ -208,7 +208,7 @@ The **Auth CORS rule** decides which requests may reach the auth routes (`/api/a
 - an `Origin` listed in `ALLOWED_ORIGINS` passes;
 - `Origin: null` (a sandboxed iframe, issue #1096), an empty or an unknown `Origin` is rejected;
 - with no `Origin`, `Sec-Fetch-Site` decides: `same-origin` passes (browsers send no `Origin` on the app's own same-origin `GET /api/auth/me`, issue #1384), any other value is rejected;
-- with neither header (a non-browser client, or a browser too old to send `Sec-Fetch-Site`), only `GET` and `HEAD` pass.
+- with neither header (a non-browser client, a browser too old to send `Sec-Fetch-Site`, or any browser on a plain-HTTP origin other than localhost, such as a LAN address), only `GET` and `HEAD` pass.
 
 A rejection is a `CorsRejectedError`: a 403 with a static body (`CORS_REJECTED_MESSAGE`) that never names the origin or `ALLOWED_ORIGINS`; what the rule looked at goes to a warning log only.
 
