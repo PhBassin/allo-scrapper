@@ -1,6 +1,6 @@
 # Reports API
 
-**Last updated:** March 18, 2026 | Status: Current ✅
+**Last updated:** December 27, 2026 | Status: Current ✅
 
 **Authentication:** All endpoints require authentication (Bearer token)
 
@@ -17,7 +17,7 @@ GET /api/reports
 **Query Parameters:**
 - `page` (optional, integer): Page number (default: `1`)
 - `pageSize` (optional, integer): Reports per page (default: `20`)
-- `status` (optional): `running`, `success`, `partial_success`, `failed`
+- `status` (optional): `running`, `success`, `partial_success`, `failed`, `rate_limited`
 - `triggerType` (optional): `manual` or `cron`
 
 **Response:**
@@ -37,7 +37,10 @@ GET /api/reports
         "failed_theaters": 0,
         "total_movies_scraped": 45,
         "total_showtimes_scraped": 234,
-        "errors": []
+        "errors": [],
+        "progress_log": [],
+        "parent_report_id": null,
+        "resumed_by_report_id": 43
       }
     ],
     "total": 1,
@@ -47,6 +50,10 @@ GET /api/reports
   }
 }
 ```
+
+**Resume links** (on every report returned by the endpoints of this page):
+- `parent_report_id` - ID of the report this one resumes, `null` if it is not a resume
+- `resumed_by_report_id` - ID of the report that resumed this one, `null` if none. A report is resumed at most once (see [Resume a Scrape](./scraper.md#resume-a-scrape)); for older reports resumed several times, the most recent one
 
 **Example:**
 ```bash
@@ -81,7 +88,9 @@ GET /api/reports/:id
     "id": 42,
     "status": "success",
     "trigger_type": "manual",
-    "total_theaters": 3
+    "total_theaters": 3,
+    "parent_report_id": 41,
+    "resumed_by_report_id": null
   }
 }
 ```
@@ -118,69 +127,73 @@ GET /api/reports/:id/details
 {
   "success": true,
   "data": {
-    "reportId": 123,
-    "status": "rate_limited",
-    "parentReportId": null,
+    "report": {
+      "id": 123,
+      "started_at": "2026-03-24T10:00:00.000Z",
+      "completed_at": "2026-03-24T10:05:00.000Z",
+      "status": "rate_limited",
+      "trigger_type": "manual",
+      "parent_report_id": null,
+      "resumed_by_report_id": 124
+    },
+    "attempts": {
+      "C0042": [
+        {
+          "id": 1,
+          "report_id": 123,
+          "theater_id": "C0042",
+          "theater_name": "UGC Montparnasse",
+          "date": "2026-03-25",
+          "status": "success",
+          "error_type": null,
+          "error_message": null,
+          "http_status_code": null,
+          "movies_scraped": 5,
+          "showtimes_scraped": 15,
+          "attempted_at": "2026-03-24T10:00:15.000Z"
+        },
+        {
+          "id": 2,
+          "report_id": 123,
+          "theater_id": "C0042",
+          "theater_name": "UGC Montparnasse",
+          "date": "2026-03-26",
+          "status": "rate_limited",
+          "error_type": "http_429",
+          "error_message": "HTTP 429 Too Many Requests",
+          "http_status_code": 429,
+          "movies_scraped": 0,
+          "showtimes_scraped": 0,
+          "attempted_at": "2026-03-24T10:00:17.000Z"
+        }
+      ]
+    },
     "summary": {
-      "total": 21,
-      "successful": 8,
+      "total_attempts": 2,
+      "successful": 1,
       "failed": 0,
       "rate_limited": 1,
-      "not_attempted": 12,
+      "not_attempted": 0,
       "pending": 0
     },
-    "attempts": [
-      {
-        "theater_id": "C0042",
-        "theater_name": "UGC Montparnasse",
-        "date": "2026-03-25",
-        "status": "success",
-        "created_at": "2026-03-24T10:00:00Z",
-        "updated_at": "2026-03-24T10:00:15Z",
-        "error_message": null
-      },
-      {
-        "theater_id": "C0042",
-        "theater_name": "UGC Montparnasse",
-        "date": "2026-03-26",
-        "status": "rate_limited",
-        "created_at": "2026-03-24T10:00:15Z",
-        "updated_at": "2026-03-24T10:00:17Z",
-        "error_message": "HTTP 429 Too Many Requests"
-      },
-      {
-        "theater_id": "C0089",
-        "theater_name": "Max Linder",
-        "date": "2026-03-25",
-        "status": "not_attempted",
-        "created_at": "2026-03-24T10:00:17Z",
-        "updated_at": "2026-03-24T10:00:17Z",
-        "error_message": null
-      }
-    ]
+    "resumable_count": 1
   }
 }
 ```
 
 **Response Fields:**
-- `reportId` - Report ID
-- `status` - Overall report status (`running`, `success`, `partial_success`, `failed`, `rate_limited`)
-- `parentReportId` - If this is a resumed scrape, ID of the original report (null otherwise)
-- `summary` - Aggregate counts of attempts by status
-  - `total` - Total number of theater/date combinations attempted
-  - `successful` - Number of successful attempts
-  - `failed` - Number of failed attempts (non-rate-limit errors)
-  - `rate_limited` - Number of rate-limited attempts
-  - `not_attempted` - Number of attempts that were never started (stopped before reaching them)
-  - `pending` - Number of attempts currently in progress
-- `attempts` - Array of all scrape attempts with detailed status
-  - `theater_id` - Theater identifier (e.g., "C0042")
-  - `theater_name` - Human-readable theater name
+- `report` - The report, as returned by `GET /api/reports/:id` (shortened here), with its resume links
+- `attempts` - The report's scrape attempts, grouped by theater ID and sorted by date
+  - `theater_name` - Theater name (`null` if the theater no longer exists)
   - `date` - Scrape date in YYYY-MM-DD format
   - `status` - Attempt status (`pending`, `success`, `failed`, `rate_limited`, `not_attempted`)
-  - `created_at` - When attempt was created
-  - `updated_at` - When attempt status was last updated
-  - `error_message` - Error details (null if successful)
+  - `error_type`, `error_message`, `http_status_code` - Error details (`null` if none)
+  - `movies_scraped`, `showtimes_scraped` - What the attempt collected
+  - `attempted_at` - When the attempt was recorded
+- `summary` - Number of attempts by status
+  - `total_attempts` - Total number of theater/date pairs
+  - `successful`, `failed`, `rate_limited`, `not_attempted`, `pending` - Pairs in each status
+- `resumable_count` - Pairs a resume would retry (`failed`, `rate_limited` or `not_attempted`)
 
 **Response (404 — not found):**
 ```json

@@ -263,20 +263,21 @@ eventSource.onerror = (err) => {
 
 ---
 
-### Resume Rate-Limited Scrape
+### Resume a Scrape
 
 ```http
 POST /api/scraper/resume/:reportId
 ```
 
 **Authentication:** Required (Bearer token)
+**Permission:** `scraper:trigger`
 
 **Parameters:**
-- `reportId` (integer): ID of the parent report to resume (must have status `rate_limited`, `failed`, or `partial_success`)
+- `reportId` (integer): ID of the parent report to resume. It must be finished, have at least one attempt in `failed`, `rate_limited` or `not_attempted`, and not have been resumed yet.
 
-**Description:** Creates a new scrape report that retries only the theater/date combinations that weren't successfully scraped in the parent report. The new report links to the parent via `parent_report_id`.
+**Description:** Creates a child report that retries only the theater/date pairs the parent report left in `failed`, `rate_limited` or `not_attempted`. The child links to the parent via `parent_report_id`. A report is resumed **at most once**: to go on, resume the child, i.e. the last report of the chain.
 
-**Response (200 — started):**
+**Response (200 — queued):**
 
 ```json
 {
@@ -284,28 +285,25 @@ POST /api/scraper/resume/:reportId
   "data": {
     "reportId": 124,
     "parentReportId": 123,
+    "pendingAttempts": 2,
     "message": "Resume job queued for microservice",
-    "queueDepth": 1,
-    "pendingAttempts": [
-      { "theater_id": "C0042", "date": "2026-03-26" },
-      { "theater_id": "C0089", "date": "2026-03-25" }
-    ]
+    "queueDepth": 1
   }
 }
 ```
 
 **Response Fields:**
-- `reportId` - New scrape report ID for the resume operation
-- `parentReportId` - Original report ID that is being resumed
+- `reportId` - ID of the child report
+- `parentReportId` - ID of the report being resumed
+- `pendingAttempts` - Number of theater/date pairs that will be retried
 - `message` - Human-readable status message
-- `pendingAttempts` - List of theater/date combinations that will be retried
 - `queueDepth` - Number of jobs in queue after this job was added
 
-**Response (404 — report not found):**
+**Response (400 — invalid ID):**
 ```json
 {
   "success": false,
-  "error": "Report not found: 999"
+  "error": "Invalid report ID"
 }
 ```
 
@@ -313,17 +311,44 @@ POST /api/scraper/resume/:reportId
 ```json
 {
   "success": false,
-  "error": "No pending attempts found for report 123"
+  "error": "No pending attempts to resume"
 }
 ```
 
-**Response (409 — already running):**
+**Response (403 — missing permission):**
 ```json
 {
   "success": false,
-  "error": "A scrape is already in progress"
+  "error": "Permission denied"
 }
 ```
+
+**Response (404 — report not found):**
+```json
+{
+  "success": false,
+  "error": "Report not found"
+}
+```
+
+**Response (409 — already resumed):** the report already has a child, whatever the child's status. `details` gives its ID (the most recent one if the report was resumed several times before this rule existed).
+```json
+{
+  "success": false,
+  "error": "Report already resumed",
+  "details": [{ "resumedByReportId": 124 }]
+}
+```
+
+**Response (409 — still running):** the report's run has not finished. No `details`.
+```json
+{
+  "success": false,
+  "error": "Report is still running"
+}
+```
+
+If the job cannot be queued, the child report is removed, the request fails with a 500 and the parent can still be resumed.
 
 **Examples:**
 ```bash
@@ -332,7 +357,7 @@ TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
 
-# Resume rate-limited scrape
+# Resume a scrape
 curl -X POST http://localhost:3000/api/scraper/resume/123 \
   -H "Authorization: Bearer $TOKEN"
 
