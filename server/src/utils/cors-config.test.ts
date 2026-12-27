@@ -225,6 +225,20 @@ describe('getAuthCorsDelegate (strict mode of the auth routes)', () => {
       );
     });
 
+    it.each([
+      ['no Origin', {}],
+      ['an empty Origin', { origin: '' }],
+      ['Origin: null', { origin: 'null' }],
+    ])('does not suggest ALLOWED_ORIGINS for %s, where the list cannot help', async (_label, headers) => {
+      vi.mocked(logger.warn).mockClear();
+      await decide('POST', headers);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.not.stringContaining('ALLOWED_ORIGINS'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+
     it('is not logged when the request is allowed', async () => {
       vi.mocked(logger.warn).mockClear();
       await decide('GET', {});
