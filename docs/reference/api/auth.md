@@ -201,6 +201,7 @@ All errors share this format:
 | 401 | `Current password is incorrect` | Wrong current password |
 | 401 | `Authentication required. No token provided.` | No access token |
 | 401 | `Invalid or expired token.` | Bad or expired access token |
+| 403 | `Cross-origin request blocked.` | `Origin` is `null` or not in `ALLOWED_ORIGINS`, or a write request without `Origin` (for example `curl`: add `-H 'Origin: <an allowed origin>'`) |
 | 403 | `CSRF token missing or invalid.` | Write request without a valid `X-CSRF-Token` |
 | 403 | `Permission denied` | Missing permission |
 | 429 | — | Rate limit exceeded |

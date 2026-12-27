@@ -5,6 +5,8 @@ import type { Express } from 'express';
 import type { DB } from './db/index.js';
 import { createApp } from './app.js';
 import { getCurrentConfig } from './services/rate-limit-source.js';
+import { CORS_REJECTED_MESSAGE } from './utils/cors-config.js';
+import { logger } from './utils/logger.js';
 
 // Mock dependencies
 vi.mock('./services/theme-generator.js');
@@ -411,6 +413,88 @@ describe('App - rate limiter order', () => {
     const res = await get(firstUserId + generalMax);
     expect(res.status).toBe(429);
     expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
+// The Auth CORS rule (issue #1384): see getAuthCorsDelegate in utils/cors-config.ts
+describe('App - strict CORS of the auth routes', () => {
+  const originalAllowedOrigins = process.env.ALLOWED_ORIGINS;
+  const allowedOrigin = 'http://spa.test';
+  let app: Express;
+
+  beforeEach(() => {
+    process.env.ALLOWED_ORIGINS = allowedOrigin;
+    app = createApp();
+    mockHealthyDb(app);
+    shouldRejectAuth = false;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    if (originalAllowedOrigins === undefined) delete process.env.ALLOWED_ORIGINS;
+    else process.env.ALLOWED_ORIGINS = originalAllowedOrigins;
+  });
+
+  const rejectedBody = { success: false, error: CORS_REJECTED_MESSAGE };
+
+  // Every F5 used to log the user out: the browser sends no Origin on this GET
+  it('answers the session check of the app itself: no Origin, Sec-Fetch-Site same-origin', async () => {
+    const res = await request(app).get('/api/auth/me').set('Sec-Fetch-Site', 'same-origin');
+    expect(res.status).toBe(200);
+    expect(res.body.data.user).toEqual({ id: 1, username: 'test' });
+  });
+
+  it('answers a GET with neither Origin nor Sec-Fetch-Site (old browser, curl)', async () => {
+    const res = await request(app).get('/api/auth/me');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+  });
+
+  it('still answers a GET from an allowed Origin, with its CORS headers', async () => {
+    const res = await request(app).get('/api/auth/me').set('Origin', allowedOrigin);
+    expect(res.status).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe(allowedOrigin);
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
+
+  it('still answers the preflight of an allowed Origin', async () => {
+    const res = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', allowedOrigin)
+      .set('Access-Control-Request-Method', 'POST');
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(allowedOrigin);
+  });
+
+  it('rejects a login with neither Origin nor Sec-Fetch-Site: 403, static body', async () => {
+    const res = await request(app).post('/api/auth/login').send({ username: 'a', password: 'b' });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual(rejectedBody);
+  });
+
+  it.each([
+    ['Origin: null (sandboxed iframe)', { Origin: 'null' }],
+    ['an unknown Origin', { Origin: 'http://evil.test' }],
+    ['no Origin and Sec-Fetch-Site: cross-site', { 'Sec-Fetch-Site': 'cross-site' }],
+  ])('rejects a login with %s: 403, static body, no CORS headers', async (_label, headers) => {
+    const res = await request(app).post('/api/auth/login').set(headers).send({ username: 'a', password: 'b' });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual(rejectedBody);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('never puts the origin or ALLOWED_ORIGINS in the rejection body', async () => {
+    const res = await request(app).get('/api/auth/me').set('Origin', 'http://evil.test');
+    expect(res.status).toBe(403);
+    expect(res.text).not.toContain('evil.test');
+    expect(res.text).not.toContain(allowedOrigin);
+    expect(res.text).not.toContain('ALLOWED_ORIGINS');
+  });
+
+  it('logs the rejection as a warning, not as an unhandled error', async () => {
+    await request(app).post('/api/auth/login').set('Origin', 'null').send({});
+    expect(logger.warn).toHaveBeenCalledWith('App Error [403]', expect.anything());
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
 

@@ -201,6 +201,21 @@ The concept is implemented as a single deep module: `server/src/services/session
 - Not an **SSE subscriber session**. The word "session" is reused loosely for a live SSE subscriber connection (see `attachProgressStream` in `services/sse-bridge.ts`); that is a transport-lifetime concept, unrelated to user-auth Sessions. The two share only the word.
 - Not a **ScrapeRun** (one scrape execution) or a **Showtime** (a movie showing) — see those entries.
 
+### Auth CORS rule
+
+The **Auth CORS rule** decides which requests may reach the auth routes (`/api/auth/*`, the routes of a *Session*). It is stricter than the lenient CORS of the other API routes (`getCorsOptions` in `server/src/utils/cors-config.ts`), and is implemented by `getAuthCorsDelegate` in the same file, mounted in `server/src/app.ts`. It reads the whole request, not only its `Origin`:
+
+- an `Origin` listed in `ALLOWED_ORIGINS` passes;
+- `Origin: null` (a sandboxed iframe, issue #1096), an empty or an unknown `Origin` is rejected;
+- with no `Origin`, `Sec-Fetch-Site` decides: `same-origin` passes (browsers send no `Origin` on the app's own same-origin `GET /api/auth/me`, issue #1384), any other value is rejected;
+- with neither header (a non-browser client, a browser too old to send `Sec-Fetch-Site`, or any browser on a plain-HTTP origin other than localhost, such as a LAN address), only `GET` and `HEAD` pass.
+
+A rejection is a `CorsRejectedError`: a 403 with a static body (`CORS_REJECTED_MESSAGE`) that never names the origin or `ALLOWED_ORIGINS`; what the rule looked at goes to a warning log only.
+
+**What the Auth CORS rule is *not*:**
+- Not the CSRF check: the double-submit token check (`csrfTokensEqual`, `server/src/app.ts`) runs before it, on every unsafe `/api` request except login, refresh and logout. The rule only filters by origin.
+- Not an authentication check: a request it lets through still needs a valid *Session* where the route asks for one.
+
 ### Password policy
 
 The **Password policy** is the set of rules a password must meet *when it is set*: `validatePasswordStrength(password, username?)` in `server/src/utils/security.ts` (issue #1333). It follows NIST SP 800-63B — no composition rules (uppercase, digit, special character), instead:
