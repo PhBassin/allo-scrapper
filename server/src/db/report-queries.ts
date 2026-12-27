@@ -22,7 +22,7 @@ export interface ScrapeReport {
 
 // Create a new scrape report
 export async function createScrapeReport(
-  db: DB,
+  db: Pick<DB, 'query'>,
   triggerType: 'manual' | 'cron',
   parentReportId?: number
 ): Promise<number> {
@@ -33,6 +33,39 @@ export async function createScrapeReport(
     [triggerType, parentReportId || null]
   );
   return result.rows[0].id;
+}
+
+/**
+ * Lock a report's row until the caller's transaction ends, so that concurrent
+ * resumes of the same report take turns. Takes a transaction client: on the
+ * pool, the lock would end with the statement.
+ */
+export async function lockScrapeReport(
+  tx: Pick<DB, 'query'> & { transaction?: never },
+  reportId: number
+): Promise<Pick<ScrapeReport, 'id' | 'status'> | undefined> {
+  const result = await tx.query<Pick<ScrapeReport, 'id' | 'status'>>(
+    'SELECT id, status FROM scrape_reports WHERE id = $1 FOR UPDATE',
+    [reportId]
+  );
+  return result.rows[0];
+}
+
+/**
+ * Id of the report that resumed this one, or null. Reports resumed several
+ * times before the chain rule have several children: the latest one counts.
+ */
+export async function getResumeReportId(db: Pick<DB, 'query'>, reportId: number): Promise<number | null> {
+  const result = await db.query<{ id: number | null }>(
+    'SELECT MAX(id) AS id FROM scrape_reports WHERE parent_report_id = $1',
+    [reportId]
+  );
+  return result.rows[0].id;
+}
+
+// Delete a scrape report (its attempts go with it)
+export async function deleteScrapeReport(db: Pick<DB, 'query'>, reportId: number): Promise<void> {
+  await db.query('DELETE FROM scrape_reports WHERE id = $1', [reportId]);
 }
 
 // Get a scrape report by ID

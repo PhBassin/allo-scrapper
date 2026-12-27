@@ -1,10 +1,17 @@
 import { getRedisClient } from './redis-client.js';
 import { progressTracker } from './progress-tracker.js';
-import { createScrapeReport, getLatestScrapeReport } from '../db/report-queries.js';
+import {
+  createScrapeReport,
+  deleteScrapeReport,
+  getLatestScrapeReport,
+  getResumeReportId,
+  lockScrapeReport,
+} from '../db/report-queries.js';
+import { getPendingScrapeAttempts } from '../db/scrape-attempt-queries.js';
 import { getTheaters } from '../db/theater-queries.js';
 import type { DB } from '../db/index.js';
-import { TheaterNotFoundError } from '../utils/errors.js';
-import type { ScrapeAttempt } from '../db/scrape-attempt-queries.js';
+import { ConflictError, NotFoundError, TheaterNotFoundError, ValidationError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
 
 export class ScraperService {
   constructor(private db: DB) {}
@@ -46,33 +53,83 @@ export class ScraperService {
   }
 
   /**
-   * Triggers a resume job for a previous failed/rate-limited scrape.
-   * Creates a new report linked to the parent and queues only pending attempts.
+   * Resumes a finished report: creates its child report and queues a job for
+   * its pending attempts only. A report is resumed at most once, so resumes
+   * form a linear chain; a second one is refused with a 409 naming the child.
    */
-  async triggerResume(parentReportId: number, pendingAttempts: ScrapeAttempt[]) {
-    // Create new report with parent link
-    const reportId = await createScrapeReport(this.db, 'manual', parentReportId);
+  async triggerResume(parentReportId: number) {
+    const { reportId, pendingAttempts } = await this.createResumeReport(parentReportId);
 
     // Reset stale events
     progressTracker.reset();
 
-    // Build list of theater/date pairs to retry
-    const pendingList = pendingAttempts.map(a => ({
-      theater_id: a.theater_id,
-      date: a.date,
-    }));
+    try {
+      const queueDepth = await getRedisClient().publishJob({
+        type: 'scrape',
+        reportId,
+        triggerType: 'manual',
+        options: {
+          resumeMode: true,
+          pendingAttempts: pendingAttempts.map(a => ({
+            theater_id: a.theater_id,
+            date: a.date,
+          })),
+        },
+      });
 
-    const queueDepth = await getRedisClient().publishJob({
-      type: 'scrape',
-      reportId,
-      triggerType: 'manual',
-      options: {
-        resumeMode: true,
-        pendingAttempts: pendingList,
-      },
+      return { reportId, queueDepth, pendingAttempts: pendingAttempts.length };
+    } catch (error) {
+      await this.discardResumeReport(reportId, parentReportId);
+      throw error;
+    }
+  }
+
+  /**
+   * Decides on the resume and creates the child report in one transaction,
+   * under a lock on the parent. The child is looked up in a statement of its
+   * own, after the lock: it then sees the child a concurrent resume has just
+   * committed.
+   */
+  private createResumeReport(parentReportId: number) {
+    return this.db.transaction(async (tx) => {
+      const parent = await lockScrapeReport(tx, parentReportId);
+      if (!parent) {
+        throw new NotFoundError('Report not found');
+      }
+
+      const resumedByReportId = await getResumeReportId(tx, parentReportId);
+      if (resumedByReportId !== null) {
+        throw new ConflictError('Report already resumed', [{ resumedByReportId }]);
+      }
+      if (parent.status === 'running') {
+        throw new ConflictError('Report is still running');
+      }
+
+      const pendingAttempts = await getPendingScrapeAttempts(tx, parentReportId);
+      if (pendingAttempts.length === 0) {
+        throw new ValidationError('No pending attempts to resume');
+      }
+
+      const reportId = await createScrapeReport(tx, 'manual', parentReportId);
+      return { reportId, pendingAttempts };
     });
+  }
 
-    return { reportId, queueDepth };
+  /**
+   * Removes a child report whose job was never queued: no run will ever fill
+   * it, and it would block its parent for good. Never throws, so that the
+   * caller reports the publish error.
+   */
+  private async discardResumeReport(reportId: number, parentReportId: number): Promise<void> {
+    try {
+      await deleteScrapeReport(this.db, reportId);
+    } catch (error) {
+      logger.error('Failed to remove a resume report whose job was not published', {
+        reportId,
+        parentReportId,
+        error,
+      });
+    }
   }
 
   /**

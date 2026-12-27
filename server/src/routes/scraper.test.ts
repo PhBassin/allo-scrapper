@@ -2,13 +2,11 @@ import { errorHandler } from '../middleware/error-handler.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
-import { TheaterNotFoundError } from '../utils/errors.js';
+import { ConflictError, NotFoundError, TheaterNotFoundError, ValidationError } from '../utils/errors.js';
 import { progressTracker } from '../services/progress-tracker.js';
 
 const mockTriggerScrape = vi.fn();
 const mockTriggerResume = vi.fn();
-const mockGetScrapeReport = vi.fn();
-const mockGetPendingScrapeAttempts = vi.fn();
 const mockGetStatus = vi.fn();
 const mockAttachProgressStream = vi.fn();
 const mockPublishScheduleChange = vi.fn();
@@ -27,16 +25,6 @@ vi.mock('../services/scraper-service.js', () => {
     }),
   };
 });
-
-vi.mock('../db/report-queries.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../db/report-queries.js')>()),
-  getScrapeReport: (...args: unknown[]) => mockGetScrapeReport(...args),
-}));
-
-vi.mock('../db/scrape-attempt-queries.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../db/scrape-attempt-queries.js')>()),
-  getPendingScrapeAttempts: (...args: unknown[]) => mockGetPendingScrapeAttempts(...args),
-}));
 
 vi.mock('../services/sse-bridge.js', () => ({
   attachProgressStream: mockAttachProgressStream,
@@ -184,37 +172,63 @@ describe('Routes - Scraper', () => {
   });
 
   describe('POST /api/scraper/resume/:reportId', () => {
-    // A report shaped like #20: some successes, a 429 on one theater, then
-    // the cascade of not_attempted pairs. getPendingScrapeAttempts returns
-    // only its resumable pairs.
-    const pending = [
-      { id: 4, report_id: 20, theater_id: 'C0074', date: '2026-03-10', status: 'rate_limited' },
-      { id: 5, report_id: 20, theater_id: 'C0074', date: '2026-03-11', status: 'not_attempted' },
-      { id: 6, report_id: 20, theater_id: 'C0099', date: '2026-03-10', status: 'not_attempted' },
-    ];
-
     beforeEach(() => {
-      mockGetScrapeReport.mockResolvedValue({ id: 20, status: 'partial_success', trigger_type: 'cron' });
-      mockGetPendingScrapeAttempts.mockResolvedValue(pending);
-      mockTriggerResume.mockResolvedValue({ reportId: 21, queueDepth: 1 });
+      mockTriggerResume.mockResolvedValue({ reportId: 21, queueDepth: 1, pendingAttempts: 3 });
     });
 
-    it('resumes a partial_success report with only its pending pairs', async () => {
+    it('resumes the report and returns the new report with its pending pair count', async () => {
       const app = await setupApp();
 
       const response = await request(app).post('/api/scraper/resume/20');
 
       expect(response.status).toBe(200);
-      expect(mockGetPendingScrapeAttempts).toHaveBeenCalledWith(expect.anything(), 20);
-      expect(mockTriggerResume).toHaveBeenCalledWith(20, pending);
-      expect(response.body.data).toMatchObject({ reportId: 21, parentReportId: 20, pendingAttempts: 3 });
+      expect(mockTriggerResume).toHaveBeenCalledWith(20);
+      expect(response.body.data).toEqual({
+        reportId: 21,
+        parentReportId: 20,
+        pendingAttempts: 3,
+        message: 'Resume job queued for microservice',
+        queueDepth: 1,
+      });
     });
 
     it('refuses a report without pending pairs', async () => {
-      mockGetPendingScrapeAttempts.mockResolvedValue([]);
+      mockTriggerResume.mockRejectedValue(new ValidationError('No pending attempts to resume'));
       const app = await setupApp();
 
       const response = await request(app).post('/api/scraper/resume/20');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ success: false, error: 'No pending attempts to resume' });
+    });
+
+    it('returns 409 with the child id when the report already has a child', async () => {
+      mockTriggerResume.mockRejectedValue(new ConflictError('Report already resumed', [{ resumedByReportId: 21 }]));
+      const app = await setupApp();
+
+      const response = await request(app).post('/api/scraper/resume/20');
+
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({
+        success: false,
+        error: 'Report already resumed',
+        details: [{ resumedByReportId: 21 }],
+      });
+    });
+
+    it('returns 404 for an unknown report', async () => {
+      mockTriggerResume.mockRejectedValue(new NotFoundError('Report not found'));
+      const app = await setupApp();
+
+      const response = await request(app).post('/api/scraper/resume/20');
+
+      expect(response.status).toBe(404);
+    });
+
+    it('returns 400 for an invalid report id, before the permission check', async () => {
+      const app = await setupApp({ role_name: 'user', is_system_role: false, permissions: [] });
+
+      const response = await request(app).post('/api/scraper/resume/20abc');
 
       expect(response.status).toBe(400);
       expect(mockTriggerResume).not.toHaveBeenCalled();

@@ -117,7 +117,7 @@ export async function updateScrapeAttempt(
 
 // Get pending scrape attempts: the resumable ones (RESUMABLE_ATTEMPT_STATUSES)
 export async function getPendingScrapeAttempts(
-  db: DB,
+  db: Pick<DB, 'query'>,
   reportId: number
 ): Promise<ScrapeAttempt[]> {
   const result = await db.query<ScrapeAttempt>(
