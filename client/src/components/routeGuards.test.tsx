@@ -101,7 +101,7 @@ describe.each(guards)('$name while the session check is pending', ({ wrap }) => 
 });
 
 describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
-  let answerMe: (res: { ok: boolean; status: number }) => void;
+  let answerMe: (res: Response) => void;
 
   beforeEach(() => {
     localStorage.clear();
@@ -149,7 +149,7 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();
 
     await act(async () => {
-      answerMe({ ok: true, status: 200 });
+      answerMe(new Response(null, { status: 200 }));
     });
 
     expectOnlySessionCheckFetch();
@@ -164,7 +164,7 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
 
     await act(async () => {
-      answerMe({ ok: false, status: 401 });
+      answerMe(new Response(null, { status: 401 }));
     });
 
     expectOnlySessionCheckFetch();

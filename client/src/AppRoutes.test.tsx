@@ -89,7 +89,7 @@ describe('AppRoutes while the session check is pending', () => {
 });
 
 describe('AppRoutes after a reload with a stored user', () => {
-  let answerMe: (res: { ok: boolean; status: number }) => void;
+  let answerMe: (res: Response) => void;
 
   beforeEach(() => {
     localStorage.clear();
@@ -123,7 +123,7 @@ describe('AppRoutes after a reload with a stored user', () => {
     expectOnlyLoadingScreen();
 
     await act(async () => {
-      answerMe({ ok: true, status: 200 });
+      answerMe(new Response(null, { status: 200 }));
     });
 
     expectOnlySessionCheckFetch();
@@ -140,7 +140,7 @@ describe('AppRoutes after a reload with a stored user', () => {
     expectOnlyLoadingScreen();
 
     await act(async () => {
-      answerMe({ ok: false, status: 401 });
+      answerMe(new Response(null, { status: 401 }));
     });
 
     expectOnlySessionCheckFetch();

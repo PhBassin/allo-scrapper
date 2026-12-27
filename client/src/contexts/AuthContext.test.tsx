@@ -42,7 +42,7 @@ describe('AuthContext', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })));
   });
 
   afterEach(() => {
@@ -79,9 +79,9 @@ describe('AuthContext', () => {
 
   describe('Session check (isSessionLoading)', () => {
     function deferredFetch() {
-      let resolve!: (res: { ok: boolean }) => void;
+      let resolve!: (res: Response) => void;
       let reject!: (err: Error) => void;
-      const pending = new Promise<{ ok: boolean }>((res, rej) => {
+      const pending = new Promise<Response>((res, rej) => {
         resolve = res;
         reject = rej;
       });
@@ -109,7 +109,7 @@ describe('AuthContext', () => {
       expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
 
       await act(async () => {
-        me.resolve({ ok: true });
+        me.resolve(new Response(null, { status: 200 }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
@@ -129,7 +129,7 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
 
       await act(async () => {
-        me.resolve({ ok: false });
+        me.resolve(new Response(null, { status: 401 }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
@@ -204,8 +204,8 @@ describe('AuthContext', () => {
       });
 
       it('should not abort /auth/me once it has answered', async () => {
-        let answer!: (res: { ok: boolean }) => void;
-        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean }>>(() =>
+        let answer!: (res: Response) => void;
+        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
           new Promise((resolve) => {
             answer = resolve;
           })
@@ -219,7 +219,7 @@ describe('AuthContext', () => {
         );
 
         await act(async () => {
-          answer({ ok: true });
+          answer(new Response(null, { status: 200 }));
         });
         await act(async () => {
           await vi.advanceTimersByTimeAsync(20_000);
