@@ -271,7 +271,7 @@ describe('AuthContext', () => {
         expect(unauthorizedListener).not.toHaveBeenCalled();
       });
 
-      it('should clear the user without dispatching auth:unauthorized when the refresh fails', async () => {
+      it('should clear the user without dispatching auth:unauthorized when the refresh is refused with a 401', async () => {
         const urls = stubApi({
           me: [json(401, { success: false })],
           refresh: () => json(401, { success: false }),
@@ -283,6 +283,27 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
         expect(screen.getByTestId('username').textContent).toBe('');
         expect(localStorage.getItem('user')).toBeNull();
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
+
+      it.each<{ name: string; refresh: () => Response }>([
+        {
+          name: 'is rejected by the network',
+          refresh: () => {
+            throw new TypeError('Failed to fetch');
+          },
+        },
+        { name: 'answers 429', refresh: () => json(429, { success: false }) },
+        { name: 'answers 503', refresh: () => json(503, { success: false }) },
+      ])('should keep the user when the refresh $name', async ({ refresh }) => {
+        const urls = stubApi({ me: [json(401, { success: false })], refresh });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('username').textContent).toBe('operator');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(operatorUser);
         expect(unauthorizedListener).not.toHaveBeenCalled();
       });
     });

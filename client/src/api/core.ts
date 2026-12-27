@@ -7,7 +7,14 @@ const REFRESH_RACE_CODE = 'REFRESH_RACE';
 const RACE_SETTLE_TIMEOUT_MS = 3000;
 const RACE_SETTLE_POLL_MS = 50;
 
-let refreshPromise: Promise<boolean> | null = null;
+/**
+ * How a refresh ended. `refused`: the server answered 401, the session is over.
+ * `unanswered`: no usable answer (network error, page unload, time limit, 429,
+ * 5xx, unexpected body), which says nothing about the session.
+ */
+type RefreshOutcome = 'renewed' | 'refused' | 'unanswered';
+
+let refreshPromise: Promise<RefreshOutcome> | null = null;
 let unauthorizedDispatched = false;
 
 function getCsrfToken(): string | null {
@@ -49,7 +56,7 @@ async function waitForNewCsrfCookie(previous: string | null): Promise<boolean> {
   return current !== null && current !== previous;
 }
 
-async function refreshAccessToken(awaitRaceWinner: boolean): Promise<boolean> {
+async function refreshAccessToken(awaitRaceWinner: boolean): Promise<RefreshOutcome> {
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const csrfToken = getCsrfToken();
@@ -69,20 +76,23 @@ async function refreshAccessToken(awaitRaceWinner: boolean): Promise<boolean> {
 
     clearTimeout(timeoutId);
 
-    if (!response.ok) {
-      return awaitRaceWinner && (await isRefreshRace(response)) ? waitForNewCsrfCookie(csrfToken) : false;
+    if (response.status === 401) {
+      const renewedByWinner =
+        awaitRaceWinner && (await isRefreshRace(response)) && (await waitForNewCsrfCookie(csrfToken));
+      return renewedByWinner ? 'renewed' : 'refused';
     }
+    if (!response.ok) return 'unanswered';
 
     const data = await response.json();
     if (data.success) {
       if (data.data?.user) {
         localStorage.setItem('user', JSON.stringify(data.data.user));
       }
-      return true;
+      return 'renewed';
     }
-    return false;
+    return 'unanswered';
   } catch {
-    return false;
+    return 'unanswered';
   }
 }
 
@@ -168,25 +178,25 @@ function dispatchUnauthorizedEvent(): void {
  * refresh: we refresh ourselves and let the server decide.
  * Without the Web Locks API, falls back to a per-tab refresh.
  */
-async function refreshAcrossTabs(csrfAtRequest: string | null): Promise<boolean> {
+async function refreshAcrossTabs(csrfAtRequest: string | null): Promise<RefreshOutcome> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks) return refreshAccessToken(true);
 
   return locks.request(REFRESH_LOCK_NAME, async () => {
     const csrfNow = getCsrfToken();
-    if (csrfNow && csrfNow !== csrfAtRequest) return true;
+    if (csrfNow && csrfNow !== csrfAtRequest) return 'renewed';
     return refreshAccessToken(false);
   });
 }
 
-async function getRefreshedSession(csrfAtRequest: string | null): Promise<boolean> {
+async function getRefreshedSession(csrfAtRequest: string | null): Promise<RefreshOutcome> {
   if (!refreshPromise) {
     refreshPromise = refreshAcrossTabs(csrfAtRequest)
-      .then((refreshed) => {
+      .then((outcome) => {
         // However the session was renewed (own refresh, another tab, a lost
         // race), a later expiry must be reported again.
-        if (refreshed) unauthorizedDispatched = false;
-        return refreshed;
+        if (outcome === 'renewed') unauthorizedDispatched = false;
+        return outcome;
       })
       .finally(() => {
         refreshPromise = null;
@@ -216,9 +226,8 @@ async function waitUnlessAborted<T>(promise: Promise<T>, signal?: AbortSignal | 
 }
 
 type FetchResult =
-  | { response: Response; retried: false; refreshFailed?: false }
-  | { response: Response; retried: true; refreshFailed?: false }
-  | { response: Response; retried: false; refreshFailed: true };
+  | { response: Response; retried: boolean; refreshFailure?: undefined }
+  | { response: Response; retried: false; refreshFailure: Exclude<RefreshOutcome, 'renewed'> };
 
 /**
  * A retry can still get a 401 after a successful renewal: the token version
@@ -240,9 +249,9 @@ async function executeWithRefresh(
 
   for (let attempt = 0; response.status === 401 && attempt < MAX_REFRESH_ATTEMPTS; attempt++) {
     config.signal?.throwIfAborted();
-    const refreshed = await waitUnlessAborted(getRefreshedSession(csrfAtRequest), config.signal);
-    if (!refreshed) {
-      return { response, retried: false, refreshFailed: true };
+    const outcome = await waitUnlessAborted(getRefreshedSession(csrfAtRequest), config.signal);
+    if (outcome !== 'renewed') {
+      return { response, retried: false, refreshFailure: outcome };
     }
 
     csrfAtRequest = getCsrfToken();
@@ -254,7 +263,7 @@ async function executeWithRefresh(
     retried = true;
   }
 
-  return retried ? { response, retried: true } : { response, retried: false };
+  return { response, retried };
 }
 
 function wrapNetworkError(error: unknown): never {
@@ -264,8 +273,10 @@ function wrapNetworkError(error: unknown): never {
 
 interface FetchClientOptions extends RequestInit {
   /**
-   * Throw `ApiError(401)` without dispatching `auth:unauthorized`, so that the
-   * caller alone decides what an expired session means.
+   * Never dispatch `auth:unauthorized`, so that the caller alone decides what
+   * a failure means: `ApiError(401)` is a session refused by the server, status
+   * 0 a refresh that got no usable answer. Without this option, both failures
+   * dispatch the event and throw `ApiError(401)`.
    */
   silentUnauthorized?: boolean;
 }
@@ -284,7 +295,11 @@ async function fetchClient<T>(
 
     const response = result.response;
 
-    if (result.refreshFailed || response.status === 401) {
+    if (silentUnauthorized && result.refreshFailure === 'unanswered') {
+      throw new ApiError('Session refresh got no usable answer', 0);
+    }
+
+    if (result.refreshFailure || response.status === 401) {
       if (!silentUnauthorized) dispatchUnauthorizedEvent();
       throw new ApiError('Unauthorized', 401);
     }
