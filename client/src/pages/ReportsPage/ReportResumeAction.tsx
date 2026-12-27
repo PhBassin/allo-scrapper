@@ -1,10 +1,14 @@
 import { useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { AuthContext } from '../../contexts/AuthContext.js';
 import type { ScrapeReport } from '../../types/index.js';
+import { reportPath } from '../../utils/reports.js';
 
 interface Props {
   reportId: number;
   reportStatus: ScrapeReport['status'];
+  /** The report that already resumed this one, if any. */
+  resumedByReportId: number | null;
   /** Attempts a Resume would re-scrape (`resumable_count` of the report details). */
   resumableCount: number;
   isResuming: boolean;
@@ -19,17 +23,28 @@ function resumeLabel(count: number): string {
 /**
  * Report-level Resume action. Offered whenever the report has resumable
  * attempts and the user may trigger scrapes, whatever the report's final
- * status — but not while the run is still in progress.
+ * status — but not while the run is still in progress. A report is resumed at
+ * most once: when it already was, everyone who sees it gets a link to the child
+ * report instead.
  */
 export function ReportResumeAction({
   reportId,
   reportStatus,
+  resumedByReportId,
   resumableCount,
   isResuming,
   resumeError,
   onResume,
 }: Props) {
   const { isAuthenticated, hasPermission } = useContext(AuthContext);
+
+  if (resumedByReportId) {
+    return (
+      <Link to={reportPath(resumedByReportId)} className="text-primary font-semibold hover:underline">
+        {`Repris par le rapport #${resumedByReportId} →`}
+      </Link>
+    );
+  }
 
   if (!isAuthenticated || !hasPermission('scraper:trigger')) return null;
   if (resumableCount <= 0 || reportStatus === 'running') return null;

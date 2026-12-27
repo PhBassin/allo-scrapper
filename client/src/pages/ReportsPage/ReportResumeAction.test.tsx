@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { AuthContext } from '../../contexts/AuthContext.js';
 import type { PermissionName } from '../../types/role.js';
 import { ReportResumeAction } from './ReportResumeAction.js';
@@ -25,17 +26,20 @@ function renderAction(
 ) {
   const onResume = vi.fn();
   render(
-    <AuthContext.Provider value={authWith(permissions, isAuthenticated)}>
-      <ReportResumeAction
-        reportId={20}
-        reportStatus="partial_success"
-        resumableCount={4}
-        isResuming={false}
-        resumeError={null}
-        onResume={onResume}
-        {...props}
-      />
-    </AuthContext.Provider>
+    <MemoryRouter>
+      <AuthContext.Provider value={authWith(permissions, isAuthenticated)}>
+        <ReportResumeAction
+          reportId={20}
+          reportStatus="partial_success"
+          resumedByReportId={null}
+          resumableCount={4}
+          isResuming={false}
+          resumeError={null}
+          onResume={onResume}
+          {...props}
+        />
+      </AuthContext.Provider>
+    </MemoryRouter>
   );
   return { onResume };
 }
@@ -101,5 +105,21 @@ describe('ReportResumeAction', () => {
     renderAction({ resumeError: new Error('Network error') });
 
     expect(screen.getByRole('alert')).toHaveTextContent('Network error');
+  });
+
+  it('links to the child report instead of offering a second resume', () => {
+    renderAction({ resumedByReportId: 21 });
+
+    expect(screen.getByRole('link', { name: 'Repris par le rapport #21 →' })).toHaveAttribute(
+      'href',
+      '/admin?tab=rapports&reportId=21'
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows the child link without scraper:trigger and with nothing left to resume', () => {
+    renderAction({ resumedByReportId: 21, resumableCount: 0 }, ['reports:view' as PermissionName]);
+
+    expect(screen.getByRole('link', { name: 'Repris par le rapport #21 →' })).toBeInTheDocument();
   });
 });

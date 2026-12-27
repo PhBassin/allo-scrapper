@@ -7,6 +7,7 @@ import {
   getStatusColor,
   getStatusLabel,
   getTriggerTypeLabel,
+  reportPath,
 } from '../../utils/reports.js';
 
 export function ReportListItem({ report }: { report: ScrapeReport }) {
@@ -20,7 +21,7 @@ export function ReportListItem({ report }: { report: ScrapeReport }) {
 
   return (
     <Link
-      to={`/admin?tab=rapports&reportId=${report.id}`}
+      to={reportPath(report.id)}
       className="card p-5 block hover:shadow-lg transition border border-gray-100"
     >
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -33,6 +34,11 @@ export function ReportListItem({ report }: { report: ScrapeReport }) {
             <span className="text-xs text-gray-500 px-2 py-1 bg-gray-100 rounded">
               {getTriggerTypeLabel(report.trigger_type)}
             </span>
+            {report.parent_report_id && (
+              <span className="text-xs text-gray-500 px-2 py-1 bg-gray-100 rounded">
+                {`reprise de #${report.parent_report_id}`}
+              </span>
+            )}
           </div>
           <p className="text-sm text-gray-600">
             {formatDate(report.started_at, formatter)}

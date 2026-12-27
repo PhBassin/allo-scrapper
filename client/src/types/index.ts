@@ -93,6 +93,10 @@ export interface ScrapeReport {
     http_status_code?: number;
   }>;
   progress_log?: Array<{ timestamp: string; message: string; level: string; type?: string }>;
+  /** The report this one resumes, if any. */
+  parent_report_id?: number | null;
+  /** The report that resumed this one, if any: a report is resumed at most once. */
+  resumed_by_report_id?: number | null;
 }
 
 // Progress Event types

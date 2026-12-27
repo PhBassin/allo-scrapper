@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { getScrapeReports, getScrapeReportById, getReportDetails, resumeScrape } from '../api/client.js';
-import type { ReportDetails } from '../api/reports.js';
+import { getExistingResumeId, type ReportDetails } from '../api/reports.js';
 import type { ScrapeReport, PaginatedResponse } from '../types/index.js';
 
 export type { ReportDetails } from '../api/reports.js';
@@ -23,6 +23,17 @@ export interface UseReportsDataResult {
   resumeError: Error | null;
   setPage: (page: number) => void;
   resume: (id: number) => void;
+}
+
+/** Resume a report and return its child, whether new or already there. */
+async function resumeOrFindChild(id: number): Promise<number> {
+  try {
+    return (await resumeScrape(id)).reportId;
+  } catch (error) {
+    const existingId = getExistingResumeId(error);
+    if (existingId === null) throw error;
+    return existingId;
+  }
 }
 
 export function useReportsData(): UseReportsDataResult {
@@ -52,15 +63,15 @@ export function useReportsData(): UseReportsDataResult {
   });
 
   const resumeMutation = useMutation({
-    mutationFn: (id: number) => resumeScrape(id),
-    onSuccess: (data: { reportId: number }) => {
+    mutationFn: resumeOrFindChild,
+    onSuccess: (childReportId: number) => {
       void queryClient.invalidateQueries({ queryKey: ['reports'] });
       void queryClient.invalidateQueries({ queryKey: ['report'] });
       void queryClient.invalidateQueries({ queryKey: ['reportDetails'] });
-      // Open the new report, keeping the other params (the admin `tab`).
+      // Open the child report, keeping the other params (the admin `tab`).
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
-        next.set('reportId', data.reportId.toString());
+        next.set('reportId', childReportId.toString());
         return next;
       });
     },

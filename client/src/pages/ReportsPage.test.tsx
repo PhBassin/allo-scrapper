@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import ReportsPage from './ReportsPage.js';
 import * as client from '../api/client.js';
+import { ApiError } from '../api/core.js';
 
 // Mock API calls
 vi.mock('../api/client.js');
@@ -308,5 +309,66 @@ describe('ReportsPage - resuming a report shaped like #20', () => {
     const card = notice.closest('div')!;
     expect(card.querySelector('button')).toBeNull();
     expect(await screen.findByRole('button', { name: 'Reprendre (4 dates)' })).toBeInTheDocument();
+  });
+
+  it('shows the parent and the child of a report in the middle of a chain', async () => {
+    vi.mocked(client.getScrapeReportById).mockResolvedValue({
+      ...report20,
+      parent_report_id: 19,
+      resumed_by_report_id: 21,
+    });
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    expect(await screen.findByRole('link', { name: 'Reprise du rapport #19' })).toHaveAttribute(
+      'href',
+      '/admin?tab=rapports&reportId=19'
+    );
+    expect(screen.getByRole('link', { name: 'Repris par le rapport #21 →' })).toHaveAttribute(
+      'href',
+      '/admin?tab=rapports&reportId=21'
+    );
+    await screen.findByRole('heading', { name: 'Détails des tentatives' });
+    expect(screen.queryByRole('button', { name: /Reprendre/ })).not.toBeInTheDocument();
+  });
+
+  it('shows no chain link on a report without parent or child', async () => {
+    vi.mocked(client.getScrapeReportById).mockResolvedValue({
+      ...report20,
+      parent_report_id: null,
+      resumed_by_report_id: null,
+    });
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    expect(await screen.findByRole('button', { name: 'Reprendre (4 dates)' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Repris/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the child report when the server says the report was already resumed', async () => {
+    vi.mocked(client.resumeScrape).mockRejectedValue(
+      new ApiError('Report already resumed', 409, {
+        success: false,
+        error: 'Report already resumed',
+        details: [{ resumedByReportId: 21 }],
+      })
+    );
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reprendre (4 dates)' }));
+
+    expect(await screen.findByRole('heading', { name: /Rapport #21/ })).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('rapports');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the error of a 409 that names no child report', async () => {
+    vi.mocked(client.resumeScrape).mockRejectedValue(
+      new ApiError('Report is still running', 409, { success: false, error: 'Report is still running' })
+    );
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reprendre (4 dates)' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Report is still running');
+    expect(screen.getByRole('heading', { name: /Rapport #20/ })).toBeInTheDocument();
   });
 });
