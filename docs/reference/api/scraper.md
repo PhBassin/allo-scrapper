@@ -348,7 +348,15 @@ POST /api/scraper/resume/:reportId
 }
 ```
 
-If the job cannot be queued, the child report is removed, the request fails with a 500 and the parent can still be resumed.
+**Response (503 — Redis unavailable):** Redis did not answer within one second. No child report is created and no job is queued; try again once Redis is back. This is checked before the report itself, so it takes precedence over the 400 "no pending attempts", the 404 and the 409. In production, `error` is the generic `Internal server error`, as for every 5xx.
+```json
+{
+  "success": false,
+  "error": "Job queue unavailable"
+}
+```
+
+If Redis fails after that check, while the job is being queued, the request ends with a 500 and the child report is removed, so the parent can still be resumed. The child is kept if its run has already started.
 
 **Examples:**
 ```bash

@@ -134,7 +134,7 @@ A Resume always produces a **new** ScrapeReport with `parent_report_id` set to t
 - when the report already has a child, whatever the child's status, with `details: [{ resumedByReportId }]`. The client then opens that child, as after a successful Resume;
 - when the report is still `running`, without a child id.
 
-`ScraperService.triggerResume` (`server/src/services/scraper-service.ts`) makes these checks, reads the pending attempts and creates the child in one transaction, under a `FOR UPDATE` lock on the parent row, so two concurrent requests give one child and one 409. The job is published after the commit; if that fails, the child is deleted so the parent stays resumable.
+`ScraperService.triggerResume` (`server/src/services/scraper-service.ts`) makes these checks, reads the pending attempts and creates the child in one transaction, under a `FOR UPDATE` lock on the parent row, so two concurrent requests give one child and one 409. The job is published after the commit; if that fails, the child is deleted so the parent stays resumable, unless it already has an attempt or is no longer `running` (Redis took the job and only its reply was lost). Before any of this, the server asks Redis to answer (`RedisClient.isAvailable`, one second at most) and refuses the Resume with a **503** if it does not, whatever the report's state: a job sent to a stopped Redis waits in the client's offline queue, and the child would block its parent meanwhile.
 
 In the UI, the report page shows « Repris par le rapport #N → » and « Reprise du rapport #P » to everyone who can view the report, and the reports list tags a child « reprise de #P ».
 

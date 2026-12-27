@@ -27,23 +27,41 @@ GET /api/reports
   "data": {
     "items": [
       {
+        "id": 43,
+        "started_at": "2024-02-15T11:00:00.000Z",
+        "completed_at": "2024-02-15T11:01:10.000Z",
+        "status": "success",
+        "trigger_type": "manual",
+        "total_theaters": 1,
+        "successful_theaters": 1,
+        "failed_theaters": 0,
+        "total_movies_scraped": 5,
+        "total_showtimes_scraped": 15,
+        "errors": [],
+        "progress_log": [],
+        "parent_report_id": 42,
+        "resumed_by_report_id": null
+      },
+      {
         "id": 42,
         "started_at": "2024-02-15T10:00:00.000Z",
         "completed_at": "2024-02-15T10:15:23.000Z",
-        "status": "success",
+        "status": "partial_success",
         "trigger_type": "cron",
         "total_theaters": 2,
-        "successful_theaters": 2,
-        "failed_theaters": 0,
+        "successful_theaters": 1,
+        "failed_theaters": 1,
         "total_movies_scraped": 45,
         "total_showtimes_scraped": 234,
-        "errors": [],
+        "errors": [
+          { "theater_name": "UGC Montparnasse", "theater_id": "C0042", "date": "2024-02-16", "error": "HTTP 503" }
+        ],
         "progress_log": [],
         "parent_report_id": null,
         "resumed_by_report_id": 43
       }
     ],
-    "total": 1,
+    "total": 2,
     "page": 1,
     "pageSize": 20,
     "totalPages": 1
@@ -86,11 +104,11 @@ GET /api/reports/:id
   "success": true,
   "data": {
     "id": 42,
-    "status": "success",
-    "trigger_type": "manual",
-    "total_theaters": 3,
-    "parent_report_id": 41,
-    "resumed_by_report_id": null
+    "status": "partial_success",
+    "trigger_type": "cron",
+    "total_theaters": 2,
+    "parent_report_id": null,
+    "resumed_by_report_id": 43
   }
 }
 ```
