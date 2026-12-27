@@ -41,8 +41,10 @@ async function isRefreshRace(response: Response): Promise<boolean> {
  * After a lost race, the winner's response may still be in flight: wait until
  * its fresh cookies land (every refresh plants a new csrf_token) before the
  * original request is retried. If they never do, nobody in this browser got
- * the successor token, so the refresh failed — the ensuing logout presents
- * our stale token, which lets the server kill the successor branch.
+ * the successor token, so the refresh is refused. The logout that follows
+ * `auth:unauthorized` then presents our stale token, which lets the server kill
+ * the successor branch. A `silentUnauthorized` request dispatches no event, so
+ * no logout follows and the successor stays valid.
  * Only meaningful without Web Locks: under the lock no other refresh of this
  * browser can be in flight, so nothing would ever land.
  */
