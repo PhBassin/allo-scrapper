@@ -17,8 +17,23 @@ export interface ScrapeReport {
   total_showtimes_scraped?: number;
   errors?: unknown[];
   progress_log?: unknown[];
-  parent_report_id?: number;
+  /** The report this one resumes, if any. */
+  parent_report_id?: number | null;
+  /** The report that resumed this one, if any (see `getResumeReportId`). */
+  resumed_by_report_id?: number | null;
 }
+
+// Reports with their `resumed_by_report_id`. The children are grouped once for
+// the whole page, not looked up per report: parent_report_id has no index.
+const SELECT_REPORTS = `
+  SELECT sr.*, child.resumed_by_report_id
+  FROM scrape_reports sr
+  LEFT JOIN (
+    SELECT parent_report_id, MAX(id) AS resumed_by_report_id
+    FROM scrape_reports
+    WHERE parent_report_id IS NOT NULL
+    GROUP BY parent_report_id
+  ) child ON child.parent_report_id = sr.id`;
 
 // Create a new scrape report
 export async function createScrapeReport(
@@ -71,7 +86,7 @@ export async function deleteScrapeReport(db: Pick<DB, 'query'>, reportId: number
 // Get a scrape report by ID
 export async function getScrapeReport(db: DB, reportId: number): Promise<ScrapeReport | undefined> {
   const result = await db.query<ScrapeReport>(
-    'SELECT * FROM scrape_reports WHERE id = $1',
+    `${SELECT_REPORTS} WHERE sr.id = $1`,
     [reportId]
   );
   return result.rows[0];
@@ -114,7 +129,7 @@ export async function getScrapeReports(
       countParams
     ),
     db.query<ScrapeReport>(
-      `SELECT * FROM scrape_reports 
+      `${SELECT_REPORTS}
        ${whereClause}
        ORDER BY started_at DESC 
        LIMIT $${paramIndex++} OFFSET $${paramIndex++}`,

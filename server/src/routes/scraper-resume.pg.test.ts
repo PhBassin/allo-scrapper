@@ -245,4 +245,58 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     expect(publishJob).not.toHaveBeenCalled();
     expect((await resume(parent)).status).toBe(200);
   });
+
+  describe('parent and child links in the report API', () => {
+    async function linksFrom(path: string, pick: (data: any) => any) {
+      const response = await request(app).get(path);
+      expect(response.status).toBe(200);
+      const { parent_report_id, resumed_by_report_id } = pick(response.body.data);
+      return { parent_report_id, resumed_by_report_id };
+    }
+
+    /** The links of a report as each of the three endpoints returns them. */
+    async function linksOf(id: number) {
+      return {
+        list: await linksFrom('/api/reports', (data) => data.items.find((r: ScrapeReport) => r.id === id)),
+        report: await linksFrom(`/api/reports/${id}`, (data) => data),
+        details: await linksFrom(`/api/reports/${id}/details`, (data) => data.report),
+      };
+    }
+
+    function everywhere(parent_report_id: number | null, resumed_by_report_id: number | null) {
+      const links = { parent_report_id, resumed_by_report_id };
+      return { list: links, report: links, details: links };
+    }
+
+    it('gives each link of a chain its parent and its child, null when none', async () => {
+      const root = await insertReport('failed');
+      const middle = await insertReport('failed', root);
+      const last = await insertReport('success', middle);
+
+      expect(await linksOf(root)).toEqual(everywhere(null, middle));
+      expect(await linksOf(middle)).toEqual(everywhere(root, last));
+      expect(await linksOf(last)).toEqual(everywhere(middle, null));
+    });
+
+    it('names the most recent child of a report resumed several times, and lists it once', async () => {
+      const root = await insertReport('failed');
+      await insertReport('failed', root);
+      const latest = await insertReport('success', root);
+
+      expect(await linksOf(root)).toEqual(everywhere(null, latest));
+      const list = await request(app).get('/api/reports');
+      expect(list.body.data.items).toHaveLength(3);
+      expect(list.body.data.total).toBe(3);
+    });
+
+    it('finds the child even when the filters or the page leave it out of the list', async () => {
+      const root = await insertReport('failed');
+      const child = await insertReport('success', root);
+
+      const filtered = await request(app).get('/api/reports?status=failed&triggerType=manual');
+
+      expect(filtered.body.data.items).toHaveLength(1);
+      expect(filtered.body.data.items[0]).toMatchObject({ id: root, resumed_by_report_id: child });
+    });
+  });
 });
