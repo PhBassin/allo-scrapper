@@ -195,6 +195,26 @@ async function getRefreshedSession(csrfAtRequest: string | null): Promise<boolea
   return refreshPromise;
 }
 
+/**
+ * Give up waiting for `promise` once `signal` aborts. The work behind it goes
+ * on: a refresh is shared with other callers and rotates the token, so one
+ * caller giving up must not cut it short.
+ */
+async function waitUnlessAborted<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise;
+
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort);
+  });
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
 type FetchResult =
   | { response: Response; retried: false; refreshFailed?: false }
   | { response: Response; retried: true; refreshFailed?: false }
@@ -219,7 +239,8 @@ async function executeWithRefresh(
   let retried = false;
 
   for (let attempt = 0; response.status === 401 && attempt < MAX_REFRESH_ATTEMPTS; attempt++) {
-    const refreshed = await getRefreshedSession(csrfAtRequest);
+    config.signal?.throwIfAborted();
+    const refreshed = await waitUnlessAborted(getRefreshedSession(csrfAtRequest), config.signal);
     if (!refreshed) {
       return { response, retried: false, refreshFailed: true };
     }

@@ -510,6 +510,54 @@ describe('apiClient', () => {
     });
   });
 
+  describe('signal', () => {
+    it('stops waiting for the refresh when aborted, without aborting the shared refresh', async () => {
+      const controller = new AbortController();
+      let answerRefresh!: (res: Response) => void;
+      let refreshSignal: AbortSignal | null | undefined;
+      let refreshed = false;
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/auth/refresh') {
+          refreshSignal = init?.signal;
+          return new Promise<Response>((resolve) => {
+            answerRefresh = resolve;
+          });
+        }
+        return new Response(null, { status: refreshed ? 204 : 401 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const outcome = vi.fn();
+      apiClient.get('/aborted', undefined, { signal: controller.signal }).catch(outcome);
+      const other = apiClient.get('/other');
+      await vi.waitFor(() => expect(refreshSignal).toBeDefined());
+
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(outcome).toHaveBeenCalledWith(expect.objectContaining({ name: 'ApiError', status: 0 }));
+      expect(refreshSignal?.aborted).toBe(false);
+
+      refreshed = true;
+      answerRefresh(new Response(JSON.stringify({ success: true }), { status: 200 }));
+      await expect(other).resolves.toBeUndefined();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        '/api/aborted', '/api/other', '/api/auth/refresh', '/api/other',
+      ]);
+    });
+
+    it('does not start a refresh when aborted by the time the 401 lands', async () => {
+      const controller = new AbortController();
+      const { calls } = mockFetchSequence([{ status: 401, onFetch: () => controller.abort() }]);
+
+      await expect(
+        apiClient.get('/protected', undefined, { signal: controller.signal })
+      ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
+
+      expect(calls.map((c) => c.url)).toEqual(['/api/protected']);
+    });
+  });
+
   it('wraps network errors as ApiError with status 0', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new TypeError('Failed to fetch');

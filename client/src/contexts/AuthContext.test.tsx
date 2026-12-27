@@ -331,6 +331,69 @@ describe('AuthContext', () => {
         expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
       });
 
+      /** /auth/me answers 401 after `meDelayMs`; the refresh waits for `answerRefresh`. */
+      function pendingRefresh(meDelayMs = 0) {
+        let answerRefresh!: (res: Response) => void;
+        const refresh = new Promise<Response>((resolve) => {
+          answerRefresh = resolve;
+        });
+        const fetchMock = vi.fn(async (url: string) => {
+          if (url === '/api/auth/refresh') return refresh;
+          await new Promise((resolve) => setTimeout(resolve, meDelayMs));
+          return new Response(null, { status: 401 });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return { fetchMock, answerRefresh };
+      }
+
+      it('should end the session check and keep the user when the limit falls during the refresh', async () => {
+        const { fetchMock, answerRefresh } = pendingRefresh(5_000);
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        // The refresh starts at 5 s, so its own 10 s limit cannot end the check.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(9_999);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expectUserKept();
+
+        // A late refusal no longer concerns the ended check.
+        await act(async () => {
+          answerRefresh(new Response(null, { status: 401 }));
+        });
+        expectUserKept();
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me', '/api/auth/refresh']);
+      });
+
+      it('should change nothing when the refresh fails after an unmount', async () => {
+        const { fetchMock, answerRefresh } = pendingRefresh();
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        unmount();
+        await act(async () => {
+          answerRefresh(new Response(null, { status: 401 }));
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
       it('should not abort /auth/me once it has answered', async () => {
         let answer!: (res: Response) => void;
         const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
