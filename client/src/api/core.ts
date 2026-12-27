@@ -241,22 +241,30 @@ function wrapNetworkError(error: unknown): never {
   throw new ApiError(error instanceof Error ? error.message : 'Unknown network error', 0);
 }
 
-async function fetchClient<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+interface FetchClientOptions extends RequestInit {
+  /**
+   * Throw `ApiError(401)` without dispatching `auth:unauthorized`, so that the
+   * caller alone decides what an expired session means.
+   */
+  silentUnauthorized?: boolean;
+}
+
+type GetOptions = Pick<FetchClientOptions, 'silentUnauthorized'>;
+
+async function fetchClient<T>(
+  endpoint: string,
+  { silentUnauthorized = false, ...options }: FetchClientOptions = {},
+): Promise<T> {
   const { url, config, method } = buildRequestConfig(endpoint, options);
   const headers = config.headers instanceof Headers ? config.headers : new Headers(config.headers);
 
   try {
     const result = await executeWithRefresh(url, config, method, headers);
 
-    if ('refreshFailed' in result && result.refreshFailed) {
-      dispatchUnauthorizedEvent();
-      throw new ApiError('Unauthorized', 401);
-    }
-
     const response = result.response;
 
-    if (response.status === 401) {
-      dispatchUnauthorizedEvent();
+    if (result.refreshFailed || response.status === 401) {
+      if (!silentUnauthorized) dispatchUnauthorizedEvent();
       throw new ApiError('Unauthorized', 401);
     }
 
@@ -288,7 +296,11 @@ function appendQueryParam(searchParams: URLSearchParams, key: string, value: unk
 }
 
 const apiClient = {
-  get: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined | null | string[] | number[]>) => {
+  get: <T>(
+    endpoint: string,
+    params?: Record<string, string | number | boolean | undefined | null | string[] | number[]>,
+    options?: GetOptions,
+  ) => {
     let url = endpoint;
     if (params) {
       const searchParams = new URLSearchParams();
@@ -298,7 +310,7 @@ const apiClient = {
         url += `?${queryString}`;
       }
     }
-    return fetchClient<T>(url, { method: 'GET' });
+    return fetchClient<T>(url, { ...options, method: 'GET' });
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   post: <T>(endpoint: string, data?: any) =>
