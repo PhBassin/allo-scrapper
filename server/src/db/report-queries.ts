@@ -78,9 +78,20 @@ export async function getResumeReportId(db: Pick<DB, 'query'>, reportId: number)
   return result.rows[0].id;
 }
 
-// Delete a scrape report (its attempts go with it)
-export async function deleteScrapeReport(db: Pick<DB, 'query'>, reportId: number): Promise<void> {
-  await db.query('DELETE FROM scrape_reports WHERE id = $1', [reportId]);
+/**
+ * Delete a report no run has touched: still `running`, without any attempt.
+ * One statement, to leave a starting run as little room as possible.
+ * Returns whether the report was deleted.
+ */
+export async function deleteUntouchedScrapeReport(db: Pick<DB, 'query'>, reportId: number): Promise<boolean> {
+  const result = await db.query(
+    `DELETE FROM scrape_reports
+     WHERE id = $1
+       AND status = 'running'
+       AND NOT EXISTS (SELECT 1 FROM scrape_attempts WHERE report_id = $1)`,
+    [reportId]
+  );
+  return result.rowCount === 1;
 }
 
 // Get a scrape report by ID

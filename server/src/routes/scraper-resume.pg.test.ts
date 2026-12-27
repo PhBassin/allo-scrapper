@@ -262,6 +262,25 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     expect((await resume(parent)).status).toBe(200);
   });
 
+  it.each([
+    ['has an attempt', (id: number) => insertAttempt(id, 'C0001', '2026-03-11', 'success')],
+    ['is no longer running', (id: number) => client.query(`UPDATE scrape_reports SET status = 'failed' WHERE id = $1`, [id])],
+  ])('keeps a child whose publish failed but which %s', async (_label, startRun) => {
+    const parent = await insertResumableReport();
+    // Redis took the job, the scraper started on it, then the reply was lost.
+    publishJob.mockImplementationOnce(async ({ reportId }: { reportId: number }) => {
+      await startRun(reportId);
+      throw new Error('Connection is closed.');
+    });
+
+    expect((await resume(parent)).status).toBe(500);
+
+    const [child, ...others] = await childrenOf(parent);
+    expect(child).toBeDefined();
+    expect(others).toEqual([]);
+    expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+  });
+
   it('rolls back and gives the connection back when the child cannot be created', async () => {
     const parent = await insertResumableReport();
     await client.query('ALTER TABLE scrape_reports ADD CONSTRAINT no_child CHECK (parent_report_id IS NULL)');

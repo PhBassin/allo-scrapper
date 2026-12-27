@@ -2,7 +2,7 @@ import { getRedisClient } from './redis-client.js';
 import { progressTracker } from './progress-tracker.js';
 import {
   createScrapeReport,
-  deleteScrapeReport,
+  deleteUntouchedScrapeReport,
   getLatestScrapeReport,
   getResumeReportId,
   lockScrapeReport,
@@ -129,13 +129,17 @@ export class ScraperService {
   }
 
   /**
-   * Removes a child report whose job was never queued: no run will ever fill
-   * it, and it would block its parent for good. Never throws, so that the
-   * caller reports the publish error.
+   * Removes a child report whose publish failed: no run will ever fill it, and
+   * it would block its parent for good. A child with signs of a run is kept:
+   * Redis can take the job and lose the reply. Never throws, so that the caller
+   * reports the publish error.
    */
   private async discardResumeReport(reportId: number, parentReportId: number): Promise<void> {
     try {
-      await deleteScrapeReport(this.db, reportId);
+      const deleted = await deleteUntouchedScrapeReport(this.db, reportId);
+      if (!deleted) {
+        logger.warn('Kept a resume report whose publish failed: its run has started', { reportId, parentReportId });
+      }
     } catch (error) {
       logger.error('Failed to remove a resume report whose job was not published', {
         reportId,

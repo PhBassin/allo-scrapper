@@ -89,7 +89,7 @@ describe('ScraperService', () => {
       vi.mocked(reportQueries.lockScrapeReport).mockResolvedValue({ id: 123, status: 'partial_success' });
       vi.mocked(reportQueries.getResumeReportId).mockResolvedValue(null);
       vi.mocked(reportQueries.createScrapeReport).mockResolvedValue(124);
-      vi.mocked(reportQueries.deleteScrapeReport).mockResolvedValue(undefined);
+      vi.mocked(reportQueries.deleteUntouchedScrapeReport).mockResolvedValue(true);
       vi.mocked(attemptQueries.getPendingScrapeAttempts).mockResolvedValue(pending as any);
       scraperService = new ScraperService(resumeDb);
     });
@@ -196,19 +196,30 @@ describe('ScraperService', () => {
 
       await expect(scraperService.triggerResume(123)).rejects.toThrow('insert failed');
       expect(publishJob).not.toHaveBeenCalled();
-      expect(reportQueries.deleteScrapeReport).not.toHaveBeenCalled();
+      expect(reportQueries.deleteUntouchedScrapeReport).not.toHaveBeenCalled();
     });
 
     it('removes the child report when the job cannot be published', async () => {
       publishJob.mockRejectedValue(new Error('Redis down'));
 
       await expect(scraperService.triggerResume(123)).rejects.toThrow('Redis down');
-      expect(reportQueries.deleteScrapeReport).toHaveBeenCalledExactlyOnceWith(resumeDb, 124);
+      expect(reportQueries.deleteUntouchedScrapeReport).toHaveBeenCalledExactlyOnceWith(resumeDb, 124);
+    });
+
+    it('reports the publish error and logs it when the child is kept because its run started', async () => {
+      publishJob.mockRejectedValue(new Error('Connection is closed.'));
+      vi.mocked(reportQueries.deleteUntouchedScrapeReport).mockResolvedValue(false);
+
+      await expect(scraperService.triggerResume(123)).rejects.toThrow('Connection is closed.');
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ reportId: 124, parentReportId: 123 })
+      );
     });
 
     it('logs a failed removal and still reports the publish error', async () => {
       publishJob.mockRejectedValue(new Error('Redis down'));
-      vi.mocked(reportQueries.deleteScrapeReport).mockRejectedValue(new Error('db down'));
+      vi.mocked(reportQueries.deleteUntouchedScrapeReport).mockRejectedValue(new Error('db down'));
 
       await expect(scraperService.triggerResume(123)).rejects.toThrow('Redis down');
       expect(logger.error).toHaveBeenCalledWith(
