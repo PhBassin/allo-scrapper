@@ -64,6 +64,32 @@ test.describe('Authentication Flow', () => {
         await expect(page.locator('#username')).not.toBeVisible();
     });
 
+    test('reloading /admin with an expired access token refreshes the session', async ({ page, context }) => {
+        await page.goto('/login');
+        await page.fill('#username', 'admin');
+        await page.fill('#password', 'admin');
+        await page.click('button[type="submit"]');
+        await page.waitForSelector('[data-testid="user-menu-button"]');
+
+        await page.goto('/admin');
+        const adminHeading = page.locator('h1').filter({ hasText: /^Administration$/ });
+        await expect(adminHeading).toBeVisible({ timeout: 10000 });
+        await page.waitForLoadState('networkidle');
+
+        // The browser drops this cookie when the access token expires; the
+        // refresh token outlives it.
+        await context.clearCookies({ name: 'access_token' });
+
+        const refresh = page.waitForResponse((response) => response.url().endsWith('/api/auth/refresh'));
+        await page.reload();
+        expect((await refresh).status()).toBe(200);
+        await page.waitForLoadState('networkidle');
+
+        await expect(page).toHaveURL(/\/admin(\?|$)/);
+        await expect(adminHeading).toBeVisible({ timeout: 10000 });
+        await expect(page.locator('#username')).not.toBeVisible();
+    });
+
     test('logout removes access to protected content', async ({ page }) => {
         // 1. Login first
         await page.goto('/login');

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
+import apiClient, { ApiError } from '../api/core';
 import { AuthContext, type User } from './AuthContext';
 import { AuthProvider } from './AuthProvider';
 
@@ -42,7 +43,7 @@ describe('AuthContext', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })));
   });
 
   afterEach(() => {
@@ -79,19 +80,28 @@ describe('AuthContext', () => {
 
   describe('Session check (isSessionLoading)', () => {
     function deferredFetch() {
-      let resolve!: (res: { ok: boolean }) => void;
+      let resolve!: (res: Response) => void;
       let reject!: (err: Error) => void;
-      const pending = new Promise<{ ok: boolean }>((res, rej) => {
+      const pending = new Promise<Response>((res, rej) => {
         resolve = res;
         reject = rej;
       });
       vi.stubGlobal(
         'fetch',
-        vi.fn((url: string) =>
-          url === '/api/auth/me' ? pending : Promise.reject(new Error(`unexpected fetch: ${url}`))
-        )
+        vi.fn((url: string) => {
+          if (url === '/api/auth/me') return pending;
+          if (url === '/api/auth/refresh') return Promise.resolve(new Response(null, { status: 401 }));
+          return Promise.reject(new Error(`unexpected fetch: ${url}`));
+        })
       );
       return { resolve, reject };
+    }
+
+    function expectUserKept() {
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+      expect(screen.getByTestId('username').textContent).toBe('admin');
+      expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
     }
 
     it('should report a pending session check while /auth/me is in flight for a stored user', async () => {
@@ -109,14 +119,14 @@ describe('AuthContext', () => {
       expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
 
       await act(async () => {
-        me.resolve({ ok: true });
+        me.resolve(new Response(null, { status: 200 }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
       expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
     });
 
-    it('should end the session check unauthenticated when /auth/me answers 401', async () => {
+    it('should end the session check unauthenticated when /auth/me answers 401 and the refresh fails', async () => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
 
@@ -129,7 +139,7 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
 
       await act(async () => {
-        me.resolve({ ok: false });
+        me.resolve(new Response(null, { status: 401 }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
@@ -137,7 +147,7 @@ describe('AuthContext', () => {
       expect(localStorage.getItem('user')).toBeNull();
     });
 
-    it('should end the session check unauthenticated when /auth/me fails on the network', async () => {
+    it('should keep the user when /auth/me fails on the network', async () => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
 
@@ -150,11 +160,169 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
 
       await act(async () => {
-        me.reject(new Error('network down'));
+        me.reject(new TypeError('Failed to fetch'));
+      });
+
+      expectUserKept();
+    });
+
+    it.each([429, 500, 503])('should keep the user when /auth/me answers %i', async (status) => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.resolve(new Response(null, { status }));
+      });
+
+      expectUserKept();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([200, 503])('should keep the user when the stored one is corrupt once /auth/me answers %i', async (status) => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+      localStorage.setItem('user', '{not json');
+
+      await act(async () => {
+        me.resolve(new Response(null, { status }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
-      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+      expect(screen.getByTestId('username').textContent).toBe('admin');
+    });
+
+    describe('expired access token', () => {
+      const json = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      const unauthorizedListener = vi.fn();
+
+      /** Answers /auth/me with each response in turn, and /auth/refresh with `refresh`. */
+      function stubApi({ me, refresh }: { me: Response[]; refresh: () => Response }) {
+        const urls: string[] = [];
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async (url: string) => {
+            urls.push(url);
+            if (url === '/api/auth/refresh') return refresh();
+            const next = url === '/api/auth/me' ? me.shift() : undefined;
+            if (!next) throw new Error(`unexpected fetch: ${url}`);
+            return next;
+          })
+        );
+        return urls;
+      }
+
+      async function renderReload() {
+        await act(async () => {
+          render(
+            <AuthProvider>
+              <ContextConsumer />
+            </AuthProvider>
+          );
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+        });
+      }
+
+      beforeEach(() => {
+        localStorage.setItem('user', JSON.stringify(operatorUser));
+        unauthorizedListener.mockClear();
+        window.addEventListener('auth:unauthorized', unauthorizedListener);
+      });
+
+      afterEach(() => {
+        window.removeEventListener('auth:unauthorized', unauthorizedListener);
+      });
+
+      it('should refresh silently and take the user from the refresh response, not from /auth/me', async () => {
+        const refreshedUser: User = { ...operatorUser, role_id: 3, role_name: 'supervisor', permissions: ['users:delete'] };
+        const urls = stubApi({
+          me: [
+            json(401, { success: false }),
+            json(200, { success: true, data: { user: { id: 2, username: 'name-from-me' } } }),
+          ],
+          refresh: () => json(200, { success: true, data: { user: refreshedUser } }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh', '/api/auth/me']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('username').textContent).toBe('operator');
+        expect(screen.getByTestId('role_name').textContent).toBe('supervisor');
+        expect(screen.getByTestId('perm-users-delete').textContent).toBe('true');
+        expect(screen.getByTestId('perm-scraper').textContent).toBe('false');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(refreshedUser);
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
+
+      it('should show the refreshed user when /auth/me then fails without a 401', async () => {
+        const refreshedUser: User = { ...operatorUser, role_id: 3, role_name: 'supervisor', permissions: ['users:delete'] };
+        const urls = stubApi({
+          me: [json(401, { success: false }), json(503, { success: false })],
+          refresh: () => json(200, { success: true, data: { user: refreshedUser } }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh', '/api/auth/me']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('role_name').textContent).toBe('supervisor');
+        expect(screen.getByTestId('perm-scraper').textContent).toBe('false');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(refreshedUser);
+      });
+
+      it('should clear the user without dispatching auth:unauthorized when the refresh is refused with a 401', async () => {
+        const urls = stubApi({
+          me: [json(401, { success: false })],
+          refresh: () => json(401, { success: false }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+        expect(screen.getByTestId('username').textContent).toBe('');
+        expect(localStorage.getItem('user')).toBeNull();
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
+
+      it.each<{ name: string; refresh: () => Response }>([
+        {
+          name: 'is rejected by the network',
+          refresh: () => {
+            throw new TypeError('Failed to fetch');
+          },
+        },
+        { name: 'answers 429', refresh: () => json(429, { success: false }) },
+        { name: 'answers 503', refresh: () => json(503, { success: false }) },
+      ])('should keep the user when the refresh $name', async ({ refresh }) => {
+        const urls = stubApi({ me: [json(401, { success: false })], refresh });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('username').textContent).toBe('operator');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(operatorUser);
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
     });
 
     describe('timeout', () => {
@@ -179,7 +347,7 @@ describe('AuthContext', () => {
         vi.useRealTimers();
       });
 
-      it('should end the session check unauthenticated when /auth/me never answers', async () => {
+      it('should end the session check and keep the user when /auth/me never answers', async () => {
         const fetchMock = hangingFetch();
 
         render(
@@ -196,16 +364,117 @@ describe('AuthContext', () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1);
         });
-        expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
-        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
-        expect(localStorage.getItem('user')).toBeNull();
+        expectUserKept();
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
       });
 
+      /** /auth/me answers 401 after `meDelayMs`; the refresh waits for `answerRefresh`. */
+      function pendingRefresh(meDelayMs = 0) {
+        let answerRefresh!: (res: Response) => void;
+        const refresh = new Promise<Response>((resolve) => {
+          answerRefresh = resolve;
+        });
+        const fetchMock = vi.fn(async (url: string) => {
+          if (url === '/api/auth/refresh') return refresh;
+          await new Promise((resolve) => setTimeout(resolve, meDelayMs));
+          return new Response(null, { status: 401 });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return { fetchMock, answerRefresh };
+      }
+
+      it('should end the session check and keep the user when the limit falls during the refresh', async () => {
+        const { fetchMock, answerRefresh } = pendingRefresh(5_000);
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        // The refresh starts at 5 s, so its own 10 s limit cannot end the check.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(9_999);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expectUserKept();
+
+        // A late refusal no longer concerns the ended check.
+        await act(async () => {
+          answerRefresh(new Response(null, { status: 401 }));
+        });
+        expectUserKept();
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me', '/api/auth/refresh']);
+      });
+
+      it('should not start a refresh when /auth/me answers 401 after an unmount', async () => {
+        const { fetchMock } = pendingRefresh(1_000);
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+      });
+
+      // The abort alone already turns most late failures into a non-401: reject
+      // with a 401 directly to check that the ended check is ignored as well.
+      it('should keep the stored user when the check fails with a 401 after an unmount', async () => {
+        let rejectMe!: (error: Error) => void;
+        const get = vi.spyOn(apiClient, 'get').mockReturnValue(
+          new Promise((_resolve, reject) => {
+            rejectMe = reject;
+          })
+        );
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+        await act(async () => {
+          rejectMe(new ApiError('Unauthorized', 401));
+        });
+        get.mockRestore();
+
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
+      });
+
+      it('should change nothing when the refresh fails after an unmount', async () => {
+        const { fetchMock, answerRefresh } = pendingRefresh();
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        unmount();
+        await act(async () => {
+          answerRefresh(new Response(null, { status: 401 }));
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
       it('should not abort /auth/me once it has answered', async () => {
-        let answer!: (res: { ok: boolean }) => void;
-        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean }>>(() =>
+        let answer!: (res: Response) => void;
+        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
           new Promise((resolve) => {
             answer = resolve;
           })
@@ -219,7 +488,7 @@ describe('AuthContext', () => {
         );
 
         await act(async () => {
-          answer({ ok: true });
+          answer(new Response(null, { status: 200 }));
         });
         await act(async () => {
           await vi.advanceTimersByTimeAsync(20_000);

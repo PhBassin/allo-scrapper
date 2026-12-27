@@ -1,20 +1,32 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import apiClient, { ApiError } from '../api/core';
 import { AuthContext, type User } from './AuthContext';
 
-// Upper bound on the Session check: an /auth/me that never answers ends it
-// as a failure instead of keeping the LoadingScreen up indefinitely.
+// Upper bound on the Session check: with no answer by then it ends, keeping the
+// user, instead of leaving the LoadingScreen up indefinitely.
 const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
+function readStoredUser(): User | null {
+    const savedUser = localStorage.getItem('user');
+    return savedUser ? JSON.parse(savedUser) : null;
+}
+
+/** The stored user, or `current` when the stored JSON is corrupt. */
+function rereadStoredUser(current: User | null): User | null {
+    try {
+        return readStoredUser();
+    } catch {
+        return current;
+    }
+}
 
 interface AuthProviderProps {
     children: ReactNode;
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-    const [user, setUser] = useState<User | null>(() => {
-        const savedUser = localStorage.getItem('user');
-        return savedUser ? JSON.parse(savedUser) : null;
-    });
+    const [user, setUser] = useState<User | null>(readStoredUser);
     // Nothing to validate without a stored user: the Session check is only
     // pending when a `localStorage` user awaits confirmation by /auth/me.
     const [sessionChecked, setSessionChecked] = useState(() => user === null);
@@ -30,35 +42,32 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         async function validateSession() {
             timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
+            let refused = false;
             try {
-                const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/)?.[1];
-                const headers: Record<string, string> = {};
-                if (csrfToken) {
-                    headers['X-CSRF-Token'] = csrfToken;
-                }
-                const res = await fetch('/api/auth/me', {
-                    method: 'GET',
-                    credentials: 'include',
-                    headers,
+                await apiClient.get('/auth/me', undefined, {
+                    silentUnauthorized: true,
                     signal: controller.signal,
                 });
-                if (!res.ok) {
-                    if (!cancelled) {
-                        setUser(null);
-                        localStorage.removeItem('user');
-                    }
-                }
-            } catch {
-                if (!cancelled) {
-                    setUser(null);
-                    localStorage.removeItem('user');
-                }
+            } catch (error) {
+                // Only a definitive 401 ends the session. On anything else
+                // (network, 429, 5xx, time limit) the user is kept: the server
+                // still checks every later API call.
+                refused = error instanceof ApiError && error.status === 401;
             } finally {
                 clearTimeout(timeoutId);
-                if (!cancelled) {
-                    setSessionChecked(true);
-                }
             }
+            if (cancelled) return;
+
+            if (refused) {
+                setUser(null);
+                localStorage.removeItem('user');
+            } else {
+                // Not the /auth/me body, which only carries { id, username }: a
+                // refresh stores the full, up-to-date user, even when the check
+                // fails afterwards.
+                setUser(rereadStoredUser(user));
+            }
+            setSessionChecked(true);
         }
         if (user) {
             validateSession();

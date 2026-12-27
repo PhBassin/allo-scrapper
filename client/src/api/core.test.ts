@@ -424,6 +424,223 @@ describe('apiClient', () => {
     });
   });
 
+  describe('silentUnauthorized', () => {
+    const failedRefresh: MockResponse[] = [
+      { status: 401, body: { error: 'expired' } },
+      { status: 401, body: { error: 'refresh failed' } },
+    ];
+    const still401AfterRetries: MockResponse[] = [
+      { status: 401, body: { error: 'expired' } },
+      { status: 200, body: { success: true } },
+      { status: 401, body: { error: 'expired' } },
+      { status: 200, body: { success: true } },
+      { status: 401, body: { error: 'expired' } },
+    ];
+    const listener = vi.fn();
+
+    // The module reports an expiry once until a session is renewed: renew it so
+    // that "no event" can only come from the option, and later tests start clean.
+    async function renewSession() {
+      mockFetchSequence([
+        { status: 401, body: { error: 'expired' } },
+        { status: 200, body: { success: true } },
+        { status: 200, body: {} },
+      ]);
+      await apiClient.get('/protected');
+    }
+
+    beforeEach(async () => {
+      await renewSession();
+      listener.mockClear();
+      window.addEventListener('auth:unauthorized', listener);
+    });
+
+    afterEach(async () => {
+      window.removeEventListener('auth:unauthorized', listener);
+      await renewSession();
+    });
+
+    describe.each([
+      { name: 'the refresh fails', responses: failedRefresh },
+      { name: 'the retries still get a 401', responses: still401AfterRetries },
+    ])('when $name', ({ responses }) => {
+      it('throws ApiError(401) without dispatching auth:unauthorized', async () => {
+        const { calls } = mockFetchSequence(responses);
+
+        await expect(
+          apiClient.get('/protected', undefined, { silentUnauthorized: true })
+        ).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+
+        expect(calls).toHaveLength(responses.length);
+        expect(listener).not.toHaveBeenCalled();
+      });
+
+      it('dispatches auth:unauthorized without the option', async () => {
+        mockFetchSequence(responses);
+
+        await expect(apiClient.get('/protected')).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+
+        expect(listener).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe.each<{ name: string; refresh: MockResponse }>([
+      {
+        name: 'is rejected by the network',
+        refresh: {
+          status: 0,
+          onFetch: () => {
+            throw new TypeError('Failed to fetch');
+          },
+        },
+      },
+      { name: 'answers 429', refresh: { status: 429, body: { error: 'Too many requests' } } },
+      { name: 'answers 503', refresh: { status: 503, body: { error: 'Unavailable' } } },
+      { name: 'answers 200 with an unreadable body', refresh: { status: 200, body: '{"succ' } },
+      { name: 'answers 200 with an unexpected body', refresh: { status: 200, body: { success: false } } },
+    ])('when the refresh $name', ({ refresh }) => {
+      const responses: MockResponse[] = [{ status: 401, body: { error: 'expired' } }, refresh];
+
+      it('throws a non-401 ApiError without dispatching auth:unauthorized', async () => {
+        const { calls } = mockFetchSequence(responses);
+
+        await expect(
+          apiClient.get('/protected', undefined, { silentUnauthorized: true })
+        ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
+
+        expect(calls.map((c) => c.url)).toEqual(['/api/protected', '/api/auth/refresh']);
+        expect(listener).not.toHaveBeenCalled();
+      });
+
+      it('throws ApiError(401) and dispatches auth:unauthorized without the option', async () => {
+        mockFetchSequence(responses);
+
+        await expect(apiClient.get('/protected')).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+
+        expect(listener).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when the refresh reaches its own time limit', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(input) !== '/api/auth/refresh') return Promise.resolve(new Response(null, { status: 401 }));
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          });
+        }));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each([
+        { silentUnauthorized: true, status: 0, events: 0 },
+        { silentUnauthorized: false, status: 401, events: 1 },
+      ])('throws status $status when silentUnauthorized is $silentUnauthorized', async ({ silentUnauthorized, status, events }) => {
+        const assertion = expect(
+          apiClient.get('/protected', undefined, { silentUnauthorized })
+        ).rejects.toMatchObject({ name: 'ApiError', status });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await assertion;
+
+        expect(listener).toHaveBeenCalledTimes(events);
+      });
+    });
+
+    it('treats a lost race whose winner never shows up as a refusal', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        locks: { request: (_name: string, callback: () => Promise<unknown>) => callback() },
+      });
+      mockFetchSequence([
+        { status: 401, body: { error: 'expired' } },
+        { status: 401, body: { success: false, code: 'REFRESH_RACE' } },
+      ]);
+
+      await expect(
+        apiClient.get('/protected', undefined, { silentUnauthorized: true })
+      ).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('does not suppress the event of a later non-silent failure', async () => {
+      mockFetchSequence(failedRefresh);
+      await expect(
+        apiClient.get('/protected', undefined, { silentUnauthorized: true })
+      ).rejects.toMatchObject({ status: 401 });
+      expect(listener).not.toHaveBeenCalled();
+
+      mockFetchSequence(failedRefresh);
+      await expect(apiClient.get('/protected')).rejects.toMatchObject({ status: 401 });
+
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('still dispatches for a non-silent request sharing the same failed refresh', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })));
+
+      const results = await Promise.allSettled([
+        apiClient.get('/silent', undefined, { silentUnauthorized: true }),
+        apiClient.get('/loud'),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('signal', () => {
+    it('stops waiting for the refresh when aborted, without aborting the shared refresh', async () => {
+      const controller = new AbortController();
+      let answerRefresh!: (res: Response) => void;
+      let refreshSignal: AbortSignal | null | undefined;
+      let refreshed = false;
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/auth/refresh') {
+          refreshSignal = init?.signal;
+          return new Promise<Response>((resolve) => {
+            answerRefresh = resolve;
+          });
+        }
+        return new Response(null, { status: refreshed ? 204 : 401 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const outcome = vi.fn();
+      apiClient.get('/aborted', undefined, { signal: controller.signal }).catch(outcome);
+      const other = apiClient.get('/other');
+      await vi.waitFor(() => expect(refreshSignal).toBeDefined());
+
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(outcome).toHaveBeenCalledWith(expect.objectContaining({ name: 'ApiError', status: 0 }));
+      expect(refreshSignal?.aborted).toBe(false);
+
+      refreshed = true;
+      answerRefresh(new Response(JSON.stringify({ success: true }), { status: 200 }));
+      await expect(other).resolves.toBeUndefined();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        '/api/aborted', '/api/other', '/api/auth/refresh', '/api/other',
+      ]);
+    });
+
+    it('does not start a refresh when aborted by the time the 401 lands', async () => {
+      const controller = new AbortController();
+      const { calls } = mockFetchSequence([{ status: 401, onFetch: () => controller.abort() }]);
+
+      await expect(
+        apiClient.get('/protected', undefined, { signal: controller.signal })
+      ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
+
+      expect(calls.map((c) => c.url)).toEqual(['/api/protected']);
+    });
+  });
+
   it('wraps network errors as ApiError with status 0', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new TypeError('Failed to fetch');

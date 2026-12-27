@@ -101,7 +101,7 @@ describe.each(guards)('$name while the session check is pending', ({ wrap }) => 
 });
 
 describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
-  let answerMe: (res: { ok: boolean; status: number }) => void;
+  let answerMe: (res: Response) => void;
 
   beforeEach(() => {
     localStorage.clear();
@@ -112,16 +112,17 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn((url: string) =>
-        url === '/api/auth/me' ? pendingMe : Promise.reject(new Error(`unexpected fetch: ${url}`))
-      )
+      vi.fn((url: string) => {
+        if (url === '/api/auth/me') return pendingMe;
+        if (url === '/api/auth/refresh') return Promise.resolve(new Response(null, { status: 401 }));
+        return Promise.reject(new Error(`unexpected fetch: ${url}`));
+      })
     );
   });
 
-  // The Session check is the only request this scenario may make.
-  function expectOnlySessionCheckFetch() {
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
+  // The Session check is the only source of requests in this scenario.
+  function expectFetchedUrls(...urls: string[]) {
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(urls);
   }
 
   afterEach(() => {
@@ -149,25 +150,25 @@ describe.each(guards)('$name after a reload with a stored user', ({ wrap }) => {
     expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();
 
     await act(async () => {
-      answerMe({ ok: true, status: 200 });
+      answerMe(new Response(null, { status: 200 }));
     });
 
-    expectOnlySessionCheckFetch();
+    expectFetchedUrls('/api/auth/me');
 
     expect(screen.getByTestId('admin-content')).toBeInTheDocument();
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
   });
 
-  it('redirects to /login, keeping the target page, once /auth/me answers 401', async () => {
+  it('redirects to /login, keeping the target page, once /auth/me answers 401 and the refresh fails', async () => {
     renderReloadedAdminRoute();
 
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
 
     await act(async () => {
-      answerMe({ ok: false, status: 401 });
+      answerMe(new Response(null, { status: 401 }));
     });
 
-    expectOnlySessionCheckFetch();
+    expectFetchedUrls('/api/auth/me', '/api/auth/refresh');
 
     expect(screen.getByTestId('login-page')).toHaveTextContent('login from /admin');
     expect(screen.queryByTestId('admin-content')).not.toBeInTheDocument();
