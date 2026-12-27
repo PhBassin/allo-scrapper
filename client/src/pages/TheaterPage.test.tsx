@@ -16,6 +16,7 @@ import { AuthContext } from '../contexts/AuthContext';
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   user: { id: 1, username: 'testuser', role_id: 1, role_name: 'admin', is_system_role: true, permissions: ['theaters:create', 'scraper:trigger'] as any[] },
   logout: vi.fn(),
   login: vi.fn(),

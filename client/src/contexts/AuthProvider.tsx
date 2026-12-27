@@ -2,6 +2,10 @@ import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { AuthContext, type User } from './AuthContext';
 
+// Upper bound on the Session check: an /auth/me that never answers ends it
+// as a failure instead of keeping the LoadingScreen up indefinitely.
+const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
 interface AuthProviderProps {
     children: ReactNode;
 }
@@ -11,7 +15,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         const savedUser = localStorage.getItem('user');
         return savedUser ? JSON.parse(savedUser) : null;
     });
-    const [sessionChecked, setSessionChecked] = useState(false);
+    // Nothing to validate without a stored user: the Session check is only
+    // pending when a `localStorage` user awaits confirmation by /auth/me.
+    const [sessionChecked, setSessionChecked] = useState(() => user === null);
 
     useEffect(() => {
         localStorage.removeItem('token');
@@ -20,7 +26,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     useEffect(() => {
         let cancelled = false;
+        const controller = new AbortController();
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
         async function validateSession() {
+            timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
             try {
                 const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/)?.[1];
                 const headers: Record<string, string> = {};
@@ -31,6 +40,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                     method: 'GET',
                     credentials: 'include',
                     headers,
+                    signal: controller.signal,
                 });
                 if (!res.ok) {
                     if (!cancelled) {
@@ -44,6 +54,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                     localStorage.removeItem('user');
                 }
             } finally {
+                clearTimeout(timeoutId);
                 if (!cancelled) {
                     setSessionChecked(true);
                 }
@@ -51,12 +62,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         }
         if (user) {
             validateSession();
-        } else {
-            setSessionChecked(true);
         }
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            clearTimeout(timeoutId);
+            controller.abort();
+        };
     }, []);
 
+    const isSessionLoading = !sessionChecked;
     const isAuthenticated = sessionChecked ? !!user : false;
     const isAdmin = user?.role_name === 'admin' && user?.is_system_role === true;
 
@@ -98,7 +112,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ isAuthenticated, user, isAdmin, hasPermission, login, logout }}>
+        <AuthContext.Provider value={{ isAuthenticated, isSessionLoading, user, isAdmin, hasPermission, login, logout }}>
             {children}
         </AuthContext.Provider>
     );

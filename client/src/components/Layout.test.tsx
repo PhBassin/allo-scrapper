@@ -9,6 +9,7 @@ import type { PermissionName } from '../types/role';
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   isAdmin: true,
   hasPermission: vi.fn<(p: PermissionName) => boolean>(() => true),
   token: 'mock-token',
@@ -19,6 +20,7 @@ const mockAuthContext = {
 
 const mockNonAdminAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   isAdmin: false,
   hasPermission: vi.fn<(p: PermissionName) => boolean>(() => false),
   token: 'mock-token',

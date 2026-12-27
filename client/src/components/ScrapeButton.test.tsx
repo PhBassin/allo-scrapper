@@ -6,6 +6,7 @@ import type { PermissionName } from '../types/role';
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   token: 'mock-token',
   user: { id: 1, username: 'testuser', role_id: 2, role_name: 'operator', is_system_role: true, permissions: ['scraper:trigger'] as PermissionName[] },
   login: vi.fn(),
@@ -143,6 +144,7 @@ describe('ScrapeButton', () => {
     const unauthContext = {
       ...mockAuthContext,
       isAuthenticated: false,
+      isSessionLoading: false,
       hasPermission: vi.fn(() => false),
     };
 

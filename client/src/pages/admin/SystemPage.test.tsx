@@ -67,6 +67,7 @@ const mockHealth = {
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   token: 'mock-token',
   user: {
     id: 1,

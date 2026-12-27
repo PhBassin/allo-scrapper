@@ -44,6 +44,26 @@ test.describe('Authentication Flow', () => {
         await expect(scrapeButton).toBeVisible();
     });
 
+    test('reloading /admin keeps an admin on /admin', async ({ page }) => {
+        await page.goto('/login');
+        await page.fill('#username', 'admin');
+        await page.fill('#password', 'admin');
+        await page.click('button[type="submit"]');
+        await page.waitForSelector('[data-testid="user-menu-button"]');
+
+        await page.goto('/admin');
+        const adminHeading = page.locator('h1').filter({ hasText: /^Administration$/ });
+        await expect(adminHeading).toBeVisible({ timeout: 10000 });
+
+        // F5: the session check runs again before any guard decides.
+        await page.reload();
+        await page.waitForLoadState('networkidle');
+
+        await expect(page).toHaveURL(/\/admin(\?|$)/);
+        await expect(adminHeading).toBeVisible({ timeout: 10000 });
+        await expect(page.locator('#username')).not.toBeVisible();
+    });
+
     test('logout removes access to protected content', async ({ page }) => {
         // 1. Login first
         await page.goto('/login');

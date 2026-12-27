@@ -203,6 +203,7 @@ describe('ReportsPage - resuming a report shaped like #20', () => {
       <AuthContext.Provider
         value={{
           isAuthenticated: true,
+          isSessionLoading: false,
           user: { id: 1, username: 'op', role_id: 2, role_name: 'operator', is_system_role: true, permissions },
           isAdmin: false,
           hasPermission: (p: PermissionName) => permissions.includes(p),

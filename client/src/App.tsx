@@ -57,9 +57,9 @@ function FilmRedirect() {
   return <Navigate to={`/movie/${id}`} replace />;
 }
 
-function AppRoutes() {
+export function AppRoutes() {
   const navigate = useNavigate();
-  const { logout } = useContext(AuthContext);
+  const { logout, isSessionLoading } = useContext(AuthContext);
   const { isLoadingPublic } = useContext(SettingsContext);
 
   // Apply theme globally
@@ -95,8 +95,10 @@ function AppRoutes() {
     };
   }, [logout, navigate]);
 
-  // Show loading screen while fetching initial settings
-  if (isLoadingPublic) {
+  // Show the loading screen while fetching initial settings or while the
+  // Session check is pending, so no route, guard or header renders on an
+  // unknown auth state.
+  if (isLoadingPublic || isSessionLoading) {
     return <LoadingScreen />;
   }
 

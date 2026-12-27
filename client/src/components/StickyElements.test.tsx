@@ -18,6 +18,7 @@ vi.mock('../api/client', () => ({
 
 const mockAuthContext = {
   isAuthenticated: true,
+  isSessionLoading: false,
   user: { 
     id: 1, 
     username: 'testuser', 

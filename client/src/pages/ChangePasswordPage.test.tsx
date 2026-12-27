@@ -28,6 +28,7 @@ function renderChangePasswordPage(user: User | null = null) {
     <AuthContext.Provider
       value={{
         isAuthenticated: user !== null,
+        isSessionLoading: false,
         user,
         isAdmin: false,
         hasPermission: () => false,

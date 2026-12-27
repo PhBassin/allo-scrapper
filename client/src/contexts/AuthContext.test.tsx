@@ -28,6 +28,7 @@ function ContextConsumer() {
   return (
     <div>
       <span data-testid="isAuthenticated">{String(ctx.isAuthenticated)}</span>
+      <span data-testid="isSessionLoading">{String(ctx.isSessionLoading)}</span>
       <span data-testid="isAdmin">{String(ctx.isAdmin)}</span>
       <span data-testid="username">{ctx.user?.username ?? ''}</span>
       <span data-testid="role_name">{ctx.user?.role_name ?? ''}</span>
@@ -73,6 +74,205 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
       });
       expect(screen.getByTestId('username').textContent).toBe('operator');
+    });
+  });
+
+  describe('Session check (isSessionLoading)', () => {
+    function deferredFetch() {
+      let resolve!: (res: { ok: boolean }) => void;
+      let reject!: (err: Error) => void;
+      const pending = new Promise<{ ok: boolean }>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          url === '/api/auth/me' ? pending : Promise.reject(new Error(`unexpected fetch: ${url}`))
+        )
+      );
+      return { resolve, reject };
+    }
+
+    it('should report a pending session check while /auth/me is in flight for a stored user', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET' }));
+
+      await act(async () => {
+        me.resolve({ ok: true });
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+    });
+
+    it('should end the session check unauthenticated when /auth/me answers 401', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.resolve({ ok: false });
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(localStorage.getItem('user')).toBeNull();
+    });
+
+    it('should end the session check unauthenticated when /auth/me fails on the network', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.reject(new Error('network down'));
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+    });
+
+    describe('timeout', () => {
+      // Like a real fetch to an API that accepts the connection but never
+      // answers: it only settles when its signal aborts.
+      function hangingFetch() {
+        const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        return fetchMock;
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        localStorage.setItem('user', JSON.stringify(adminUser));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('should end the session check unauthenticated when /auth/me never answers', async () => {
+        const fetchMock = hangingFetch();
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(9_999);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+        expect(localStorage.getItem('user')).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
+      });
+
+      it('should not abort /auth/me once it has answered', async () => {
+        let answer!: (res: { ok: boolean }) => void;
+        const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean }>>(() =>
+          new Promise((resolve) => {
+            answer = resolve;
+          })
+        );
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+
+        await act(async () => {
+          answer({ ok: true });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(20_000);
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
+        expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('should clear its timer when unmounted during the session check', () => {
+        hangingFetch();
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+
+    it('should not report a pending session check when no user is stored', () => {
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('should not report a pending session check even on the first render when no user is stored', () => {
+      const seen: boolean[] = [];
+      function RenderRecorder() {
+        seen.push(useContext(AuthContext).isSessionLoading);
+        return null;
+      }
+
+      render(
+        <AuthProvider>
+          <RenderRecorder />
+        </AuthProvider>
+      );
+
+      expect(seen[0]).toBe(false);
+      expect(seen).not.toContain(true);
     });
   });
 
