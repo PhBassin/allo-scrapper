@@ -1,20 +1,23 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import apiClient from '../api/core';
 import { AuthContext, type User } from './AuthContext';
 
 // Upper bound on the Session check: an /auth/me that never answers ends it
 // as a failure instead of keeping the LoadingScreen up indefinitely.
 const SESSION_CHECK_TIMEOUT_MS = 10_000;
 
+function readStoredUser(): User | null {
+    const savedUser = localStorage.getItem('user');
+    return savedUser ? JSON.parse(savedUser) : null;
+}
+
 interface AuthProviderProps {
     children: ReactNode;
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-    const [user, setUser] = useState<User | null>(() => {
-        const savedUser = localStorage.getItem('user');
-        return savedUser ? JSON.parse(savedUser) : null;
-    });
+    const [user, setUser] = useState<User | null>(readStoredUser);
     // Nothing to validate without a stored user: the Session check is only
     // pending when a `localStorage` user awaits confirmation by /auth/me.
     const [sessionChecked, setSessionChecked] = useState(() => user === null);
@@ -31,22 +34,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         async function validateSession() {
             timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
             try {
-                const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/)?.[1];
-                const headers: Record<string, string> = {};
-                if (csrfToken) {
-                    headers['X-CSRF-Token'] = csrfToken;
-                }
-                const res = await fetch('/api/auth/me', {
-                    method: 'GET',
-                    credentials: 'include',
-                    headers,
+                await apiClient.get('/auth/me', undefined, {
+                    silentUnauthorized: true,
                     signal: controller.signal,
                 });
-                if (!res.ok) {
-                    if (!cancelled) {
-                        setUser(null);
-                        localStorage.removeItem('user');
-                    }
+                if (!cancelled) {
+                    // Not the /auth/me body, which only carries { id, username }:
+                    // a refresh stores the full, up-to-date user.
+                    setUser(readStoredUser());
                 }
             } catch {
                 if (!cancelled) {

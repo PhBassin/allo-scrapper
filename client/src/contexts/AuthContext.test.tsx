@@ -87,9 +87,11 @@ describe('AuthContext', () => {
       });
       vi.stubGlobal(
         'fetch',
-        vi.fn((url: string) =>
-          url === '/api/auth/me' ? pending : Promise.reject(new Error(`unexpected fetch: ${url}`))
-        )
+        vi.fn((url: string) => {
+          if (url === '/api/auth/me') return pending;
+          if (url === '/api/auth/refresh') return Promise.resolve(new Response(null, { status: 401 }));
+          return Promise.reject(new Error(`unexpected fetch: ${url}`));
+        })
       );
       return { resolve, reject };
     }
@@ -116,7 +118,7 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
     });
 
-    it('should end the session check unauthenticated when /auth/me answers 401', async () => {
+    it('should end the session check unauthenticated when /auth/me answers 401 and the refresh fails', async () => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
 
@@ -155,6 +157,88 @@ describe('AuthContext', () => {
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
       expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+    });
+
+    describe('expired access token', () => {
+      const json = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      const unauthorizedListener = vi.fn();
+
+      /** Answers /auth/me with each response in turn, and /auth/refresh with `refresh`. */
+      function stubApi({ me, refresh }: { me: Response[]; refresh: () => Response }) {
+        const urls: string[] = [];
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async (url: string) => {
+            urls.push(url);
+            if (url === '/api/auth/refresh') return refresh();
+            const next = url === '/api/auth/me' ? me.shift() : undefined;
+            if (!next) throw new Error(`unexpected fetch: ${url}`);
+            return next;
+          })
+        );
+        return urls;
+      }
+
+      async function renderReload() {
+        await act(async () => {
+          render(
+            <AuthProvider>
+              <ContextConsumer />
+            </AuthProvider>
+          );
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+        });
+      }
+
+      beforeEach(() => {
+        localStorage.setItem('user', JSON.stringify(operatorUser));
+        unauthorizedListener.mockClear();
+        window.addEventListener('auth:unauthorized', unauthorizedListener);
+      });
+
+      afterEach(() => {
+        window.removeEventListener('auth:unauthorized', unauthorizedListener);
+      });
+
+      it('should refresh silently and take the user from the refresh response, not from /auth/me', async () => {
+        const refreshedUser: User = { ...operatorUser, role_id: 3, role_name: 'supervisor', permissions: ['users:delete'] };
+        const urls = stubApi({
+          me: [
+            json(401, { success: false }),
+            json(200, { success: true, data: { user: { id: 2, username: 'name-from-me' } } }),
+          ],
+          refresh: () => json(200, { success: true, data: { user: refreshedUser } }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh', '/api/auth/me']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('username').textContent).toBe('operator');
+        expect(screen.getByTestId('role_name').textContent).toBe('supervisor');
+        expect(screen.getByTestId('perm-users-delete').textContent).toBe('true');
+        expect(screen.getByTestId('perm-scraper').textContent).toBe('false');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(refreshedUser);
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
+
+      it('should clear the user without dispatching auth:unauthorized when the refresh fails', async () => {
+        const urls = stubApi({
+          me: [json(401, { success: false })],
+          refresh: () => json(401, { success: false }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+        expect(screen.getByTestId('username').textContent).toBe('');
+        expect(localStorage.getItem('user')).toBeNull();
+        expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
     });
 
     describe('timeout', () => {

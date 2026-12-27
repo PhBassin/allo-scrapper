@@ -249,7 +249,7 @@ interface FetchClientOptions extends RequestInit {
   silentUnauthorized?: boolean;
 }
 
-type GetOptions = Pick<FetchClientOptions, 'silentUnauthorized'>;
+type GetOptions = Pick<FetchClientOptions, 'silentUnauthorized' | 'signal'>;
 
 async function fetchClient<T>(
   endpoint: string,
