@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import apiClient from '../api/core';
+import apiClient, { ApiError } from '../api/core';
 import { AuthContext, type User } from './AuthContext';
 
-// Upper bound on the Session check: an /auth/me that never answers ends it
-// as a failure instead of keeping the LoadingScreen up indefinitely.
+// Upper bound on the Session check: with no answer by then it ends, keeping the
+// user, instead of leaving the LoadingScreen up indefinitely.
 const SESSION_CHECK_TIMEOUT_MS = 10_000;
 
 function readStoredUser(): User | null {
@@ -43,8 +43,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                     // a refresh stores the full, up-to-date user.
                     setUser(readStoredUser());
                 }
-            } catch {
-                if (!cancelled) {
+            } catch (error) {
+                // Only a definitive 401 ends the session. On anything else
+                // (network, 429, 5xx, time limit) the user is kept: the server
+                // still checks every later API call.
+                if (!cancelled && error instanceof ApiError && error.status === 401) {
                     setUser(null);
                     localStorage.removeItem('user');
                 }

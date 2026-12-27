@@ -96,6 +96,13 @@ describe('AuthContext', () => {
       return { resolve, reject };
     }
 
+    function expectUserKept() {
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+      expect(screen.getByTestId('username').textContent).toBe('admin');
+      expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
+    }
+
     it('should report a pending session check while /auth/me is in flight for a stored user', async () => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
@@ -139,7 +146,7 @@ describe('AuthContext', () => {
       expect(localStorage.getItem('user')).toBeNull();
     });
 
-    it('should end the session check unauthenticated when /auth/me fails on the network', async () => {
+    it('should keep the user when /auth/me fails on the network', async () => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
 
@@ -152,11 +159,50 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
 
       await act(async () => {
-        me.reject(new Error('network down'));
+        me.reject(new TypeError('Failed to fetch'));
+      });
+
+      expectUserKept();
+    });
+
+    it.each([429, 500, 503])('should keep the user when /auth/me answers %i', async (status) => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('true');
+
+      await act(async () => {
+        me.resolve(new Response(null, { status }));
+      });
+
+      expectUserKept();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep the user when the stored one is corrupt by the time it is read again', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+      localStorage.setItem('user', '{not json');
+
+      await act(async () => {
+        me.resolve(new Response(null, { status: 200 }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
-      expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
+      expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+      expect(screen.getByTestId('username').textContent).toBe('admin');
     });
 
     describe('expired access token', () => {
@@ -263,7 +309,7 @@ describe('AuthContext', () => {
         vi.useRealTimers();
       });
 
-      it('should end the session check unauthenticated when /auth/me never answers', async () => {
+      it('should end the session check and keep the user when /auth/me never answers', async () => {
         const fetchMock = hangingFetch();
 
         render(
@@ -280,9 +326,7 @@ describe('AuthContext', () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1);
         });
-        expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
-        expect(screen.getByTestId('isAuthenticated').textContent).toBe('false');
-        expect(localStorage.getItem('user')).toBeNull();
+        expectUserKept();
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/me');
       });
