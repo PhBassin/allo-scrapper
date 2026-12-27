@@ -65,15 +65,18 @@ export function useReportsData(): UseReportsDataResult {
   const resumeMutation = useMutation({
     mutationFn: resumeOrFindChild,
     onSuccess: (childReportId: number) => {
-      void queryClient.invalidateQueries({ queryKey: ['reports'] });
-      void queryClient.invalidateQueries({ queryKey: ['report'] });
-      void queryClient.invalidateQueries({ queryKey: ['reportDetails'] });
       // Open the child report, keeping the other params (the admin `tab`).
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set('reportId', childReportId.toString());
         return next;
       });
+    },
+    // A refused resume also means that the page shows an outdated report.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void queryClient.invalidateQueries({ queryKey: ['report'] });
+      void queryClient.invalidateQueries({ queryKey: ['reportDetails'] });
     },
   });
 

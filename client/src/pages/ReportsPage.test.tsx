@@ -371,4 +371,35 @@ describe('ReportsPage - resuming a report shaped like #20', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Report is still running');
     expect(screen.getByRole('heading', { name: /Rapport #20/ })).toBeInTheDocument();
   });
+
+  it('links to the parent without scraper:trigger', async () => {
+    vi.mocked(client.getScrapeReportById).mockResolvedValue({ ...report20, parent_report_id: 19 });
+    renderAs(['reports:view']);
+
+    expect(await screen.findByRole('link', { name: 'Reprise du rapport #19' })).toBeInTheDocument();
+  });
+
+  it('refreshes the report after a failed resume and keeps the error visible', async () => {
+    vi.mocked(client.resumeScrape).mockImplementation(async () => {
+      // Meanwhile, another tab resumed the report.
+      vi.mocked(client.getScrapeReportById).mockResolvedValue({ ...report20, resumed_by_report_id: 21 });
+      throw new Error('Network error');
+    });
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reprendre (4 dates)' }));
+
+    expect(await screen.findByRole('link', { name: 'Repris par le rapport #21 →' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Network error');
+    expect(screen.getByRole('heading', { name: /Rapport #20/ })).toBeInTheDocument();
+    expect(client.getReportDetails).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows an error and the way back when the report cannot be loaded', async () => {
+    vi.mocked(client.getScrapeReportById).mockRejectedValue(new ApiError('Report not found', 404));
+    renderAs(['scraper:trigger', 'reports:view']);
+
+    expect(await screen.findByText('Report not found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Rapports' })).toHaveAttribute('href', '/admin?tab=rapports');
+  });
 });

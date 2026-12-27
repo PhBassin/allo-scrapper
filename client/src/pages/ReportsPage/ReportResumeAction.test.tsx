@@ -122,4 +122,14 @@ describe('ReportResumeAction', () => {
 
     expect(screen.getByRole('link', { name: 'Repris par le rapport #21 →' })).toBeInTheDocument();
   });
+
+  it.each([
+    ['the child link', { resumedByReportId: 21 }],
+    ['nothing left to resume', { resumableCount: 0 }],
+    ['a run in progress', { reportStatus: 'running' as const }],
+  ])('still shows why a resume failed next to %s', (_label, props) => {
+    renderAction({ ...props, resumeError: new Error('Network error') });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Network error');
+  });
 });

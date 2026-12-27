@@ -38,19 +38,21 @@ export function ReportResumeAction({
 }: Props) {
   const { isAuthenticated, hasPermission } = useContext(AuthContext);
 
+  const canResume =
+    isAuthenticated &&
+    hasPermission('scraper:trigger') &&
+    resumableCount > 0 &&
+    reportStatus !== 'running';
+
+  let action = null;
   if (resumedByReportId) {
-    return (
+    action = (
       <Link to={reportPath(resumedByReportId)} className="text-primary font-semibold hover:underline">
         {`Repris par le rapport #${resumedByReportId} →`}
       </Link>
     );
-  }
-
-  if (!isAuthenticated || !hasPermission('scraper:trigger')) return null;
-  if (resumableCount <= 0 || reportStatus === 'running') return null;
-
-  return (
-    <div className="flex flex-col items-start md:items-end gap-2">
+  } else if (canResume) {
+    action = (
       <button
         type="button"
         onClick={() => onResume(reportId)}
@@ -59,6 +61,16 @@ export function ReportResumeAction({
       >
         {isResuming ? 'Reprise en cours...' : resumeLabel(resumableCount)}
       </button>
+    );
+  }
+
+  // A failed resume refreshes the report, which can take the button away: the
+  // error stays, whatever is left to offer.
+  if (!action && !resumeError) return null;
+
+  return (
+    <div className="flex flex-col items-start md:items-end gap-2">
+      {action}
       {resumeError && (
         <p role="alert" className="text-sm text-red-600">
           Erreur lors de la reprise : {resumeError.message || 'Erreur inconnue'}

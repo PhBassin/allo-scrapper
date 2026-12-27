@@ -10,7 +10,7 @@ import { ReportResumeAction } from './ReportsPage/ReportResumeAction.js';
 import { ReportDetailsSection } from './ReportsPage/ReportDetailsSection.js';
 import { ReportErrorsSection, ReportProgressLog } from './ReportsPage/ReportExtras.js';
 
-function ReportsBreadcrumb({ reportId }: { reportId: number }) {
+function ReportsBreadcrumb({ reportId }: { reportId: number | string }) {
   return (
     <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
       <Link to="/admin?tab=rapports" className="hover:text-primary hover:underline">← Rapports</Link>
@@ -82,7 +82,9 @@ function ReportsDetailView() {
   const {
     selectedReport,
     reportDetails,
+    reportId,
     isLoading,
+    error,
     isLoadingDetails,
     detailsError,
     isResuming,
@@ -99,7 +101,15 @@ function ReportsDetailView() {
     );
   }
 
-  if (!selectedReport) return null;
+  if (!selectedReport) {
+    if (!reportId || !error) return null;
+    return (
+      <div>
+        <ReportsBreadcrumb reportId={reportId} />
+        <ErrorMessage message={error} />
+      </div>
+    );
+  }
 
   return (
     <div>
