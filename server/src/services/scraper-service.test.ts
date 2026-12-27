@@ -76,6 +76,7 @@ describe('ScraperService', () => {
     const transaction = vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
     const resumeDb = { transaction } as unknown as DB;
     const publishJob = vi.fn();
+    const isAvailable = vi.fn();
     const pending = [
       { theater_id: 'C0042', date: '2026-03-26' },
       { theater_id: 'C0089', date: '2026-03-25' },
@@ -83,7 +84,8 @@ describe('ScraperService', () => {
 
     beforeEach(() => {
       publishJob.mockResolvedValue(1);
-      vi.mocked(redisClient.getRedisClient).mockReturnValue({ publishJob } as any);
+      isAvailable.mockResolvedValue(true);
+      vi.mocked(redisClient.getRedisClient).mockReturnValue({ publishJob, isAvailable } as any);
       vi.mocked(reportQueries.lockScrapeReport).mockResolvedValue({ id: 123, status: 'partial_success' });
       vi.mocked(reportQueries.getResumeReportId).mockResolvedValue(null);
       vi.mocked(reportQueries.createScrapeReport).mockResolvedValue(124);
@@ -139,6 +141,17 @@ describe('ScraperService', () => {
       await scraperService.triggerResume(123);
 
       expect(publishJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses with a 503, before any transaction, when Redis is unavailable', async () => {
+      isAvailable.mockResolvedValue(false);
+
+      await expect(scraperService.triggerResume(123)).rejects.toMatchObject({
+        statusCode: 503,
+        message: 'Job queue unavailable',
+      });
+      expect(transaction).not.toHaveBeenCalled();
+      expectNothingStarted();
     });
 
     it('refuses an unknown report with a 404', async () => {

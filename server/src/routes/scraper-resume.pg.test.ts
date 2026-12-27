@@ -9,6 +9,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
+import net, { type AddressInfo } from 'net';
+import type Redis from 'ioredis';
 import pg from 'pg';
 import type { DB } from '../db/index.js';
 import type { ScrapeReport } from '../db/report-queries.js';
@@ -16,6 +18,8 @@ import type { ScrapeAttempt } from '../db/scrape-attempt-queries.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const publishJob = vi.fn();
+const healthyRedis = { publishJob, isAvailable: async () => true };
+let redisClient: object = healthyRedis;
 
 vi.mock('../middleware/auth.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../middleware/auth.js')>()),
@@ -31,7 +35,7 @@ vi.mock('../middleware/rate-limit.js', () => ({
   scraperLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   protectedLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-vi.mock('../services/redis-client.js', () => ({ getRedisClient: () => ({ publishJob }) }));
+vi.mock('../services/redis-client.js', () => ({ getRedisClient: () => redisClient }));
 vi.mock('../utils/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -226,6 +230,34 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
 
     expect((await resume(parent)).status).toBe(500);
     expect(await childrenOf(parent)).toEqual([]);
+
+    expect((await resume(parent)).status).toBe(200);
+  });
+
+  it('answers 503 and creates no child while Redis is down', async () => {
+    const parent = await insertResumableReport();
+    // The real client, on a port nothing listens on.
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    const { RedisClient } = await vi.importActual<typeof import('../services/redis-client.js')>(
+      '../services/redis-client.js'
+    );
+    const downRedis = new RedisClient(`redis://127.0.0.1:${port}`);
+    const connections = Object.values(downRedis) as Redis[];
+    connections.forEach((connection) => connection.on('error', () => {}));
+    redisClient = downRedis;
+    try {
+      const response = await resume(parent);
+
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual({ success: false, error: 'Job queue unavailable' });
+      expect(await childrenOf(parent)).toEqual([]);
+    } finally {
+      redisClient = healthyRedis;
+      connections.forEach((connection) => connection.disconnect());
+    }
 
     expect((await resume(parent)).status).toBe(200);
   });

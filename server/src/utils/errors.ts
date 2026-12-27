@@ -35,6 +35,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string = 'Service unavailable') {
+    super(message, 503);
+  }
+}
+
 export class TheaterNotFoundError extends AppError {
   constructor(theaterId: string) {
     super(`Theater not found: ${theaterId}`, 404);

@@ -10,7 +10,13 @@ import {
 import { getPendingScrapeAttempts } from '../db/scrape-attempt-queries.js';
 import { getTheaters } from '../db/theater-queries.js';
 import type { DB } from '../db/index.js';
-import { ConflictError, NotFoundError, TheaterNotFoundError, ValidationError } from '../utils/errors.js';
+import {
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+  TheaterNotFoundError,
+  ValidationError,
+} from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 
 export class ScraperService {
@@ -56,15 +62,22 @@ export class ScraperService {
    * Resumes a finished report: creates its child report and queues a job for
    * its pending attempts only. A report is resumed at most once, so resumes
    * form a linear chain; a second one is refused with a 409 naming the child.
+   * Refused with a 503 while Redis is down, before the child exists: the job
+   * would wait for Redis, and the child would block its parent meanwhile.
    */
   async triggerResume(parentReportId: number) {
+    const redis = getRedisClient();
+    if (!(await redis.isAvailable())) {
+      throw new ServiceUnavailableError('Job queue unavailable');
+    }
+
     const { reportId, pendingAttempts } = await this.createResumeReport(parentReportId);
 
     // Reset stale events
     progressTracker.reset();
 
     try {
-      const queueDepth = await getRedisClient().publishJob({
+      const queueDepth = await redis.publishJob({
         type: 'scrape',
         reportId,
         triggerType: 'manual',
