@@ -66,6 +66,10 @@ GitHub Issues (uses the `gh` CLI). External PRs are **not** a triage surface. Se
 
 Default vocabulary — `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
+### Choosing the next issue
+
+When asked to pick or continue with the next issue, follow `docs/agents/next-issue.md`: one issue at a time, only `ready-for-agent` issues, and a human merges.
+
 ### Domain docs
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
