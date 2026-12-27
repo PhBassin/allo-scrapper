@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
+import apiClient, { ApiError } from '../api/core';
 import { AuthContext, type User } from './AuthContext';
 import { AuthProvider } from './AuthProvider';
 
@@ -185,7 +186,7 @@ describe('AuthContext', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
-    it('should keep the user when the stored one is corrupt by the time it is read again', async () => {
+    it.each([200, 503])('should keep the user when the stored one is corrupt once /auth/me answers %i', async (status) => {
       localStorage.setItem('user', JSON.stringify(adminUser));
       const me = deferredFetch();
 
@@ -197,7 +198,7 @@ describe('AuthContext', () => {
       localStorage.setItem('user', '{not json');
 
       await act(async () => {
-        me.resolve(new Response(null, { status: 200 }));
+        me.resolve(new Response(null, { status }));
       });
 
       expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
@@ -269,6 +270,22 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('perm-scraper').textContent).toBe('false');
         expect(JSON.parse(localStorage.getItem('user')!)).toEqual(refreshedUser);
         expect(unauthorizedListener).not.toHaveBeenCalled();
+      });
+
+      it('should show the refreshed user when /auth/me then fails without a 401', async () => {
+        const refreshedUser: User = { ...operatorUser, role_id: 3, role_name: 'supervisor', permissions: ['users:delete'] };
+        const urls = stubApi({
+          me: [json(401, { success: false }), json(503, { success: false })],
+          refresh: () => json(200, { success: true, data: { user: refreshedUser } }),
+        });
+
+        await renderReload();
+
+        expect(urls).toEqual(['/api/auth/me', '/api/auth/refresh', '/api/auth/me']);
+        expect(screen.getByTestId('isAuthenticated').textContent).toBe('true');
+        expect(screen.getByTestId('role_name').textContent).toBe('supervisor');
+        expect(screen.getByTestId('perm-scraper').textContent).toBe('false');
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(refreshedUser);
       });
 
       it('should clear the user without dispatching auth:unauthorized when the refresh is refused with a 401', async () => {
@@ -392,6 +409,46 @@ describe('AuthContext', () => {
         });
         expectUserKept();
         expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me', '/api/auth/refresh']);
+      });
+
+      it('should not start a refresh when /auth/me answers 401 after an unmount', async () => {
+        const { fetchMock } = pendingRefresh(1_000);
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+      });
+
+      // The abort alone already turns most late failures into a non-401: reject
+      // with a 401 directly to check that the ended check is ignored as well.
+      it('should keep the stored user when the check fails with a 401 after an unmount', async () => {
+        let rejectMe!: (error: Error) => void;
+        const get = vi.spyOn(apiClient, 'get').mockReturnValue(
+          new Promise((_resolve, reject) => {
+            rejectMe = reject;
+          })
+        );
+
+        const { unmount } = render(
+          <AuthProvider>
+            <ContextConsumer />
+          </AuthProvider>
+        );
+        unmount();
+        await act(async () => {
+          rejectMe(new ApiError('Unauthorized', 401));
+        });
+        get.mockRestore();
+
+        expect(JSON.parse(localStorage.getItem('user')!)).toEqual(adminUser);
       });
 
       it('should change nothing when the refresh fails after an unmount', async () => {

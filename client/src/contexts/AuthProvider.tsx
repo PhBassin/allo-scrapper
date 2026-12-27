@@ -12,6 +12,15 @@ function readStoredUser(): User | null {
     return savedUser ? JSON.parse(savedUser) : null;
 }
 
+/** The stored user, or `current` when the stored JSON is corrupt. */
+function rereadStoredUser(current: User | null): User | null {
+    try {
+        return readStoredUser();
+    } catch {
+        return current;
+    }
+}
+
 interface AuthProviderProps {
     children: ReactNode;
 }
@@ -33,30 +42,32 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         async function validateSession() {
             timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
+            let refused = false;
             try {
                 await apiClient.get('/auth/me', undefined, {
                     silentUnauthorized: true,
                     signal: controller.signal,
                 });
-                if (!cancelled) {
-                    // Not the /auth/me body, which only carries { id, username }:
-                    // a refresh stores the full, up-to-date user.
-                    setUser(readStoredUser());
-                }
             } catch (error) {
                 // Only a definitive 401 ends the session. On anything else
                 // (network, 429, 5xx, time limit) the user is kept: the server
                 // still checks every later API call.
-                if (!cancelled && error instanceof ApiError && error.status === 401) {
-                    setUser(null);
-                    localStorage.removeItem('user');
-                }
+                refused = error instanceof ApiError && error.status === 401;
             } finally {
                 clearTimeout(timeoutId);
-                if (!cancelled) {
-                    setSessionChecked(true);
-                }
             }
+            if (cancelled) return;
+
+            if (refused) {
+                setUser(null);
+                localStorage.removeItem('user');
+            } else {
+                // Not the /auth/me body, which only carries { id, username }: a
+                // refresh stores the full, up-to-date user, even when the check
+                // fails afterwards.
+                setUser(rereadStoredUser(user));
+            }
+            setSessionChecked(true);
         }
         if (user) {
             validateSession();
