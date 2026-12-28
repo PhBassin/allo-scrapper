@@ -2921,7 +2921,7 @@ paths:
     delete:
       summary: Delete User
       tags: [Users]
-      description: Requires the `users:delete` permission.
+      description: Requires the `users:delete` permission. The user's sessions end at once. The schedules, settings, rate limits and rate limit history that refer to the user stay, with null instead of the user's ID; the history keeps the username and the role.
       security:
         - BearerAuth: []
           CsrfHeader: []

@@ -296,16 +296,32 @@ type ProgressEvent =
 
 **Job Structure**:
 ```typescript
-interface ScrapeJob {
-  reportId: string;           // Database scrape_sessions.id
+// packages/scraper-protocol/src/jobs.ts
+interface BaseScrapeJob {
+  reportId: number;                       // scrape_reports.id
+  traceContext?: Record<string, string>;  // Optional: tracing headers
+}
+
+interface ScrapeJobScrape extends BaseScrapeJob {
+  type: 'scrape';
   triggerType: 'manual' | 'cron';
-  options: {
-    theaterIds?: string[];     // Optional: specific theaters
-    startDate?: string;       // Optional: custom start date
-    days?: number;            // Optional: days to scrape
-    mode?: ScrapeMode;        // 'weekly' | 'from_today' | 'from_today_limited'
+  options?: {
+    mode?: 'weekly' | 'from_today' | 'from_today_limited';
+    days?: number;            // Days to scrape
+    theaterId?: string;       // Only this theater
+    movieId?: number;         // Only this movie
+    resumeMode?: boolean;     // Resume of a report: only the pending attempts
+    pendingAttempts?: Array<{ theater_id: string; date: string }>;
   };
 }
+
+interface ScrapeJobAddTheater extends BaseScrapeJob {
+  type: 'add_theater';
+  triggerType: 'manual';
+  url: string;                // Theater page
+}
+
+type ScrapeJob = ScrapeJobScrape | ScrapeJobAddTheater;
 ```
 
 **Queue Flow**:

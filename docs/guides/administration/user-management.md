@@ -281,7 +281,8 @@ Existing passwords are not re-checked: users keep logging in with their current 
 - **Confirmation required**: Prevents accidental deletion
 
 **Irreversible Action Warning:**
-- User account and all associated data permanently removed
+- User account and its sessions permanently removed
+- The schedules, settings and rate limits they changed stay, as does the rate limit history with their name
 - Cannot be undone or recovered
 - User will immediately lose access to the system
 

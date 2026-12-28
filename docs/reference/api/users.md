@@ -202,6 +202,12 @@ DELETE /api/users/:id
 
 Two safety guards apply: you cannot delete your own account, and you cannot delete the last user with the `admin` role.
 
+The user's sessions end at once. What they created or changed stays:
+
+- the scrape schedules keep running, with `created_by` and `updated_by` set to `null`;
+- the settings and the rate limits keep their values, without the user who changed them last;
+- the rate limit history keeps every entry, with the username and the role, and `changed_by` set to `null`.
+
 **Success (204 No Content):** empty body.
 
 **Errors:** `400` invalid user ID · `401` · `403` missing permission, self-deletion or last admin · `404` · `429`

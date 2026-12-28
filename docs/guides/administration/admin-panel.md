@@ -64,7 +64,7 @@ The admin panel is organized into **7 main tabs**, each controlling different as
 | Tab | Purpose | Permissions Required | Description |
 |-----|---------|---------------------|-------------|
 | **Theaters** | Manage theater locations | `theaters:*` or `scraper:*` | Add, edit, delete theaters; view showtimes |
-| **Schedules** | Manage scraping schedules | `scraper:schedules:*` | Create and manage automated scraping schedules |
+| **Schedules** | Manage scraping schedules | `scraper:schedules:list` | Create and manage automated scraping schedules |
 | **Rapports** | View scrape reports | `reports:list` or `reports:view` | Review scraping session history and status |
 | **Users** | User account management | `users:*` | Create users, manage accounts, reset passwords |
 | **Roles** | Role and permission management | `roles:*` | Create custom roles, assign permissions |
@@ -628,9 +628,9 @@ Manage user accounts and roles.
 
 **Location**: `/admin?tab=schedules`  
 **Permissions**, checked by the server for each action:
-- `scraper:schedules:list` - see the schedules (needed to open this tab)
+- `scraper:schedules:list` - see the schedules (without it, the tab is hidden)
 - `scraper:schedules:create` - create a schedule
-- `scraper:schedules:update` - edit, enable, disable or run a schedule
+- `scraper:schedules:update` - edit, enable or disable a schedule, or run it through the API
 - `scraper:schedules:delete` - delete a schedule
 
 The `operator` role has all four. A custom role needs them assigned to see or change the schedules.
@@ -684,13 +684,8 @@ Use [crontab.guru](https://crontab.guru/) to build expressions visually.
 
 - Toggle the **Enabled** switch next to any schedule
 - Disabled schedules are never triggered automatically
-- You can still trigger them manually
 
-### Triggering a Schedule Manually
-
-- Click the **"Trigger now"** button next to a schedule
-- This runs the schedule immediately, bypassing the cron timing
-- Useful for testing or one-off scrapes
+The panel has no button to run a schedule at once. The API does it: see [Trigger Schedule Immediately](../../reference/api/scraper.md#trigger-schedule-immediately).
 
 ### Deleting a Schedule
 
