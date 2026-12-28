@@ -166,10 +166,9 @@ Creates a new custom role. System roles (`is_system = true`) cannot be created v
 ```
 
 **Errors:**
-- `400 Bad Request`: Missing name or invalid format
+- `400 Bad Request`: Missing name, or name already taken
 - `401 Unauthorized`: Missing or invalid token
 - `403 Forbidden`: Missing `roles:create` permission
-- `409 Conflict`: Role name already exists
 
 ### Example
 
@@ -226,11 +225,10 @@ Updates a custom role's name or description. System roles (`is_system = true`) c
 ```
 
 **Errors:**
-- `400 Bad Request`: Invalid field values
+- `400 Bad Request`: Invalid role ID, or name already taken
 - `401 Unauthorized`: Missing or invalid token
 - `403 Forbidden`: Missing `roles:update` permission or attempting to modify a system role
 - `404 Not Found`: Role does not exist
-- `409 Conflict`: Name already taken by another role
 
 ### Example
 
@@ -459,10 +457,11 @@ Standard error format for all endpoints:
 
 | HTTP Status | Cause |
 |-------------|-------|
+| `400 Bad Request` | Invalid field, or role name already taken |
 | `401 Unauthorized` | Missing or invalid JWT token |
 | `403 Forbidden` | Valid token but missing required permission |
 | `404 Not Found` | Role with specified ID does not exist |
-| `409 Conflict` | Role name already exists / role has assigned users |
+| `409 Conflict` | Role has assigned users |
 | `429 Too Many Requests` | Rate limit exceeded |
 
 ---

@@ -1385,16 +1385,6 @@ components:
             success: false
             error: Permission denied
 
-    CsrfError:
-      description: CSRF token missing or invalid
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            success: false
-            error: CSRF token missing or invalid.
-
     OriginError:
       description: The `Origin` is missing or not in `ALLOWED_ORIGINS`
       content:
@@ -2001,7 +1991,7 @@ paths:
     post:
       summary: Trigger Scraping
       tags: [Scraper]
-      description: Queue a scrape. Without `theaterId`, requires the `scraper:trigger` permission; with it, `scraper:trigger_single`. Without a body, all theaters are scraped.
+      description: Queue a scrape. Requires the `scraper:trigger` permission; with a `theaterId`, `scraper:trigger_single` is enough. Without a body, all theaters are scraped.
       security:
         - BearerAuth: []
           CsrfHeader: []
@@ -2202,7 +2192,7 @@ paths:
     get:
       summary: List Schedules
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none.'
+      description: Requires the `scraper:schedules:list` permission.
       responses:
         '200':
           description: All schedules, by name
@@ -2219,12 +2209,14 @@ paths:
                           $ref: '#/components/schemas/ScrapeSchedule'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '429':
           $ref: '#/components/responses/TooManyRequestsError'
     post:
       summary: Create Schedule
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none.'
+      description: Requires the `scraper:schedules:create` permission.
       security:
         - BearerAuth: []
           CsrfHeader: []
@@ -2269,11 +2261,18 @@ paths:
                       data:
                         $ref: '#/components/schemas/ScrapeSchedule'
         '400':
-          $ref: '#/components/responses/ValidationError'
+          description: Name or cron expression missing, or name already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Schedule name already exists
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/CsrfError'
+          $ref: '#/components/responses/ForbiddenError'
         '429':
           $ref: '#/components/responses/TooManyRequestsError'
 
@@ -2281,7 +2280,7 @@ paths:
     get:
       summary: Get Schedule
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none.'
+      description: Requires the `scraper:schedules:list` permission.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -2300,6 +2299,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '429':
@@ -2307,7 +2308,7 @@ paths:
     put:
       summary: Update Schedule
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none. Only the fields sent are changed.'
+      description: Requires the `scraper:schedules:update` permission. Only the fields sent are changed.
       security:
         - BearerAuth: []
           CsrfHeader: []
@@ -2363,7 +2364,7 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/CsrfError'
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '429':
@@ -2371,7 +2372,7 @@ paths:
     delete:
       summary: Delete Schedule
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none.'
+      description: Requires the `scraper:schedules:delete` permission.
       security:
         - BearerAuth: []
           CsrfHeader: []
@@ -2386,7 +2387,7 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/CsrfError'
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '429':
@@ -2396,7 +2397,7 @@ paths:
     post:
       summary: Run Schedule Now
       tags: [Schedules]
-      description: 'Requires a login, but no permission: the server checks none. If the schedule targets several theaters, only the first one is scraped.'
+      description: Requires the `scraper:schedules:update` permission. If the schedule targets several theaters, only the first one is scraped.
       security:
         - BearerAuth: []
           CsrfHeader: []
@@ -2438,7 +2439,7 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/CsrfError'
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           description: Schedule not found, or its first theater does not exist
           content:
@@ -3243,7 +3244,14 @@ paths:
                       data:
                         $ref: '#/components/schemas/Role'
         '400':
-          $ref: '#/components/responses/ValidationError'
+          description: Invalid role ID, or name already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Role name already exists
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':

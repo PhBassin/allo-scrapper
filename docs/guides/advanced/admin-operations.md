@@ -237,6 +237,7 @@ AND p.name IN (
   -- Reports
   'reports:list',
   'reports:view'
+  -- The scrape schedules (Admin → Schedules) also need scraper:schedules:list, :create, :update, :delete
 );
 
 -- Verify

@@ -627,7 +627,13 @@ Manage user accounts and roles.
 ## Scrape Schedules
 
 **Location**: `/admin?tab=schedules`  
-**Permission**: `scraper:schedules:*`
+**Permissions**, checked by the server for each action:
+- `scraper:schedules:list` - see the schedules (needed to open this tab)
+- `scraper:schedules:create` - create a schedule
+- `scraper:schedules:update` - edit, enable, disable or run a schedule
+- `scraper:schedules:delete` - delete a schedule
+
+The `operator` role has all four. A custom role needs them assigned to see or change the schedules.
 
 Manage automated scraping schedules using cron expressions. Schedules allow you to configure when theaters are scraped automatically, with per-theater targeting.
 
@@ -783,7 +789,7 @@ Role assignment is done from the **Users** tab, not the Roles tab:
 
 4. **Limit admin access**:
    - Only grant admin role to trusted users
-   - Regular users can view schedules without admin rights
+   - Regular users can view showtimes without admin rights
 
 ### Branding
 

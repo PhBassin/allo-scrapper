@@ -10,7 +10,8 @@
 POST /api/scraper/trigger
 ```
 
-**Authentication:** Required (Bearer token)
+**Authentication:** Required (Bearer token)  
+**Permission:** `scraper:trigger`; with a `theaterId`, `scraper:trigger_single` is enough
 
 **Request Body (optional):**
 ```json
@@ -374,6 +375,15 @@ curl http://localhost:3000/api/reports/124 \
 
 Schedule recurring scrapes using cron expressions.
 
+Each route requires its own `scraper:schedules:*` permission. The `operator` role has the four of them; a custom role needs them assigned. Without the permission, the answer is `403`:
+
+```json
+{
+  "success": false,
+  "error": "Permission denied"
+}
+```
+
 ### List All Schedules
 
 ```http
@@ -495,6 +505,8 @@ POST /api/scraper/schedules
 }
 ```
 
+The name must not be taken by another schedule, otherwise the answer is also a 400: `Schedule name already exists`.
+
 ---
 
 ### Update Schedule
@@ -535,6 +547,14 @@ PUT /api/scraper/schedules/:id
 }
 ```
 
+**Response (400 — name already taken):**
+```json
+{
+  "success": false,
+  "error": "Schedule name already exists"
+}
+```
+
 ---
 
 ### Delete Schedule
@@ -570,7 +590,7 @@ POST /api/scraper/schedules/:id/trigger
 **Authentication:** Required (Bearer token)  
 **Permission:** `scraper:schedules:update`
 
-**Description:** Immediately trigger a schedule, bypassing the cron timing.
+**Description:** Immediately trigger a schedule, bypassing the cron timing. If the schedule targets several theaters, only the first one is scraped.
 
 **Response (200 — started):**
 ```json
@@ -578,7 +598,9 @@ POST /api/scraper/schedules/:id/trigger
   "success": true,
   "data": {
     "reportId": 43,
-    "message": "Scrape job queued for microservice",
+    "scheduleId": 1,
+    "scheduleName": "Daily Morning Scrape",
+    "message": "Schedule job queued for immediate execution",
     "queueDepth": 2
   }
 }

@@ -861,9 +861,8 @@ JWT_EXPIRES_IN=1h   # Alternative: 1 hour
 **Behavior**: Split permission check for granular scraping control  
 **Implementation**: Server-side permission enforcement in `/api/scraper/trigger`  
 **Permission Logic**:
-- `scraper:trigger_single` required for single-theater scraping (when `theaterId` is present)
-- `scraper:trigger` required for all-theater scraping (when no `theaterId`)
-- `scraper:trigger` is a superset that allows both operations
+- With a `theaterId`: `scraper:trigger_single` or `scraper:trigger`
+- Without a `theaterId`, or with an empty one: `scraper:trigger`
 
 **Details**:
 - UI shows "Trigger Single" button based on `scraper:trigger_single` permission

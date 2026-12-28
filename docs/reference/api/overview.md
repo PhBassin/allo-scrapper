@@ -88,7 +88,8 @@ JWTs contain user information and permissions for role-based access control:
 
 Most endpoints now require specific permissions instead of just admin role:
 
-- `POST /api/scraper/trigger` - Requires `scraper:trigger` permission
+- `POST /api/scraper/trigger` - Requires `scraper:trigger` permission (`scraper:trigger_single` is enough for one theater)
+- `/api/scraper/schedules` - Requires the `scraper:schedules:*` permission of each action
 - `GET /api/reports` - Requires `reports:list` permission
 - `GET /api/reports/:id` - Requires `reports:view` permission
 - `PUT /api/settings` - Requires `settings:update` permission
