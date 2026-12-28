@@ -195,7 +195,7 @@ To access the application from outside your local network (e.g., from a mobile p
 
 1. Find your public IP (`curl ifconfig.me`) and point your domain's DNS to it
 2. In your router admin panel (usually `192.168.1.1` or `192.168.0.1`), under "Port Forwarding" or "Virtual Server", forward external ports `80` and `443` to the same ports of the server (e.g. `192.168.1.100`). The HTTPS certificate cannot be issued before this
-3. Set up HTTPS. Recommended: follow [`deploy/`](../../../deploy/README.md), which includes the reverse proxy and the certificate. If you already use nginx, see [HTTPS/SSL Setup](./production.md#httpsssl-setup)
+3. Set up HTTPS. Recommended: follow [`deploy/`](../../../deploy/README.md), which includes the reverse proxy and the certificate ([move your installation](../../../deploy/README.md#move-an-existing-installation) if the app is already installed). If you already use nginx, see [HTTPS/SSL Setup](./production.md#httpsssl-setup)
 4. Open `https://theater.example.com` from outside your network
 
 ---

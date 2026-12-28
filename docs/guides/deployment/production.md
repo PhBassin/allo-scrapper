@@ -177,11 +177,7 @@ Expected output:
  public | app_settings    | table | postgres
 ```
 
-**Note:** If you changed `POSTGRES_PASSWORD` after initial setup, delete the volume first:
-```bash
-docker compose down -v
-docker compose up -d
-```
+**Note:** The database keeps the `POSTGRES_PASSWORD` of its first start. If you changed it in `.env` and `ics-web` cannot connect any more, put the first one back and [apply the change](../../getting-started/configuration.md#apply-a-change). Your data is kept.
 
 ---
 
@@ -705,7 +701,7 @@ Your domain must already point to the server, with ports 80 and 443 open (see [P
 
 **Recommended: Traefik**
 
-Follow [`deploy/`](../../../deploy/README.md): it includes the reverse proxy, the certificate and its renewal.
+Follow [`deploy/`](../../../deploy/README.md): it includes the reverse proxy, the certificate and its renewal. If the app is already installed, [move it](../../../deploy/README.md#move-an-existing-installation) instead of installing again.
 
 **Option 1: Nginx on the host, with Let's Encrypt**
 
@@ -736,6 +732,7 @@ Follow [`deploy/`](../../../deploy/README.md): it includes the reverse proxy, th
    ```nginx
    server {
        listen 80;
+       listen [::]:80;
        server_name theater.example.com;
 
        location / {

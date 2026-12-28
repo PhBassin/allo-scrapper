@@ -56,6 +56,44 @@ at `../scripts/deploy-rollback.sh`.
 - A domain with an A record pointing to the VPS public IP
 - Open ports: 22 (SSH), 80 (HTTP), 443 (HTTPS) — nothing else
 
+## Move an existing installation
+
+The app already runs with a plain `docker compose up -d`? Do **not** clone again or
+write a new `.env`: the database volume is tied to the folder name, and keeps the
+password of its first start. Stay in the same folder:
+
+1. [Save the first admin password](../docs/getting-started/installation.md#1-log-in-as-admin),
+   if you have not changed it: the containers are recreated
+2. If you changed the port in `docker-compose.yaml`, undo it with
+   `git restore docker-compose.yaml`: the port is not published any more. To keep
+   other changes, see [Apply a Change](../docs/getting-started/configuration.md#apply-a-change).
+   Then update the files:
+
+   ```bash
+   git switch main
+   git pull origin main
+   ```
+
+3. In `.env`, keep `POSTGRES_PASSWORD` and `JWT_SECRET`, remove
+   `NODE_ENV=development` and `COOKIE_SECURE=false` if they are there, and set:
+
+   ```
+   DOMAIN=theater.example.com
+   ACME_EMAIL=you@example.com
+   ALLOWED_ORIGINS=https://theater.example.com
+   TRUST_PROXY=1
+   ```
+
+4. Free ports 80 and 443 (stop any other web server), then start with the `dc` alias
+   of [Daily operations](#daily-operations):
+
+   ```bash
+   dc pull
+   dc up -d
+   ```
+
+The data and the accounts are kept. Skip the bootstrap below.
+
 ## Bootstrap (one-time, ~30 min)
 
 Run these on the VPS as a non-root user with sudo.
@@ -231,6 +269,11 @@ dc up -d              # start everything
 dc pull && dc up -d   # manual image update (bypass Watchtower)
 ./scripts/deploy-update.sh <tag>  # install a release's compose files (see above)
 ```
+
+**`TRUST_PROXY=1`** is needed in `.env` from version 4.10.0. Without it, all clients
+share Traefik's address, and a few failed logins block the login for everyone. If your
+server does not have it, add it, then run `dc up -d`. If its compose files are older
+than v4.10.0, [update them](#update-to-a-new-release) instead: they do not pass it on.
 
 ## Rollback
 
