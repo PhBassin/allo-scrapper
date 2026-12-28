@@ -188,6 +188,67 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     expect(lock.rows[0].locked).toBe(true);
   });
 
+  describe('028: partial attempts', () => {
+    const MIGRATION = '028_partial_scrape_attempts.sql';
+
+    async function insertAttempt(client: pg.Client, date: string, status: string) {
+      await client.query(
+        `INSERT INTO scrape_attempts (report_id, theater_id, date, status, movies_scraped)
+         VALUES ((SELECT id FROM scrape_reports), 'C0072', $1, $2, 6)`,
+        [date, status]
+      );
+    }
+
+    async function statusChecks(client: pg.Client): Promise<string[]> {
+      const result = await client.query(`
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'scrape_attempts'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%status%'`);
+      return result.rows.map((r) => r.conname);
+    }
+
+    /** A database at migration 027, with one report and its attempts. */
+    async function databaseAt027() {
+      const { client, db } = await emptyDatabase();
+      await createSchemaTable(db);
+      for (const file of (await migrationFiles()).filter((f) => f < '028')) {
+        await applyMigration(db, file);
+      }
+      await client.query(`INSERT INTO theaters (id, name, url) VALUES ('C0072', 'Le Grand Rex', 'https://example.com/c0072')`);
+      await client.query(`INSERT INTO scrape_reports (started_at, status, trigger_type) VALUES (NOW(), 'success', 'manual')`);
+      await insertAttempt(client, '2026-12-01', 'success');
+      await insertAttempt(client, '2026-12-02', 'failed');
+      return { client, db };
+    }
+
+    it('keeps the attempts of a database at 027 and lets them be partial', async () => {
+      const { client, db } = await databaseAt027();
+      const before = await client.query('SELECT * FROM scrape_attempts ORDER BY id');
+
+      await runMigrations(db);
+
+      const after = await client.query('SELECT * FROM scrape_attempts ORDER BY id');
+      expect(after.rows).toEqual(before.rows.map((r) => ({ ...r, failed_movies: null, movies_found: null })));
+      await insertAttempt(client, '2026-12-03', 'partial');
+      await expect(insertAttempt(client, '2026-12-04', 'mystery')).rejects.toThrow(/check constraint/);
+      expect(await statusChecks(client)).toEqual(['scrape_attempts_status_check']);
+    });
+
+    it('re-applies as a no-op, partial attempts included', async () => {
+      const { client, db } = await databaseAt027();
+      await runMigrations(db);
+      await insertAttempt(client, '2026-12-03', 'partial');
+      const schemaBefore = await schemaSnapshot(client);
+      const dataBefore = await client.query('SELECT * FROM scrape_attempts ORDER BY id');
+
+      await client.query(await fs.readFile(path.join(migrationsDir, MIGRATION), 'utf8'));
+
+      expect(await schemaSnapshot(client)).toEqual(schemaBefore);
+      const dataAfter = await client.query('SELECT * FROM scrape_attempts ORDER BY id');
+      expect(dataAfter.rows).toEqual(dataBefore.rows);
+    });
+  });
+
   describe('server startup path (db.withSession on the real pool)', () => {
     // The pool reads its connection settings when internal/client.js loads:
     // load a fresh copy pointed at the throwaway database.
