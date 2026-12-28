@@ -83,7 +83,7 @@ POST /api/auth/login
 
 `permissions` lists every permission of the user's role (see [Roles API](./roles.md)).
 
-**Errors:** `400 Username and password are required` · `400 Username must be a string` · `401 Invalid credentials` · `429`, with `Retry-After` when it comes from the login throttle. An unknown username gets the same answers as an existing one.
+**Errors:** `400 Username and password are required` · `400 Username must be a string` · `401 Invalid credentials` · `429`, with `Retry-After` unless it comes from `authLimiter`. An unknown username gets the same answers as an existing one.
 
 A password longer than 4096 characters (UTF-16 code units) is answered with the same `401 Invalid credentials`, without being checked (see [password requirements](./users.md#password-requirements)). The current password of a [password change](#change-password) has the same bound.
 
