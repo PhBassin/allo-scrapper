@@ -701,32 +701,62 @@ For critical production environments:
 
 If you tested the app over plain HTTP, first remove `NODE_ENV=development` and `COOKIE_SECURE=false` from `.env` and [apply the change](../../getting-started/configuration.md#apply-a-change).
 
-**Option 1: Nginx Reverse Proxy with Let's Encrypt**
+Your domain must already point to the server, with ports 80 and 443 open (see [Port Forwarding](./networking.md#port-forwarding-internet-access) behind a router).
 
-```bash
-# Install Nginx and Certbot
-sudo apt install nginx certbot python3-certbot-nginx
+**Recommended: Traefik**
 
-# Obtain certificate
-sudo certbot --nginx -d theater.example.com
+Follow [`deploy/`](../../../deploy/README.md): it includes the reverse proxy, the certificate and its renewal.
 
-# Nginx will auto-configure SSL
-```
+**Option 1: Nginx on the host, with Let's Encrypt**
 
-Then let the server read client IPs from nginx, and keep port 3000 reachable only by nginx:
+1. In `.env`, set the address of the app, and let the server read client IPs from nginx:
 
-```bash
-# .env
-TRUST_PROXY=1
-```
+   ```
+   ALLOWED_ORIGINS=https://theater.example.com
+   TRUST_PROXY=1
+   ```
 
-```yaml
-# docker-compose.yaml
-    ports:
-      - "127.0.0.1:3000:3000"
-```
+2. In `docker-compose.yaml`, under `ics-web`, keep port 3000 reachable only by nginx:
 
-See [Networking Guide](./networking.md) for detailed Nginx configuration and [Reverse Proxies and Client IPs](./networking.md#reverse-proxies-and-client-ips) for other setups.
+   ```yaml
+       ports:
+         - "127.0.0.1:3000:3000"
+   ```
+
+3. Then [apply the change](../../getting-started/configuration.md#apply-a-change). The same section says how to keep this port after an update: `deploy-update.sh` puts back `3000:3000`, which makes port 3000 public again.
+
+4. Install nginx and Certbot:
+
+   ```bash
+   sudo apt install nginx certbot python3-certbot-nginx
+   ```
+
+5. Create `/etc/nginx/conf.d/allo-scrapper.conf`:
+
+   ```nginx
+   server {
+       listen 80;
+       server_name theater.example.com;
+
+       location / {
+           proxy_pass http://127.0.0.1:3000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+   The live scrape progress needs no other setting: the server tells nginx not to buffer it.
+
+6. Load it, then get the certificate. Certbot finds this file by its `server_name` and adds HTTPS to it:
+
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d theater.example.com
+   ```
+
+For other setups, see [Reverse Proxies and Client IPs](./networking.md#reverse-proxies-and-client-ips).
 
 **Option 2: Cloudflare** (easiest)
 
@@ -740,23 +770,18 @@ See [Networking Guide](./networking.md) for detailed Nginx configuration and [Re
 
 **UFW (Ubuntu):**
 ```bash
-# Enable firewall
-sudo ufw enable
-
-# Allow SSH (IMPORTANT: do this first!)
+# Allow SSH (IMPORTANT: before enabling the firewall)
 sudo ufw allow 22/tcp
 
 # Allow HTTP/HTTPS (if using reverse proxy)
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 
-# Allow application port (if directly exposing)
-sudo ufw allow 3000/tcp
-
 # DO NOT expose PostgreSQL port externally
 # sudo ufw deny 5432/tcp  # Not needed, denied by default
 
-# Check status
+# Enable the firewall, then check it
+sudo ufw enable
 sudo ufw status
 ```
 

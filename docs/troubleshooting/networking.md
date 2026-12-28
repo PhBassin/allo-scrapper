@@ -210,34 +210,9 @@ POSTGRES_HOST=ics-db  # Uses PostgreSQL default port 5432
 
 **Application does NOT include HTTPS/SSL support.**
 
-**For HTTPS, use reverse proxy:**
+**For HTTPS, use a reverse proxy**, for example Traefik or nginx: see [HTTPS/SSL Setup](../guides/deployment/production.md#httpsssl-setup).
 
-- Nginx
-- Traefik
-- Caddy
-- Apache
-
-**Example nginx configuration:**
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name app.example.com;
-
-    ssl_certificate /etc/ssl/certs/cert.pem;
-    ssl_certificate_key /etc/ssl/private/key.pem;
-
-    location / {
-        proxy_pass http://ics-web:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-**See:** [Networking Guide](../guides/deployment/networking.md) for full reverse proxy setup.
+That nginx configuration is for nginx on the host. If nginx runs in a container on the `ics-network` network, use `proxy_pass http://ics-web:3000;` instead: there, `127.0.0.1` is the nginx container itself.
 
 ---
 
@@ -323,25 +298,14 @@ curl -N http://localhost:3000/api/scraper/progress
    - Verify client accepts `text/event-stream` content type
 
 3. **Buffering by reverse proxy**
-   - Nginx: Add `proxy_buffering off;`
+   - Nginx: see [SSE Through Reverse Proxy](#sse-through-reverse-proxy)
    - Apache: Add `ProxyPass ... disablereuse=On`
 
 ---
 
 ### SSE Through Reverse Proxy
 
-**Nginx configuration for SSE:**
-
-```nginx
-location /api/scraper/progress {
-    proxy_pass http://ics-web:3000;
-    proxy_set_header Connection '';
-    proxy_http_version 1.1;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 24h;
-}
-```
+**Nginx:** the [configuration of the production guide](../guides/deployment/production.md#httpsssl-setup) is enough. The server sends `X-Accel-Buffering: no`, so nginx does not hold the events, and a heartbeat every 15 seconds keeps the connection open.
 
 ---
 

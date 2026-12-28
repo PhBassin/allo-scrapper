@@ -191,11 +191,11 @@ npm run dev -- --host
 
 To access the application from outside your local network (e.g., from a mobile phone on cellular data), you need to set up port forwarding on your router.
 
-**⚠️ Do not forward port 3000.** Over plain HTTP, passwords and session cookies would cross the Internet unencrypted. Put the app behind HTTPS first.
+**⚠️ Do not forward port 3000.** Over plain HTTP, passwords and session cookies would cross the Internet unencrypted. Use HTTPS, on ports 80 and 443.
 
 1. Find your public IP (`curl ifconfig.me`) and point your domain's DNS to it
-2. Set up the reverse proxy with HTTPS: see [Custom Domain](#custom-domain)
-3. In your router admin panel (usually `192.168.1.1` or `192.168.0.1`), under "Port Forwarding" or "Virtual Server", forward external ports `80` and `443` to the same ports of the server (e.g. `192.168.1.100`)
+2. In your router admin panel (usually `192.168.1.1` or `192.168.0.1`), under "Port Forwarding" or "Virtual Server", forward external ports `80` and `443` to the same ports of the server (e.g. `192.168.1.100`). The HTTPS certificate cannot be issued before this
+3. Set up HTTPS. Recommended: follow [`deploy/`](../../../deploy/README.md), which includes the reverse proxy and the certificate. If you already use nginx, see [HTTPS/SSL Setup](./production.md#httpsssl-setup)
 4. Open `https://theater.example.com` from outside your network
 
 ---
@@ -216,7 +216,7 @@ In `.env` (the reverse proxy forwards requests to `localhost:3000`):
 ALLOWED_ORIGINS=http://localhost:3000,https://theater.example.com
 ```
 
-See [Production Deployment](./production.md) for complete custom domain setup.
+See [HTTPS/SSL Setup](./production.md#httpsssl-setup) for the reverse proxy.
 
 ---
 
@@ -230,7 +230,7 @@ Rate limits (login included) are keyed on the client IP. When a request goes thr
 | One reverse proxy (nginx, Caddy, Traefik) on the host or in Docker, and port 3000 reachable only through it | `1` |
 | A chain of proxies, e.g. Cloudflare in front of nginx | the number of proxies (`2`), or the address of every hop |
 
-```bash
+```
 # .env: nginx on the host in front of the app
 TRUST_PROXY=1
 ```
@@ -240,6 +240,8 @@ TRUST_PROXY=1
     ports:
       - "127.0.0.1:3000:3000"
 ```
+
+After these two changes, [apply the change](../../getting-started/configuration.md#apply-a-change). The same section says how to keep this port after an update: `deploy-update.sh` puts back `3000:3000`, which makes port 3000 public again.
 
 Notes:
 
