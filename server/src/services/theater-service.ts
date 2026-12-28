@@ -4,7 +4,8 @@ import { getTheaters, addTheater, updateTheaterConfig, deleteTheater } from '../
 import { extractTheaterIdFromUrl, cleanTheaterUrl, isValidAllocineUrl } from '../utils/url.js';
 import { getRedisClient } from './redis-client.js';
 import { logger } from '../utils/logger.js';
-import { ValidationError, NotFoundError } from '../utils/errors.js';
+import { ValidationError, NotFoundError, ConflictError } from '../utils/errors.js';
+import { isUniqueViolation } from '../utils/pg-errors.js';
 import type { DB } from '../db/index.js';
 
 // --- Theater field rules ---------------------------------------------------
@@ -116,8 +117,8 @@ export class TheaterService {
 
     const cleanedUrl = cleanTheaterUrl(url);
 
-    // Insert theater into DB with minimal info
-    const theater = await addTheater(this.db, { id: theaterId, name: theaterId, url: cleanedUrl });
+    // Insert theater into DB with minimal info. First: a duplicate must leave no report or job
+    const theater = await this.insertTheater({ id: theaterId, name: theaterId, url: cleanedUrl });
 
     // Publish add_theater job to Redis
     const reportId = await createScrapeReport(this.db, 'manual');
@@ -132,11 +133,15 @@ export class TheaterService {
     validateTheaterName(name);
     validateTheaterUrl(url);
 
+    return this.insertTheater({ id, name, url });
+  }
+
+  private async insertTheater(theater: { id: string; name: string; url: string }) {
     try {
-      return await addTheater(this.db, { id, name, url });
-    } catch (error: any) {
-      if (error.message && error.message.includes('duplicate key')) {
-        throw new ValidationError('Theater with this ID already exists');
+      return await addTheater(this.db, theater);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictError('Theater with this ID already exists');
       }
       throw error;
     }

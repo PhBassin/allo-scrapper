@@ -5,6 +5,7 @@ import * as showtimeQueries from '../db/showtime-queries.js';
 import * as reportQueries from '../db/report-queries.js';
 import * as redisClient from './redis-client.js';
 import { type DB } from '../db/index.js';
+import { ConflictError } from '../utils/errors.js';
 import { isValidAllocineUrl, extractTheaterIdFromUrl } from '../utils/url.js';
 
 vi.mock('../db/theater-queries.js');
@@ -46,6 +47,26 @@ describe('TheaterService', () => {
   });
 
   describe('addTheaterViaUrl', () => {
+    it('translates a duplicate-key DB error into a ConflictError, without a report or a job', async () => {
+      const publishAddTheaterJob = vi.fn();
+      vi.mocked(redisClient.getRedisClient).mockReturnValue({ publishAddTheaterJob } as any);
+      vi.mocked(theaterQueries.addTheater).mockRejectedValue(
+        Object.assign(new Error('clé dupliquée'), { code: '23505' }),
+      );
+
+      await expect(
+        theaterService.addTheaterViaUrl('https://www.allocine.fr/x'),
+      ).rejects.toThrow(new ConflictError('Theater with this ID already exists'));
+      expect(reportQueries.createScrapeReport).not.toHaveBeenCalled();
+      expect(publishAddTheaterJob).not.toHaveBeenCalled();
+    });
+
+    it('re-throws other DB errors unchanged', async () => {
+      const boom = new Error('boom');
+      vi.mocked(theaterQueries.addTheater).mockRejectedValue(boom);
+      await expect(theaterService.addTheaterViaUrl('https://www.allocine.fr/x')).rejects.toBe(boom);
+    });
+
     it('should throw if URL too long', async () => {
       await expect(theaterService.addTheaterViaUrl('a'.repeat(2049))).rejects.toThrow('URL is too long');
     });
@@ -146,11 +167,14 @@ describe('TheaterService', () => {
       ).rejects.toThrow('Invalid ID format');
     });
 
-    it('translates a duplicate-key DB error into a ValidationError', async () => {
-      vi.mocked(theaterQueries.addTheater).mockRejectedValue(new Error('duplicate key'));
+    it.each([
+      ['code 23505', Object.assign(new Error('clé dupliquée'), { code: '23505' })],
+      ['a "duplicate key" message, no code', new Error('duplicate key')],
+    ])('translates a duplicate-key DB error (%s) into a ConflictError', async (_case, dbError) => {
+      vi.mocked(theaterQueries.addTheater).mockRejectedValue(dbError);
       await expect(
         theaterService.addTheaterManual('C1', 'Name', 'https://www.allocine.fr/x'),
-      ).rejects.toThrow('already exists');
+      ).rejects.toThrow(new ConflictError('Theater with this ID already exists'));
     });
 
     it('re-throws non-duplicate-key DB errors unchanged', async () => {
