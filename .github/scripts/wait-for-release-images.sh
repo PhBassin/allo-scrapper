@@ -2,7 +2,8 @@
 # Make sure the Docker images of a version are built: succeeds only once a run of
 # docker-build-push.yml for this exact tag has succeeded. In this order, it takes
 # a run that already succeeded, waits for one in progress, or starts a new one.
-# Safe to run again after a failure.
+# Never starts one for a version that a newer tag has replaced. Safe to run again
+# after a failure.
 #
 # Usage: ./wait-for-release-images.sh <tag>
 # Needs: a checkout that has the tag, and GH_TOKEN with `actions: write`
@@ -33,8 +34,8 @@ fail() {
   exit 1
 }
 
-# Every failed `gh` call ends up here: it is tried again until the time limit,
-# so it can neither fail the release by itself nor pass for a success.
+# Every failed `gh` or `git fetch` ends up here: it is tried again until the time
+# limit, so it can neither fail the release by itself nor pass for a success.
 pause() {
   if [ "$SECONDS" -ge "$DEADLINE" ]; then
     fail "The Docker build did not finish within ${WAIT_MINUTES} minutes."
@@ -47,6 +48,12 @@ list_runs() {
     --event workflow_dispatch --limit 50 --json databaseId,status,conclusion
 }
 
+# The newest version tag that contains this version: itself, unless it was replaced
+newest_tag() {
+  git fetch --quiet origin --tags --force &&
+    git tag --contains "$COMMIT" --list 'v[0-9]*' --sort=-version:refname
+}
+
 until RUNS=$(list_runs); do pause; done
 
 RUN_ID=$(jq -r '
@@ -54,21 +61,23 @@ RUN_ID=$(jq -r '
   | .[0].databaseId // empty' <<< "$RUNS")
 
 if [ -z "$RUN_ID" ]; then
-  # A build also moves the `stable` and `latest` image tags: building an old version
-  # now would bring production back to it
-  if [ "$(git rev-parse -q --verify 'refs/tags/stable^{commit}')" != "$COMMIT" ] &&
-    git merge-base --is-ancestor "$COMMIT" refs/tags/stable 2> /dev/null; then
-    fail "A newer version is already released, so the images of ${TAG} are not built."
-  fi
-
   # Run ids only go up: this tells the new run from the ones that failed before
   LAST_ID=$(jq 'map(.databaseId) | max // 0' <<< "$RUNS")
   STARTED=false
 
   while [ -z "$RUN_ID" ]; do
-    if [ "$STARTED" = false ] && gh workflow run "$WORKFLOW" --ref "$TAG"; then
-      STARTED=true
-      echo "Started the Docker build of ${TAG}"
+    # A build also moves the `stable` and `latest` image tags: building a version that
+    # a newer one has replaced, published or not, could bring production back to it.
+    # Checked before every start, and nothing is started when it cannot be checked.
+    if [ "$STARTED" = false ] && NEWEST=$(newest_tag); then
+      NEWEST="${NEWEST%%$'\n'*}"
+      if [ "$NEWEST" != "$TAG" ]; then
+        fail "The newer version ${NEWEST} exists, so the images of ${TAG} are not built."
+      fi
+      if gh workflow run "$WORKFLOW" --ref "$TAG"; then
+        STARTED=true
+        echo "Started the Docker build of ${TAG}"
+      fi
     fi
     # Also after an error: the build may have started all the same
     pause
