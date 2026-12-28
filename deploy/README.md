@@ -64,14 +64,14 @@ password of its first start. Stay in the same folder:
 
 1. [Save the first admin password](../docs/getting-started/installation.md#1-log-in-as-admin),
    if you have not changed it: the containers are recreated
-2. If you changed the port in `docker-compose.yaml`, undo it with
-   `git restore docker-compose.yaml`: the port is not published any more. To keep
-   other changes, see [Apply a Change](../docs/getting-started/configuration.md#apply-a-change).
-   Then update the files:
+2. Download the files of the `main` branch. This replaces `docker-compose.yaml`: if you
+   had changed it, note your changes first, and make them again after, except the port
+   (it is not published any more):
 
    ```bash
-   git switch main
-   git pull origin main
+   curl -fsSL --fail-early --create-dirs -o '.new/#1' \
+     "https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/{docker-compose.yaml,deploy/docker-compose.prod.yml,scripts/deploy-update.sh,scripts/deploy-rollback.sh}" \
+     && cp -r .new/. . && rm -r .new && chmod +x scripts/deploy-*.sh
    ```
 
 3. In `.env`, keep `POSTGRES_PASSWORD` and `JWT_SECRET`, remove
