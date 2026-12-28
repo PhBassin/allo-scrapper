@@ -379,8 +379,10 @@ curl http://localhost:5173
 cd server
 npm test
 
-# E2E tests, on their own Docker stack (see CONTRIBUTING.md)
+# E2E tests, on their own Docker stack (see CONTRIBUTING.md),
+# on another port than the installed app
 cd ..
+export E2E_PORT=3100
 npm run e2e:stack:up
 npm run e2e
 npm run e2e:stack:down
