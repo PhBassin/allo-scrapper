@@ -16,7 +16,7 @@ import { TheatersMessages } from '../../components/admin/TheatersMessages';
 const TheatersPage: React.FC = () => {
   const { hasPermission } = useContext(AuthContext);
   const canScrapeAll = hasPermission('scraper:trigger');
-  const canScrapeSingle = hasPermission('scraper:trigger_single');
+  const canScrapeSingle = canScrapeAll || hasPermission('scraper:trigger_single');
   const canCreate = hasPermission('theaters:create');
   const canUpdate = hasPermission('theaters:update');
   const canDelete = hasPermission('theaters:delete');

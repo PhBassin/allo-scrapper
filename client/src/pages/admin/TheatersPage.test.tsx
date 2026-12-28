@@ -341,25 +341,20 @@ describe('TheatersPage - permission-based button visibility', () => {
     expect(screen.getByTestId('delete-theater-C0002')).toBeInTheDocument();
   });
 
-  it('hides per-row "Scraper" button when user lacks scraper:trigger_single permission', async () => {
+  it.each<{ permissions: PermissionName[]; visible: boolean }>([
+    { permissions: ['scraper:trigger_single'], visible: true },
+    { permissions: ['scraper:trigger'], visible: true },
+    { permissions: ['scraper:trigger', 'scraper:trigger_single'], visible: true },
+    { permissions: ['theaters:read', 'theaters:update'], visible: false },
+  ])('per-row "Scraper" button with $permissions: visible=$visible', async ({ permissions, visible }) => {
     renderWithAuth(<TheatersPage />, {
-      hasPermission: vi.fn((p: PermissionName) => p !== 'scraper:trigger_single'),
+      hasPermission: vi.fn((p: PermissionName) => permissions.includes(p)),
     });
 
     await screen.findByText('UGC Ciné Cité Paris');
 
-    expect(screen.queryByTestId('scrape-theater-C0153')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('scrape-theater-C0002')).not.toBeInTheDocument();
-  });
-
-  it('shows per-row "Scraper" button when user has scraper:trigger_single permission', async () => {
-    renderWithAuth(<TheatersPage />, {
-      hasPermission: vi.fn(() => true),
-    });
-
-    await screen.findByText('UGC Ciné Cité Paris');
-
-    expect(screen.getByTestId('scrape-theater-C0153')).toBeInTheDocument();
-    expect(screen.getByTestId('scrape-theater-C0002')).toBeInTheDocument();
+    for (const id of ['C0153', 'C0002']) {
+      expect(screen.queryAllByTestId(`scrape-theater-${id}`)).toHaveLength(visible ? 1 : 0);
+    }
   });
 });
