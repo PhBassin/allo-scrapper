@@ -205,7 +205,8 @@ script flags it), add it **before** applying. It makes no difference whether
 Watchtower has already swapped the image: both orders end in the same state.
 
 One exception: for the release that brings migration 028, run
-`dc stop watchtower` before the release is published, then follow
+`dc stop watchtower` before the release is published, wait until the
+« Docker Build & Push » workflow of its tag has finished, then follow
 [Update that brings migration 028](../docs/guides/deployment/production.md#update-that-brings-migration-028),
 with the `dc` alias below instead of `docker compose`. If Watchtower has already
 replaced the images, check that `ics-web` is healthy and start a new scrape if a
