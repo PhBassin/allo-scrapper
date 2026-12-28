@@ -7,7 +7,8 @@
 #
 # E2E_PORT: port of the app on 127.0.0.1 (default 3000)
 
-set -euo pipefail
+# -E: the ERR trap of `up` also covers the functions it calls
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 
 # Ignored by git and by the Docker builds
