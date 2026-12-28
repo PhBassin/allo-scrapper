@@ -415,12 +415,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Username or password missing, or username not a string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Invalid credentials
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: >-
+            Too many failed logins. Either the login throttle refused the account
+            (JSON body, with `Retry-After`), or the authentication rate limiter
+            refused the IP (plain message, without `Retry-After`).
+          headers:
+            Retry-After:
+              description: Seconds to wait, when the login throttle refused the account. The authentication rate limiter does not send it.
+              required: false
+              schema:
+                type: integer
+                minimum: 1
+                example: 60
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Too many failed login attempts, please try again later.
+            text/html:
+              schema:
+                type: string
+                example: Too many requests, please try again later.
       examples:
         curl:
           summary: Example cURL request
