@@ -59,7 +59,7 @@ Only 4 variables in `.env`:
 | `JWT_SECRET` | JWT signing secret (min 32 chars) |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) |
 
-All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
+Most other config (PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
 
 ## CI/CD Pipeline
 

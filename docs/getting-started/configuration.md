@@ -31,16 +31,23 @@ The project uses **4 environment files** for different purposes:
 
 ### Apply a Change
 
-`docker compose restart` does not read `.env` or the compose files again. After a change, recreate the containers:
+`docker compose restart` does not read `.env` or the compose files again. After a change, recreate the containers, with three precautions:
+
+- **Use the same options as at the first start.** If you start the app with `-f` or `--env-file` options, give the same ones to **every** `docker compose` command in these guides. On a server set up with [`deploy/`](../../deploy/README.md#daily-operations), use its `dc` alias: a plain `docker compose up -d` would remove the HTTPS routing and publish port 3000 without encryption.
+- **Save the first admin password before.** Recreating `ics-web` deletes its logs, the only place where [that password](./installation.md#1-log-in-as-admin) is written.
+- **Expect an update to undo a change in `docker-compose.yaml`.** `scripts/deploy-update.sh` replaces this file: make the change again afterwards. `git pull` refuses to run instead: set the change aside, then put it back (if git reports a conflict, edit the file by hand):
+
+  ```bash
+  git stash push docker-compose.yaml
+  git pull origin main
+  git stash pop
+  ```
+
+Then:
 
 ```bash
 docker compose up -d
 ```
-
-Two precautions:
-
-- **Use the same options as at the first start.** If you start the app with `-f` or `--env-file` options, give the same ones to **every** `docker compose` command in these guides. On a server set up with [`deploy/`](../../deploy/README.md#daily-operations), use its `dc` alias: a plain `docker compose up -d` would remove the HTTPS routing and publish port 3000 without encryption.
-- **Save the first admin password before.** Recreating `ics-web` deletes its logs, the only place where [that password](./installation.md#1-log-in-as-admin) is written.
 
 If you start the server or the scraper by hand, copy `.env` to their folders again, then restart them (see [Development Setup](../guides/development/setup.md#3-manual-start-only-copy-it-for-the-server-and-the-scraper)).
 
@@ -217,8 +224,9 @@ To override any of these, edit `docker-compose.yaml` directly.
 
 ### Production (Docker)
 
-```bash
-# .env — only 4 variables needed
+In `.env`, only 4 variables are needed:
+
+```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
 JWT_SECRET=<output of: openssl rand -hex 64>
@@ -231,14 +239,9 @@ docker compose up -d
 
 ### Production + Monitoring (Docker)
 
-```bash
-# .env (same as above)
-IMAGE_TAG=stable
-POSTGRES_PASSWORD=my-strong-password
-JWT_SECRET=<output of: openssl rand -hex 64>
-ALLOWED_ORIGINS=https://theater.example.com
+Keep the `.env` above, and create `.env.monitoring`:
 
-# .env.monitoring
+```
 OTEL_ENABLED=true
 OTEL_EXPORTER_OTLP_ENDPOINT=http://ics-tempo:4317
 GRAFANA_ADMIN_USER=admin
@@ -255,10 +258,13 @@ docker compose --env-file .env --env-file .env.monitoring \
 ```bash
 # Append dev overrides to production template
 cat .env.example .env.dev.example > .env
+```
 
-# Edit secrets in .env
-# POSTGRES_PASSWORD=yourpassword
-# JWT_SECRET=<output of: openssl rand -hex 64>
+In `.env`, set the secrets:
+
+```
+POSTGRES_PASSWORD=yourpassword
+JWT_SECRET=<output of: openssl rand -hex 64>
 ```
 
 ```bash
@@ -327,7 +333,7 @@ ALLOWED_ORIGINS=https://theater.example.com  # Good
 **Error**: `blocked by CORS policy`
 
 **Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`, then [apply the change](#apply-a-change):
-```bash
+```
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100:3000
 ```
 

@@ -93,7 +93,7 @@ nano .env
 
 **Required production settings:**
 
-```bash
+```
 # Docker image tag
 IMAGE_TAG=stable
 
@@ -109,7 +109,7 @@ ALLOWED_ORIGINS=https://theater.example.com
 
 Scrape schedules are not set here: they are managed in the admin (see [Cron Scheduling](#cron-scheduling)).
 
-**All other variables** (NODE_ENV, POSTGRES_HOST, PORT, TZ, LOG_LEVEL, AUTO_MIGRATE, etc.) are **hardcoded** in `docker-compose.yaml`. You do not need to set them in `.env`.
+**Most other variables** (POSTGRES_HOST, PORT, TZ, LOG_LEVEL, AUTO_MIGRATE, etc.) are **hardcoded** in `docker-compose.yaml`. You do not need to set them in `.env`.
 
 To override any hardcoded variable, edit `docker-compose.yaml` directly.
 
@@ -191,7 +191,7 @@ docker compose up -d
 
 Only port 3000 (API and frontend) is published. PostgreSQL and Redis can only be reached from the other containers.
 
-To change it, edit `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](../../getting-started/configuration.md#apply-a-change).
+To change it, edit `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](../../getting-started/configuration.md#apply-a-change); the same section says how to keep this port after an update.
 
 ### CORS Configuration
 
@@ -213,12 +213,11 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ALLOWED_ORIGINS=https://theater.example.com,https://www.theater.example.com
 ```
 
-**After changing, recreate the container** (a restart does not read `.env` again):
+Then, after reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
 ```bash
 docker compose up -d ics-web
 ```
-
-Before you run it, read [Apply a Change](../../getting-started/configuration.md#apply-a-change): on a server set up with `deploy/`, use `dc` instead of `docker compose`, and save the first admin password, because this deletes the logs.
 
 See [Networking Guide](./networking.md) for detailed LAN setup.
 
@@ -300,22 +299,19 @@ openssl rand -hex 64
 
 ### Add to Environment
 
-```bash
-# Edit .env
-nano .env
+In `.env`, paste the generated value:
 
-# Paste the generated value
+```
 JWT_SECRET=<generated value>
 ```
 
 ### Apply the Change
 
+After reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
 ```bash
-# A restart does not read .env again
 docker compose up -d ics-web
 ```
-
-See [Apply a Change](../../getting-started/configuration.md#apply-a-change) first if you use `deploy/`, or if you have not saved the first admin password.
 
 ### Verify Authentication
 
@@ -347,22 +343,7 @@ Open the app and log in (first start: see [Log In as Admin](../../getting-starte
 
 ### JWT Secret Rotation
 
-To rotate JWT secrets without downtime:
-
-```bash
-# 1. Generate new secret
-openssl rand -hex 64
-
-# 2. Update .env
-nano .env  # Replace JWT_SECRET value
-
-# 3. Recreate the web service (a restart does not read .env again)
-docker compose up -d ics-web
-
-# 4. Old access tokens are rejected; the web client refreshes them silently
-```
-
-With `deploy/`, use `dc` instead of `docker compose` (see [Apply a Change](../../getting-started/configuration.md#apply-a-change)).
+[Generate a new secret](#generate-secure-secret), replace `JWT_SECRET` in `.env`, then [apply the change](#apply-the-change). Old access tokens are rejected; the web client refreshes them silently.
 
 ### Troubleshooting JWT
 
@@ -424,8 +405,8 @@ docker compose exec ics-db psql -U postgres -d ics \
 ⚠️ **Warning**: This deletes all data!
 
 ```bash
-# List volumes
-docker volume ls | grep allo-scrapper
+# Find the volume name: it starts with the name of the project folder
+docker volume ls | grep postgres-data
 
 # Stop services
 docker compose down
@@ -699,7 +680,7 @@ For critical production environments:
 **Environment Security:**
 - [ ] Strong `POSTGRES_PASSWORD` set
 - [ ] `JWT_SECRET` generated with `openssl rand -hex 64`
-- [ ] `NODE_ENV=production`
+- [ ] `NODE_ENV` and `COOKIE_SECURE` removed from `.env`, or set to `production` and `true` (the defaults)
 - [ ] `.env` file has restrictive permissions (`chmod 600`)
 - [ ] `.env` in `.gitignore`
 
@@ -717,6 +698,8 @@ For critical production environments:
 - [ ] Security updates applied regularly
 
 ### HTTPS/SSL Setup
+
+If you tested the app over plain HTTP, first remove `NODE_ENV=development` and `COOKIE_SECURE=false` from `.env` and [apply the change](../../getting-started/configuration.md#apply-a-change).
 
 **Option 1: Nginx Reverse Proxy with Let's Encrypt**
 

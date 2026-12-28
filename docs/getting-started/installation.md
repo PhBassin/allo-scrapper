@@ -183,7 +183,7 @@ nano .env
 ```
 
 Set these values in `.env` (the last one is a line to add):
-```bash
+```
 POSTGRES_PASSWORD=yourpassword
 JWT_SECRET=<the value printed above>
 ALLOWED_ORIGINS=http://localhost:5173
@@ -287,12 +287,12 @@ curl http://localhost:3000/api/health
 **Important Production Settings:**
 
 In `.env`, the only required settings are:
-```bash
+```
 POSTGRES_PASSWORD=<strong password>
 JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://your-domain.com
 ```
-All other variables (NODE_ENV, PORT, TZ, etc.) are hardcoded in `docker-compose.yaml`.
+Most other variables (PORT, TZ, etc.) are hardcoded in `docker-compose.yaml`.
 
 See [Configuration Guide](./configuration.md) for all environment variables.
 
@@ -320,7 +320,7 @@ If you start the app with other `-f` or `--env-file` options, keep them in all t
 
 | How you run the app | Commands |
 |---------------------|----------|
-| `docker compose up -d` (production) | `docker compose down -v`, then `docker compose up -d` |
+| `docker compose up -d` (production) | [Reset Database](../guides/deployment/production.md#reset-database) |
 | `npm run dev` (Docker, development) | `docker compose -f docker-compose.dev.yml down -v`, then `npm run dev` |
 | Server started by hand, database in Docker | Stop the server, then `docker compose -f docker-compose.dev.yml down -v` and `docker compose -f docker-compose.dev.yml up -d db redis`. Start the server again |
 | Server started by hand, database without Docker | Stop the server, then `sudo -u postgres dropdb ics` and `sudo -u postgres createdb ics`. Start the server again |
@@ -399,6 +399,8 @@ docker compose logs
 ## Upgrading
 
 ### Docker Compose Method
+
+If you changed `docker-compose.yaml`, `git pull` refuses to run: see [Apply a Change](./configuration.md#apply-a-change).
 
 ```bash
 # Pull latest code
@@ -489,7 +491,7 @@ rm -rf allo-scrapper
 - PostgreSQL: `POSTGRES_PORT=5433`
 - Redis: `REDIS_PORT=6380` for the container, and `REDIS_URL=redis://localhost:6380` for the server and the scraper
 
-**In production mode**, only port 3000 is published. Change it in `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](./configuration.md#apply-a-change).
+**In production mode**, only port 3000 is published. Change it in `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](./configuration.md#apply-a-change); the same section says how to keep this port after an update.
 
 ### Database Connection Errors
 
