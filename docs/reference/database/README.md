@@ -243,7 +243,7 @@ Stores user authentication credentials.
 
 **Default User:**
 - Username: `admin`
-- Password: `admin` (bcrypt hashed)
+- Password: random, logged once at the first start (see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin))
 - Role: References admin role in `roles` table
 - Created automatically on first database initialization
 
@@ -263,7 +263,7 @@ SELECT COUNT(*) FROM users;
 **Security Notes:**
 - Passwords are **never stored in plaintext**
 - Uses bcrypt hashing with salt (via `bcrypt.hash()` in Node.js)
-- Default admin password should be changed in production
+- The first admin password should be changed after the first login
 
 ---
 

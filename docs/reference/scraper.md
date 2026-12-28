@@ -342,7 +342,7 @@ See [API.md - Watch Scrape Progress](./api/README.md#watch-scrape-progress-sse) 
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # View recent reports
 curl "http://localhost:3000/api/reports?page=1&pageSize=10" \

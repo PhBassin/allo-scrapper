@@ -62,7 +62,7 @@ Returns all roles with their assigned permissions.
 ```bash
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 curl http://localhost:3000/api/roles \
   -H "Authorization: Bearer $TOKEN"

@@ -100,11 +100,11 @@ Monitoring Stack (Optional):
 
 | Service | Image | Port | Purpose |
 |---------|-------|------|---------|
-| `ics-web` | Node.js 20 | 3000 | Express API + React frontend |
+| `ics-web` | Node.js 24 | 3000 | Express API + React frontend |
 | `ics-db` | PostgreSQL 15 | 5432 | Database |
 | `ics-redis` | Redis 7 | 6379 | Job queue (optional) |
-| `ics-scraper` | Node.js 20 | - | Scraper microservice (optional) |
-| `ics-scraper-cron` | Node.js 20 | - | Scheduled scraper (optional) |
+| `ics-scraper` | Node.js 24 | - | Scraper microservice (optional) |
+| `ics-scraper-cron` | Node.js 24 | - | Scheduled scraper (optional) |
 | `ics-prometheus` | Prometheus | 9090 | Metrics collection (optional) |
 | `ics-grafana` | Grafana | 3100 | Monitoring dashboards (optional) |
 | `ics-loki` | Loki | 3101 | Log aggregation (optional) |
@@ -116,7 +116,7 @@ Monitoring Stack (Optional):
 
 ### 1. Express API Server (`server/`)
 
-**Technology**: Node.js 20 + Express.js + TypeScript
+**Technology**: Node.js 24 + Express.js + TypeScript
 
 **Responsibilities**:
 - REST API endpoints for theaters, movies, showtimes, users, settings

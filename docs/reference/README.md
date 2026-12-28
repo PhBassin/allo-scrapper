@@ -96,7 +96,7 @@ Performance tuning, caching strategies, and monitoring.
 ### API Endpoints
 - `POST /api/auth/login` - Authentication
 - `GET /api/theaters` - List theaters
-- `POST /api/scraper/start` - Start scraping
+- `POST /api/scraper/trigger` - Start scraping
 - `GET /api/reports/showtimes` - Showtimes report
 - `GET /api/settings` - Public settings
 

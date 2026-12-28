@@ -171,7 +171,7 @@ All responses follow this structure:
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
+  -d '{"username":"admin","password":"<your-password>"}'
 ```
 
 ### Trigger Scrape

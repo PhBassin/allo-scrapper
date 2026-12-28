@@ -43,13 +43,11 @@ The admin panel provides comprehensive control over:
 ### Step 1: Login
 
 1. Navigate to the application homepage
-2. Click "Login" in the top-right corner
-3. Enter credentials:
-   - **Default username**: `admin`
-   - **Default password**: `admin`
+2. Click "Connexion" in the top-right corner
+3. Enter credentials. The first user is `admin`, with a random password logged once at the first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)
 4. Click "Login"
 
-⚠️ **Security Alert**: Change the default admin password immediately after first login!
+⚠️ **Security Alert**: Change this password immediately after the first login!
 
 ### Step 2: Access Admin Panel
 
@@ -772,7 +770,7 @@ Role assignment is done from the **Users** tab, not the Roles tab:
 
 ### Security
 
-1. **Change default password immediately**:
+1. **Change the first admin password immediately**:
    ```bash
    # After first login:
    User Menu → Change Password → Enter new secure password
@@ -935,25 +933,9 @@ Role assignment is done from the **Users** tab, not the Roles tab:
 #### Forgot Admin Password
 
 **Solutions**:
-1. **Database password reset** (requires database access):
-   ```bash
-   # Connect to database
-   docker compose exec ics-db psql -U postgres -d ics
+1. **Ask another user who can manage users** to set a new password in **Admin → Users**
 
-   # Reset admin password to 'newpassword'
-   # (Generate hash with: bcrypt.hash('newpassword', 10))
-   UPDATE users SET password_hash = '$2b$10$...' WHERE username = 'admin';
-   ```
-
-2. **Create new admin via database**:
-   ```bash
-   # Connect to database
-   docker compose exec ics-db psql -U postgres -d ics
-
-   # Create new admin
-   INSERT INTO users (username, password_hash, role)
-   VALUES ('recovery', '$2b$10$...', 'admin');
-   ```
+2. **If there is none**, see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)
 
 3. **Contact system administrator** for enterprise deployments
 

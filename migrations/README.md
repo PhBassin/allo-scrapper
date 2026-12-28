@@ -130,11 +130,9 @@ Migrations are numbered sequentially and should be applied in order. Each migrat
 ### 003_add_users_table.sql
 **Version:** 2.2.0  
 **Date:** 2026-02-26  
-**Description:** Creates `users` table for JWT authentication and seeds default admin user (username: `admin`, password: `admin`). Required for authentication features.
+**Description:** Creates `users` table for JWT authentication. The admin user is created by migration 007, with a random password. Required for authentication features.
 
 **Breaking Change:** No - adds new table only
-
-**Security Note:** Change the default admin password after first login in production.
 
 ### 004_add_app_settings.sql
 **Version:** 3.0.0  
