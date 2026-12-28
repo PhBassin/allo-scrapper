@@ -58,6 +58,12 @@ services:
     environment:
       NODE_ENV: production
       POSTGRES_DB: ics_e2e
+    # Without it, a scraper that crashes right after its start counts as started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:9091/metrics').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
 
   # No scheduled scrape while the specs run
   ics-scraper-cron: !reset null
