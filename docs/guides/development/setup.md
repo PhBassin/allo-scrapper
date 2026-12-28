@@ -212,13 +212,18 @@ curl -X POST http://localhost:3000/api/scraper/trigger \
   -H "Authorization: Bearer <token>"
 ```
 
-**Run the scraper microservice** (not part of `npm run dev`, which provides its database and Redis):
+**Run the scraper microservice** (not part of `npm run dev`, which provides its database and Redis). It needs Node.js 24, and Chrome or Chromium to load the theater pages:
 ```bash
+npm install --legacy-peer-deps    # from the repository root, if not done yet
 cp .env scraper/.env    # the scraper reads its own .env
 cd scraper && RUN_MODE=consumer npm run dev
 ```
 
-Without `RUN_MODE=consumer`, it takes one job from the queue and stops. If you changed `REDIS_PORT`, also set `REDIS_URL=redis://localhost:<REDIS_PORT>` in `scraper/.env`.
+Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `scraper/.env`, also set:
+- `CHROME_PATH=<path to Chrome or Chromium>`, unless it is `/usr/bin/chromium-headless-shell` (Debian package `chromium-headless-shell`)
+- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`
+
+If the API server restarts during a scrape (a change in `server/src`), reload the page: the progress display does not reconnect by itself.
 
 ---
 

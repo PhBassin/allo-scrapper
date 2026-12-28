@@ -89,7 +89,10 @@ cd allo-scrapper
 #### 3. Configure Environment
 
 ```bash
-# Production base (4 variables)
+# Development mode
+cat .env.example .env.dev.example > .env
+
+# Production mode (4 variables)
 cp .env.example .env
 
 # Customize: set POSTGRES_PASSWORD and JWT_SECRET

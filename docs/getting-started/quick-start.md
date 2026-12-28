@@ -75,12 +75,10 @@ curl http://localhost:3000/api/health
 Expected response:
 ```json
 {
-  "success": true,
-  "data": {
-    "status": "healthy",
-    "timestamp": "2026-03-01T20:00:00.000Z",
-    "database": "connected"
-  }
+  "status": "healthy",
+  "database": "connected",
+  "timestamp": "2026-03-01T20:00:00.000Z",
+  "cached": false
 }
 ```
 
@@ -102,20 +100,12 @@ You should see:
 
 ### Start the Scraper
 
-The API only queues scrape jobs; the scraper runs them. Start it on your machine, in another terminal (requires Node.js 24):
-
-```bash
-npm install --legacy-peer-deps
-cp .env scraper/.env    # the scraper reads its own .env
-cd scraper && RUN_MODE=consumer npm run dev
-```
-
-Without `RUN_MODE=consumer`, it takes one job from the queue and stops. If you changed `REDIS_PORT`, also set `REDIS_URL=redis://localhost:<REDIS_PORT>` in `scraper/.env`.
+The API only queues scrape jobs; the scraper runs them. It runs on your machine, and needs Node.js 24 and Chrome or Chromium: follow [Running the Scraper](../guides/development/setup.md#running-the-scraper).
 
 ### Queue a Scrape
 
 1. Log in at **http://localhost:5173**
-2. Click the **"Start Scrape"** button
+2. Open **Admin → Theaters** and click **Scraper tous les cinémas**
 3. Watch real-time progress as theaters are scraped
 4. View showtimes when complete
 

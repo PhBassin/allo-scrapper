@@ -140,7 +140,8 @@ The ports come from `CLIENT_PORT`, `SERVER_PORT`, `POSTGRES_PORT` and `REDIS_POR
 - Outside Docker (`cd client && npm run dev`), Vite forwards them to `http://localhost:3000`; set `API_PROXY_TARGET` to change it
 
 **CORS:**
-- `http://localhost:<CLIENT_PORT>` is always allowed; `ALLOWED_ORIGINS` in `.env` adds other origins
+- `http://localhost:<CLIENT_PORT>` and `http://127.0.0.1:<CLIENT_PORT>` are always allowed; `ALLOWED_ORIGINS` in `.env` adds other origins
+- With `CLIENT_PORT=80`, set `ALLOWED_ORIGINS=http://localhost`: browsers leave port 80 out of the origin
 - Outside Docker, `ALLOWED_ORIGINS` must include `http://localhost:5173`
 
 ---
