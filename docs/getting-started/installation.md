@@ -182,16 +182,17 @@ openssl rand -hex 64
 nano .env
 ```
 
-Set these three values in `.env`:
+Set these values in `.env` (the last one is a line to add):
 ```bash
 POSTGRES_PASSWORD=yourpassword
 JWT_SECRET=<the value printed above>
 ALLOWED_ORIGINS=http://localhost:5173
+CHROME_PATH=<path to Chrome or Chromium, for the scraper>
 ```
 
 `ALLOWED_ORIGINS` is the address of the client: with the default value, the login is refused. The dev overrides already set `POSTGRES_HOST=localhost` and the other local values.
 
-The server and the scraper each read the `.env` of **their own folder**, not the one at the root. Copy it, and copy it again after each change:
+The server and the scraper each read the `.env` of **their own folder**, not the one at the root. Always change the one at the root, then copy it again:
 
 ```bash
 cp .env server/.env
@@ -311,7 +312,18 @@ On an empty database, the first start creates the user `admin` with a **random p
 
 Log in with it, then change it: click your username → **Change Password**.
 
-Docker deletes these logs with the container: `docker compose down`, an update or a change in `.env` is enough. If you lost the password, another user who can manage users can set a new one in **Admin → Users**. If there is none, the only documented way is to start again from an empty database, which **deletes all its data**: `docker compose down -v`, then `docker compose up -d` (in development, add `-f docker-compose.dev.yml` to both).
+**Save it now.** Docker deletes these logs with the container: `docker compose down`, an update or a change in `.env` is enough.
+
+If you start the app with other `-f` or `--env-file` options, keep them in all these commands (see [Apply a Change](./configuration.md#apply-a-change)).
+
+**Lost password.** Another user who can manage users can set a new one in **Admin → Users**. If there is none, the only documented way is to start again from an empty database, which **deletes all its data**. The first start then logs a new password:
+
+| How you run the app | Commands |
+|---------------------|----------|
+| `docker compose up -d` (production) | `docker compose down -v`, then `docker compose up -d` |
+| `npm run dev` (Docker, development) | `docker compose -f docker-compose.dev.yml down -v`, then `npm run dev` |
+| Server started by hand, database in Docker | Stop the server, then `docker compose -f docker-compose.dev.yml down -v` and `docker compose -f docker-compose.dev.yml up -d db redis`. Start the server again |
+| Server started by hand, database without Docker | Stop the server, then `sudo -u postgres dropdb ics` and `sudo -u postgres createdb ics`. Start the server again |
 
 ### 2. Configure Theaters
 
@@ -438,14 +450,8 @@ Always review [CHANGELOG.md](../project/changelog.md) before upgrading for:
 ### Docker Compose
 
 ```bash
-# Stop services
-docker compose down
-
-# Remove volumes (deletes database data)
-docker compose down -v
-
-# Remove images
-docker rmi $(docker images 'allo-scrapper*' -q)
+# Stop services, remove the volumes (deletes database data) and the images
+docker compose down -v --rmi all
 
 # Remove repository
 cd ..
@@ -457,16 +463,17 @@ rm -rf allo-scrapper
 ```bash
 # Stop services (Ctrl+C in terminals)
 
-# Drop database
-dropdb ics
+# PostgreSQL and Redis in Docker: remove them (deletes database data)
+docker compose -f docker-compose.dev.yml down -v
+
+# Without Docker: drop the database
+sudo -u postgres dropdb ics
 
 # Remove repository
 cd ..
 rm -rf allo-scrapper
 
-# Optionally uninstall PostgreSQL
-# (macOS) brew uninstall postgresql@15
-# (Ubuntu) sudo apt remove postgresql-15
+# Without Docker, optionally: sudo apt remove postgresql redis-server
 ```
 
 ---
@@ -475,9 +482,14 @@ rm -rf allo-scrapper
 
 ### Port Conflicts
 
-In development mode, change the ports in `.env`: `SERVER_PORT`, `CLIENT_PORT`, `POSTGRES_PORT` and `REDIS_PORT`.
+**With `npm run dev`** (Docker), change the ports in `.env`: `SERVER_PORT`, `CLIENT_PORT`, `POSTGRES_PORT` and `REDIS_PORT`.
 
-In production mode, only port 3000 is published. Change it in `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address.
+**With the manual setup** (Method 2), change `.env` at the root, then copy it to `server/` and `scraper/` again:
+- API server: `PORT=3001`, and start the client with `API_PROXY_TARGET=http://localhost:3001 npm run dev`
+- PostgreSQL: `POSTGRES_PORT=5433`
+- Redis: `REDIS_PORT=6380` for the container, and `REDIS_URL=redis://localhost:6380` for the server and the scraper
+
+**In production mode**, only port 3000 is published. Change it in `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](./configuration.md#apply-a-change).
 
 ### Database Connection Errors
 

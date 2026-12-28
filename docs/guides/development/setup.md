@@ -122,7 +122,7 @@ Started by hand, the server and the scraper read the `.env` of **their own folde
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 
-Then copy the file, and copy it again after each change:
+Then copy the file. Always change the one at the root, then copy it again: a copy overwrites what you wrote in `server/.env` or `scraper/.env`.
 
 ```bash
 cp .env server/.env
@@ -223,13 +223,13 @@ The API never scrapes: it queues jobs in Redis, and the scraper microservice run
 **Run the scraper microservice** (not part of `npm run dev`, which provides its database and Redis). It needs Node.js 24, and Chrome or Chromium to load the theater pages:
 ```bash
 npm install --legacy-peer-deps    # from the repository root, if not done yet
-cp .env scraper/.env    # the scraper reads its own .env
+cp .env scraper/.env    # after setting the variables below: the scraper reads its own .env
 cd scraper && RUN_MODE=consumer npm run dev
 ```
 
-Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `scraper/.env`, also set:
+Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `.env`, before the copy, also set:
 - `CHROME_PATH=<path to Chrome or Chromium>`, unless it is `/usr/bin/chromium-headless-shell` (Debian package `chromium-headless-shell`)
-- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`
+- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`. A server started by hand needs it too, in `server/.env`
 
 If the API server restarts during a scrape (a change in `server/src`), reload the page: the progress display does not reconnect by itself.
 
@@ -363,7 +363,7 @@ taskkill /PID <PID> /F  # Windows
 
 # Or use a different port in .env
 SERVER_PORT=3001     # With the Docker stack
-PORT=3001            # Started by hand (in server/.env)
+PORT=3001            # Started by hand (then: cp .env server/.env)
 ```
 
 Started by hand on another port, tell the client: `API_PROXY_TARGET=http://localhost:3001 npm run dev`.

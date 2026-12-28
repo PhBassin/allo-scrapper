@@ -283,9 +283,11 @@ Edit `.env` and paste the two values after `POSTGRES_PASSWORD=` and `JWT_SECRET=
 # Start all services (database auto-migrates on first startup)
 docker compose up -d
 
-# Show the admin password, logged once (nothing yet? wait a few seconds)
+# Show the admin password (nothing yet? wait a few seconds)
 docker compose logs ics-web | grep "Password:"
 ```
+
+**Save this password now**: it is logged only once, and an update or a change in `.env` deletes the logs.
 
 **First scrape:** open http://localhost:3000, click **Connexion** and log in as `admin` with that password. Then open **Admin → Theaters** and click **Scraper tous les cinémas**.
 
@@ -353,10 +355,11 @@ Edit `.env` and set:
 - `JWT_SECRET`: the value printed above
 - `POSTGRES_PASSWORD`: a password of your choice
 - `ALLOWED_ORIGINS=http://localhost:5173`: the address of the client; without it, the login is refused
+- `CHROME_PATH`: the path to your Chrome or Chromium, for the scraper (add this line)
 
 ```bash
 # The server and the scraper read the .env of their own folder.
-# Copy it again after each change.
+# Always change the .env at the root, then copy it again.
 cp .env server/.env
 cp .env scraper/.env
 
@@ -378,7 +381,7 @@ cd client && npm run dev
 ```
 
 ```bash
-# Terminal 3 - Scraper (set CHROME_PATH in scraper/.env to your Chrome or Chromium)
+# Terminal 3 - Scraper
 cd scraper && RUN_MODE=consumer npm run dev
 ```
 
