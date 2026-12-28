@@ -51,6 +51,10 @@ services:
       context: .
       dockerfile: Dockerfile.scraper
     restart: "no"
+    depends_on:
+      # It queries the database as soon as it starts, and the server creates the schema
+      ics-web:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       POSTGRES_DB: ics_e2e
