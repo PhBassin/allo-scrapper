@@ -331,8 +331,8 @@ docker compose logs -f ics-web
 1. Builds the web and scraper images from the working tree
 2. Starts the e2e stack (`docker-compose.yaml` + `docker-compose.e2e.yml`) on an empty database, and seeds it
 3. Runs the Playwright suite. Arguments are passed on: `./scripts/integration-test.sh e2e/movie-search.spec.ts`
-4. Prints the last server logs if a test failed
-5. Removes the containers, volumes and secrets of the stack
+4. Prints the last logs if the stack did not start or a test failed
+5. Removes the containers, volumes, images and secrets of the stack
 
 Set `E2E_PORT` when port 3000 is already in use. To keep the stack between two runs, use the commands of [CONTRIBUTING.md → E2E tests](../../../CONTRIBUTING.md#e2e-tests) instead.
 
