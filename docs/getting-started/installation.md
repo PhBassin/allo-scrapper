@@ -420,6 +420,9 @@ docker compose down
 docker compose up -d
 ```
 
+If the update brings migration 028, start `ics-web` before the scrapers: see
+[Update that brings migration 028](../guides/deployment/production.md#update-that-brings-migration-028).
+
 ### Manual Setup Method
 
 ```bash

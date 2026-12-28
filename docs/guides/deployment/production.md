@@ -647,6 +647,34 @@ Migrations run automatically on startup. Monitor logs:
 docker compose logs ics-web | grep migration
 ```
 
+#### Update that brings migration 028
+
+This applies once, when the update brings
+`migrations/028_partial_scrape_attempts.sql` to a database that does not have
+it yet.
+
+The new scrapers write two columns that this migration adds, and they do not
+wait for `ics-web` to apply it. A scrape that runs in between saves its movies
+and showtimes, but its attempts cannot be updated: they stay `pending`, which
+a Resume does not pick up, and the report can end `failed` with nothing to
+resume. If that happens, start a new scrape once `ics-web` is healthy.
+
+So migrate before the new scrapers start. Do it when no report is « En cours »
+in the admin: stopping a scraper cuts its run. Replace step 2 of the
+[update procedure](#update-procedure) by:
+
+```bash
+docker compose stop ics-scraper ics-scraper-cron
+docker compose pull
+docker compose up -d --wait ics-web   # returns once healthy = migrations applied
+docker compose up -d                  # starts the new scrapers
+```
+
+If `.env` pins `IMAGE_TAG` to a version, change it after step 1, not before:
+step 1 would otherwise recreate the scrapers with the new image. With
+Watchtower, stop the two scrapers before the release is published, or make
+sure no scrape runs while it swaps the images.
+
 ### Rollback if Needed
 
 ```bash
