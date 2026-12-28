@@ -144,7 +144,8 @@ Source: `server/src/services/login-throttle.ts`. Domain term: see *Login throttl
 
 - **While blocked, even the right password is refused**, without being checked. Refused attempts are not counted, so retrying does not extend the delay.
 - **A successful login** clears the failures of that account + IP. The failures of the whole account stay, but the successful attempt is not one of them. Without a success, an IP's failures are forgotten one hour after the last one.
-- **The username** is compared without surrounding spaces and in lowercase. IPv6 addresses are grouped by subnet.
+- **The username** is compared without surrounding spaces and in lowercase. Usernames themselves are case-sensitive, so two accounts that differ only by case (`alice` and `Alice`) **share their counters**: failures on one also block the other, and a successful login on one clears the failures of both from that IP.
+- **IPv6 addresses** are grouped by subnet.
 - **Unknown usernames are counted too**, so the answer does not reveal whether an account exists.
 - **Counters live in Redis**: they survive a server restart and are shared by several servers.
 - **Without Redis, logins still work**: after at most one second the attempt goes on without the throttle, and the server logs a warning. The authentication limiter, in memory, still applies.

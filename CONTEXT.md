@@ -256,7 +256,7 @@ The **Login throttle** limits failed logins **per account** (issue #1335): `rese
 - **account + IP**: after `LOGIN_THROTTLE_IP_MAX` failures (default 5), a delay of 1 minute that doubles with each new failure up to 15 minutes. A success clears it; otherwise it is forgotten one hour after the last failure.
 - **account alone**: `LOGIN_THROTTLE_ACCOUNT_MAX` failures (default 50) in a fixed one-hour window that starts at the first one. A success does not clear it.
 
-The account is the username of the request, trimmed and lowercased, then hashed; it may not exist, so the answer never reveals it. The IP is grouped as in the HTTP limiters (see the *Rate-limit key* of *RateLimitConfig*).
+The account is the username of the request, trimmed and lowercased, then hashed; it may not exist, so the answer never reveals it. Usernames are case-sensitive, so two accounts that differ only by case share their counters. The IP is grouped as in the HTTP limiters (see the *Rate-limit key* of *RateLimitConfig*).
 
 **Reservation.** An attempt is counted *before* its password is checked, and taken back on success (`LoginAttempt.succeeded`): counting after the failure would let parallel guesses through. Each step is one Lua script, run by `RedisClient.runScript`. A refused attempt is not counted; it throws a `TooManyRequestsError` (`server/src/utils/errors.ts`), which the error handler turns into a 429 with `Retry-After`. If Redis is not ready, or silent for one second, the login goes on without the throttle and a warning is logged.
 
