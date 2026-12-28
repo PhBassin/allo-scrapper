@@ -21,7 +21,7 @@ const pool = new pg.Pool(
 );
 
 interface TransactionClient {
-  query: (text: string, params?: any[]) => Promise<pg.QueryResult<any>>;
+  query: <T extends pg.QueryResultRow = any>(text: string, params?: any[]) => Promise<pg.QueryResult<T>>;
 }
 
 export const db = {

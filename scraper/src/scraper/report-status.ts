@@ -1,4 +1,4 @@
-import { deriveReportStatus, type FinalReportStatus } from 'allo-scrapper-scraper-protocol';
+import { deriveReportStatus, interruptPendingAttempts, type FinalReportStatus } from 'allo-scrapper-scraper-protocol';
 import type { DB } from '../db/client.js';
 import { getScrapeAttemptsByReport, type ScrapeAttempt } from '../db/scrape-attempt-queries.js';
 import { updateScrapeReport } from '../db/report-queries.js';
@@ -72,4 +72,26 @@ export async function completeScrapeReport(
   }
 
   return status;
+}
+
+/**
+ * Closes the report of a run that threw. Its `pending` attempts are ended too:
+ * they could not be resumed. Never throws; if the database cannot be written,
+ * the report stays `running` and the sweep closes it later.
+ */
+export async function failScrapeReport(db: DB, reportId: number, error: unknown): Promise<void> {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  try {
+    await db.transaction(async (tx) => {
+      // The report first, then its attempts: the order of the sweep's locks.
+      await updateScrapeReport(tx, reportId, {
+        status: 'failed',
+        completed_at: new Date().toISOString(),
+        errors: [{ theater_name: 'System', error: errorMessage }],
+      });
+      await interruptPendingAttempts(tx, reportId);
+    });
+  } catch (updateError) {
+    logger.error('Could not close the report of a failed run', { reportId, error: updateError });
+  }
 }

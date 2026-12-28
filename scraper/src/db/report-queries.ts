@@ -32,7 +32,7 @@ export async function createScrapeReport(
 
 // Update a scrape report
 export async function updateScrapeReport(
-  db: DB,
+  db: Pick<DB, 'query'>,
   reportId: number,
   data: Partial<Omit<ScrapeReport, 'id' | 'started_at'>>
 ): Promise<void> {
