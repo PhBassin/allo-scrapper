@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   trySweepOrphanReports: vi.fn(),
   consumerStart: vi.fn(),
   disconnectRedis: vi.fn(),
+  redisLpop: vi.fn(),
   dbEnd: vi.fn(),
   /** The reports whose heartbeat is being kept. */
   beating: new Set<number>(),
@@ -53,6 +54,12 @@ vi.mock('../../src/redis/client.js', () => ({
   getRedisSubscriber: vi.fn(),
   disconnectRedis: mocks.disconnectRedis,
 }));
+vi.mock('ioredis', () => ({
+  default: class {
+    lpop = mocks.redisLpop;
+    quit = vi.fn();
+  },
+}));
 vi.mock('../../src/db/client.js', () => ({ db: { end: mocks.dbEnd } }));
 vi.mock('../../src/utils/tracer.js', () => ({ initTracing: vi.fn() }));
 vi.mock('../../src/utils/logger.js', () => ({
@@ -72,6 +79,7 @@ describe('run modes', () => {
     exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     mocks.createScrapeReport.mockResolvedValue(REPORT_ID);
     mocks.trySweepOrphanReports.mockResolvedValue(undefined);
+    mocks.redisLpop.mockResolvedValue(null);
     mocks.runScraper.mockReset().mockResolvedValue(SUMMARY);
     mocks.failScrapeReport.mockResolvedValue(undefined);
     mocks.updateScheduleRunStatus.mockResolvedValue(undefined);
@@ -90,6 +98,7 @@ describe('run modes', () => {
 
   it.each([
     ['consumer', mocks.consumerStart],
+    ['oneshot', mocks.redisLpop],
     ['cron', mocks.runCronMode],
     ['direct', mocks.runScraper],
   ])('sweeps the orphans at startup in %s mode, without waiting for it', async (mode, started) => {
@@ -100,6 +109,22 @@ describe('run modes', () => {
 
     await vi.waitFor(() => expect(started).toHaveBeenCalled());
     expect(mocks.trySweepOrphanReports).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['oneshot', mocks.redisLpop],
+    ['direct', mocks.completeScrapeReport],
+  ])('waits for the startup sweep before it closes the database in %s mode', async (mode, worked) => {
+    let swept!: () => void;
+    mocks.trySweepOrphanReports.mockReturnValue(new Promise<void>((resolve) => { swept = resolve; }));
+
+    await start(mode);
+    await vi.waitFor(() => expect(worked).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.dbEnd).not.toHaveBeenCalled();
+
+    swept();
+    await vi.waitFor(() => expect(mocks.dbEnd).toHaveBeenCalledTimes(1));
   });
 
   describe('a scheduled run', () => {

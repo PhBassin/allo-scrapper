@@ -128,7 +128,7 @@ async function runScrapeJob(job: ScrapeJobScrape, publisher: ProgressPublisher):
 // Oneshot mode: pop one job and exit
 // ---------------------------------------------------------------------------
 
-async function runOneshot(): Promise<void> {
+async function runOneshot(startupSweep: Promise<void>): Promise<void> {
   logger.info('[scraper] Mode: oneshot');
   const consumer = getRedisConsumer();
 
@@ -149,6 +149,7 @@ async function runOneshot(): Promise<void> {
   } finally {
     await redis.quit();
     await disconnectRedis();
+    await startupSweep;
     await db.end();
   }
 }
@@ -235,7 +236,7 @@ async function runCron(): Promise<void> {
 // Direct mode: run once immediately and exit
 // ---------------------------------------------------------------------------
 
-async function runDirect(): Promise<void> {
+async function runDirect(startupSweep: Promise<void>): Promise<void> {
   logger.info('[scraper] Mode: direct (immediate one-time run)');
 
   let reportId: number | undefined;
@@ -263,6 +264,7 @@ async function runDirect(): Promise<void> {
     throw err;
   } finally {
     await disconnectRedis();
+    await startupSweep;
     await db.end();
   }
 }
@@ -280,13 +282,14 @@ async function main(): Promise<void> {
   // Start metrics HTTP endpoint (non-blocking)
   await startMetricsServer();
 
-  // Close what a previous container left behind. Not awaited: the database may
-  // not be ready yet, and the server sweeps too when it reads the reports.
-  void trySweepOrphanReports(db, logger);
+  // Close what a previous container left behind. Not awaited here: the database
+  // may not be ready yet. The modes that end wait for it before they close the
+  // database; it never rejects.
+  const startupSweep = trySweepOrphanReports(db, logger);
 
   switch (RUN_MODE) {
     case 'oneshot':
-      await runOneshot();
+      await runOneshot(startupSweep);
       break;
     case 'consumer':
       await runConsumer();
@@ -295,7 +298,7 @@ async function main(): Promise<void> {
       await runCron();
       break;
     case 'direct':
-      await runDirect();
+      await runDirect(startupSweep);
       break;
     default:
       throw new Error(`Unknown RUN_MODE: ${RUN_MODE}`);
