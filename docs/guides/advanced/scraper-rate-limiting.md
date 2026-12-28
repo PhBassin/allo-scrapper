@@ -156,7 +156,7 @@ if (!existingMovie || existingMovie.duration_minutes === null) {
 
 **1. Increase `SCRAPE_THEATER_DELAY_MS`** (most effective)
 
-```bash
+```
 # Current settings causing 429:
 SCRAPE_THEATER_DELAY_MS=1000  # ❌ Too fast
 

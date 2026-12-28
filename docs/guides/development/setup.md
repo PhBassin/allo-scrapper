@@ -103,7 +103,7 @@ This gives you the production base (IMAGE_TAG, POSTGRES_PASSWORD, ALLOWED_ORIGIN
 
 Edit `.env` and set the required secrets:
 
-```bash
+```
 POSTGRES_PASSWORD=yourpassword
 JWT_SECRET=<output of: openssl rand -hex 64>
 ```
@@ -118,7 +118,7 @@ All other variables (POSTGRES_HOST, PORT, NODE_ENV, TZ, SCRAPE_DAYS, etc.) are a
 
 Started by hand, the server and the scraper read the `.env` of **their own folder**, not the one at the root. First set the address of the client in `.env`, or the login is refused:
 
-```bash
+```
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 
@@ -224,12 +224,13 @@ The API never scrapes: it queues jobs in Redis, and the scraper microservice run
 ```bash
 npm install --legacy-peer-deps    # from the repository root, if not done yet
 cp .env scraper/.env    # after setting the variables below: the scraper reads its own .env
+cp .env server/.env     # only if you start the server by hand; then restart it
 cd scraper && RUN_MODE=consumer npm run dev
 ```
 
 Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `.env`, before the copy, also set:
 - `CHROME_PATH=<path to Chrome or Chromium>`, unless it is `/usr/bin/chromium-headless-shell` (Debian package `chromium-headless-shell`)
-- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`. A server started by hand needs it too, in `server/.env`
+- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`. A server started by hand needs it too
 
 If the API server restarts during a scrape (a change in `server/src`), reload the page: the progress display does not reconnect by itself.
 
@@ -360,11 +361,9 @@ netstat -ano | findstr :3000  # Windows
 # Kill the process
 kill -9 <PID>        # macOS/Linux
 taskkill /PID <PID> /F  # Windows
-
-# Or use a different port in .env
-SERVER_PORT=3001     # With the Docker stack
-PORT=3001            # Started by hand (then: cp .env server/.env)
 ```
+
+Or use a different port in `.env`: `SERVER_PORT=3001` with the Docker stack, `PORT=3001` for a server started by hand (then `cp .env server/.env`).
 
 Started by hand on another port, tell the client: `API_PROXY_TARGET=http://localhost:3001 npm run dev`.
 
