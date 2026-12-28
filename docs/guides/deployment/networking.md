@@ -68,8 +68,8 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 #                                      ^^^^^^^^^^^^^^^^^^^
 #                                      Add your server's LAN IP
 
-# Restart the container to apply changes
-docker compose restart ics-web
+# Recreate the container (a restart does not read .env again)
+docker compose up -d ics-web
 ```
 
 ---
@@ -209,7 +209,7 @@ curl ifconfig.me
 ```bash
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000,http://203.0.113.45:3000
 
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 ---
@@ -294,8 +294,8 @@ cat .env | grep ALLOWED_ORIGINS
 # 2. If missing, add your server IP
 echo "ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000" >> .env
 
-# 3. Restart container
-docker compose restart ics-web
+# 3. Recreate the container (a restart does not read .env again)
+docker compose up -d ics-web
 
 # 4. Clear browser cache and reload page
 ```
@@ -319,13 +319,13 @@ Access to fetch at 'http://192.168.1.100:3000/api/movies' from origin
 
 **Solution:**
 
-Add the exact origin (including `http://`) to `ALLOWED_ORIGINS` in `.env`, then restart:
+Add the exact origin (including `http://`) to `ALLOWED_ORIGINS` in `.env`, then recreate the container:
 
 ```bash
 # Add the origin shown in the error message
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 **Multiple IPs:**
@@ -398,7 +398,7 @@ curl http://192.168.1.100:3000/api/health
 # Update CORS to include LAN IP
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 ---

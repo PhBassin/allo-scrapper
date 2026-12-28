@@ -81,7 +81,7 @@ mkdir -p data/postgres backups logs
 
 **Option A: Clone the repository** (recommended):
 ```bash
-git clone https://github.com/PhBassin/allo-scrapper.git
+git clone --branch main https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 ```
 
@@ -107,6 +107,10 @@ No database initialization script is needed: the app creates its whole schema at
 # Copy example environment file (4 variables only)
 cp .env.example .env
 
+# Generate the two secrets, to paste into .env
+openssl rand -hex 32   # → POSTGRES_PASSWORD
+openssl rand -hex 64   # → JWT_SECRET
+
 # Edit configuration
 nano .env
 ```
@@ -121,7 +125,7 @@ IMAGE_TAG=stable
 POSTGRES_PASSWORD=<STRONG_PASSWORD_HERE>  # REQUIRED
 
 # JWT signing key
-JWT_SECRET=<GENERATE_WITH_openssl_rand_-base64_64>  # REQUIRED, min 32 chars
+JWT_SECRET=<output of: openssl rand -hex 64>  # REQUIRED, min 32 chars
 
 # CORS allowed origins
 ALLOWED_ORIGINS=https://theater.example.com
@@ -177,7 +181,7 @@ curl http://localhost:3000/api/health
 
 ### Database Initialization
 
-The database schema is **automatically initialized** on first startup.
+The database schema is **automatically initialized** on first startup. The `admin` user is created too, with a random password logged once: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin).
 
 Verify tables were created:
 ```bash
@@ -245,9 +249,9 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ALLOWED_ORIGINS=https://theater.example.com,https://www.theater.example.com
 ```
 
-**After changing, restart:**
+**After changing, recreate the container** (a restart does not read `.env` again):
 ```bash
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 See [Networking Guide](./networking.md) for detailed LAN setup.
@@ -324,11 +328,8 @@ All rate limits use the `express-rate-limit` middleware with in-memory storage. 
 ### Generate Secure Secret
 
 ```bash
-# Generate 32-byte random secret
-openssl rand -base64 32
-
-# Example output:
-# Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=
+# Prints one line of 128 characters
+openssl rand -hex 64
 ```
 
 ### Add to Environment
@@ -337,27 +338,20 @@ openssl rand -base64 32
 # Edit .env
 nano .env
 
-# Add JWT secret
-JWT_SECRET=Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=
+# Paste the generated value
+JWT_SECRET=<generated value>
 ```
 
-### Restart Services
+### Apply the Change
 
 ```bash
-docker compose restart ics-web
+# A restart does not read .env again
+docker compose up -d ics-web
 ```
 
 ### Verify Authentication
 
-```bash
-# Login
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
-
-# Expected: JWT token in response
-# {"success":true,"data":{"token":"eyJhbG..."}}
-```
+Open the app and log in (first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)).
 
 ### Security Best Practices
 
@@ -375,7 +369,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 3. **Rotate secrets periodically**
    - Generate new secret
    - Update `.env`
-   - Restart services
+   - Run `docker compose up -d`
    - Access tokens signed with the old secret are rejected; the web client refreshes them silently (refresh tokens are not signed with `JWT_SECRET`). Use `JWT_PREVIOUS_SECRETS` to keep accepting old tokens during the rollover
 
 4. **Protect .env file**
@@ -389,13 +383,13 @@ To rotate JWT secrets without downtime:
 
 ```bash
 # 1. Generate new secret
-NEW_SECRET=$(openssl rand -base64 32)
+openssl rand -hex 64
 
 # 2. Update .env
 nano .env  # Replace JWT_SECRET value
 
-# 3. Restart web service
-docker compose restart ics-web
+# 3. Recreate the web service (a restart does not read .env again)
+docker compose up -d ics-web
 
 # 4. Old access tokens are rejected; the web client refreshes them silently
 ```
@@ -407,7 +401,7 @@ docker compose restart ics-web
 **Solution**:
 1. Verify `JWT_SECRET` is set in `.env`
 2. Ensure no extra spaces/quotes around the secret
-3. Restart services: `docker compose restart ics-web`
+3. Recreate the web service: `docker compose up -d ics-web`
 4. Re-login to get new token
 
 **Issue**: Token expires too quickly
@@ -566,13 +560,7 @@ docker system prune -a
 
 ### Manual Scraping
 
-```bash
-# Trigger scrape via API
-curl -X POST http://localhost:3000/api/scraper/start
-
-# Or via Docker exec
-docker compose exec ics-web npm run scrape
-```
+Log in, open **Admin → Theaters** and click **Scraper tous les cinémas**.
 
 ### Enable Full Monitoring Stack
 
@@ -739,7 +727,7 @@ For critical production environments:
 
 **Environment Security:**
 - [ ] Strong `POSTGRES_PASSWORD` set
-- [ ] `JWT_SECRET` generated with `openssl rand -base64 32`
+- [ ] `JWT_SECRET` generated with `openssl rand -hex 64`
 - [ ] `NODE_ENV=production`
 - [ ] `.env` file has restrictive permissions (`chmod 600`)
 - [ ] `.env` in `.gitignore`
@@ -752,7 +740,7 @@ For critical production environments:
 - [ ] Database port (5432) not exposed externally
 
 **Application Security:**
-- [ ] Default admin password changed
+- [ ] First admin password (written to the logs) changed
 - [ ] Automated backups configured
 - [ ] Log level set to `warn` or `error`
 - [ ] Security updates applied regularly
@@ -895,7 +883,7 @@ docker compose restart ics-db
 
 **Solution:**
 1. Verify `JWT_SECRET` is set in `.env`
-2. Restart web service: `docker compose restart ics-web`
+2. Recreate the web service: `docker compose up -d ics-web`
 3. Clear browser cookies/local storage
 4. Re-login to get new token
 
@@ -909,10 +897,7 @@ docker compose logs ics-scraper-cron | grep -E "cron task|schedule"
 
 The schedules themselves are in **Admin → Schedules** (enabled, cron expression, last run).
 
-**Manual trigger:**
-```bash
-curl -X POST http://localhost:3000/api/scraper/start
-```
+**Manual trigger:** **Admin → Theaters → Scraper tous les cinémas**.
 
 **Verify cron configuration:**
 ```bash

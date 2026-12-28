@@ -98,7 +98,8 @@ Two options:
 sudo mkdir -p /opt/allo-scrapper
 sudo chown $USER:$USER /opt/allo-scrapper
 cd /opt/allo-scrapper
-git clone -b develop --depth 1 <repo-url> .
+# `main`: its compose file matches the `stable` images
+git clone -b main --depth 1 https://github.com/PhBassin/allo-scrapper.git .
 ```
 You'll get `docker-compose.yaml`, `deploy/`, `scripts/` — everything needed.
 
@@ -122,8 +123,8 @@ cp deploy/.env.example .env
 chmod 600 .env
 
 # Generate strong values
-openssl rand -base64 32  # → POSTGRES_PASSWORD
-openssl rand -base64 64  # → JWT_SECRET
+openssl rand -hex 32  # → POSTGRES_PASSWORD
+openssl rand -hex 64  # → JWT_SECRET
 
 # Edit .env and fill in DOMAIN, ACME_EMAIL, ALLOWED_ORIGINS too
 nano .env
@@ -145,6 +146,9 @@ curl -fsS https://<DOMAIN>/api/health
 
 You should see JSON from the API. Traefik will have requested its cert on the
 first request — check `docker compose logs traefik` if HTTPS fails.
+
+The first start also creates the `admin` user and logs its random password, once:
+see [Log In as Admin](../docs/getting-started/installation.md#1-log-in-as-admin).
 
 ### 6. (Optional) Enable the Traefik dashboard
 

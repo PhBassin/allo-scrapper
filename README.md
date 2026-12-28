@@ -1,6 +1,6 @@
 # 🎬 Allo-Scrapper
 
-[![Node.js](https://img.shields.io/badge/Node.js-24+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Express.js](https://img.shields.io/badge/Express.js-4.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![React](https://img.shields.io/badge/React-18+-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -110,11 +110,9 @@ Allo-Scrapper supports complete white-label customization through a comprehensiv
 ### Admin Panel Access
 
 1. Navigate to `/admin/settings` (requires admin role)
-2. **Default credentials:**
-   - Username: `admin`
-   - Password: `admin`
+2. Log in as `admin`. Its password is random, and the server logs it once, at its first start: see [Log In as Admin](./docs/getting-started/installation.md#1-log-in-as-admin)
 
-⚠️ **Important:** Change the default admin password immediately after first login (click your username → "Change Password").
+⚠️ **Important:** Change this password after the first login (click your username → "Change Password").
 
 ### Customization Options
 
@@ -170,7 +168,7 @@ Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, PT Sans, S
 # Using API:
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 curl -H "Authorization: Bearer $TOKEN" \
   http://localhost:3000/api/settings/export > settings-backup.json
@@ -228,7 +226,7 @@ For complete API documentation, see the [API reference](./docs/reference/api/REA
 2. **Test in staging first**: If using multi-environment setup
 3. **Use high contrast colors**: Ensure accessibility (WCAG AA minimum)
 4. **Optimize images**: Compress logo/favicon before upload to stay under size limits
-5. **Change default password**: Critical security step for production deployments
+5. **Change the first admin password**: it was written to the server logs
 6. **Create backup admin**: Have at least 2 admin users before deleting/demoting accounts
 
 ### Troubleshooting
@@ -257,7 +255,7 @@ For detailed user guide, see [Admin Panel Guide](./docs/guides/administration/ad
 ### Prerequisites
 
 - Docker and Docker Compose installed
-- Ports 3000 and 5432 available
+- Port 3000 available (for development, also 5173, 5432 and 6379)
 - OpenSSL installed (for JWT secret generation)
   - Linux/macOS: Pre-installed
   - Windows: Use Git Bash or WSL
@@ -267,20 +265,29 @@ For detailed user guide, see [Admin Panel Guide](./docs/guides/administration/ad
 The easiest way to deploy is using pre-built Docker images from GitHub Container Registry.
 
 ```bash
-# Clone the repository (for configuration files)
-git clone https://github.com/PhBassin/allo-scrapper.git
+# Clone the `main` branch: its compose file matches the `stable` images
+git clone --branch main https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 
-# Copy and edit the environment file (4 variables — see comments inside)
+# Create the environment file
 cp .env.example .env
-# Fill in POSTGRES_PASSWORD and JWT_SECRET in .env
 
+# Generate the two secrets
+openssl rand -hex 32   # → POSTGRES_PASSWORD
+openssl rand -hex 64   # → JWT_SECRET
+```
+
+Edit `.env` and paste the two values after `POSTGRES_PASSWORD=` and `JWT_SECRET=`. Then:
+
+```bash
 # Start all services (database auto-migrates on first startup)
 docker compose up -d
 
-# Trigger first scrape
-curl -X POST http://localhost:3000/api/scraper/trigger
+# Show the admin password, logged once (nothing yet? wait a few seconds)
+docker compose logs ics-web | grep "Password:"
 ```
+
+**First scrape:** open http://localhost:3000, click **Connexion** and log in as `admin` with that password. Then open **Admin → Theaters** and click **Scraper tous les cinémas**.
 
 **Access the application:**
 - Web UI: http://localhost:3000
@@ -302,34 +309,31 @@ If the update brings migration 028, start `ics-web` before the scrapers: see
 
 ### Option B: Building Locally
 
-If you want to build the Docker image from source:
+To run images built from your checkout, build them under the name `docker-compose.yaml` expects, with a tag of your own:
 
 ```bash
 # Clone the repository
 git clone https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 
-# Copy and edit the environment file
+# Create .env and set POSTGRES_PASSWORD and JWT_SECRET, as in Option A
 cp .env.example .env
-# Fill in POSTGRES_PASSWORD and JWT_SECRET in .env
 
-# Build and start services (uses docker-compose.build.yml)
-docker compose -f docker-compose.build.yml up --build -d
-
-# Database auto-migrates on first startup — no manual migration needed
-
-# Trigger first scrape
-curl -X POST http://localhost:3000/api/scraper/trigger
+# Build the two images
+docker build -t ghcr.io/phbassin/allo-scrapper:local .
+docker build -f Dockerfile.scraper -t ghcr.io/phbassin/allo-scrapper-scraper:local .
 ```
 
-### Option C: Local Development (No Docker)
+In `.env`, also set `IMAGE_TAG=local`. Then start the services with `docker compose up -d`, and continue as in Option A (admin password, first scrape).
 
-For active development without Docker:
+### Option C: Local Development
+
+The server, the client and the scraper run on your machine; Docker only runs PostgreSQL and Redis. To run everything in Docker instead, see the [Quick Start guide](./docs/getting-started/quick-start.md).
 
 **Prerequisites:**
-- Node.js 20.19+ or 22.12+
-- PostgreSQL 15+
-- Redis (required for scraping operations)
+- Node.js 24
+- Docker (or your own PostgreSQL 15+ and Redis: see [Manual Setup](./docs/getting-started/installation.md#method-2-manual-setup-local-development))
+- Chrome or Chromium, for the scraper
 
 **Setup:**
 ```bash
@@ -340,27 +344,45 @@ cd allo-scrapper
 # Install all workspace dependencies, from the repository root
 npm install --legacy-peer-deps
 
-# Setup environment and database
-cp .env.example .env && cat .env.dev.example >> .env
-
-# Generate a secure JWT secret and set it in .env
-# openssl rand -base64 64  →  paste into JWT_SECRET=
-cd server
-npm run db:migrate
-
-# Start Redis (required — scraping will not work without it)
-# e.g. via Docker: docker run -d -p 6379:6379 redis:7-alpine
-
-# Run development servers (in separate terminals)
-# Terminal 1 - API server
-cd server && npm run dev    # API on http://localhost:3000
-
-# Terminal 2 - Frontend dev server
-cd client && npm run dev    # UI on http://localhost:5173
-
-# Terminal 3 - Scraper microservice (for scraping to work locally)
-cd scraper && npm run dev
+# Create the environment file, and generate a JWT secret
+cat .env.example .env.dev.example > .env
+openssl rand -hex 64
 ```
+
+Edit `.env` and set:
+- `JWT_SECRET`: the value printed above
+- `POSTGRES_PASSWORD`: a password of your choice
+- `ALLOWED_ORIGINS=http://localhost:5173`: the address of the client; without it, the login is refused
+
+```bash
+# The server and the scraper read the .env of their own folder.
+# Copy it again after each change.
+cp .env server/.env
+cp .env scraper/.env
+
+# Start PostgreSQL and Redis
+docker compose -f docker-compose.dev.yml up -d db redis
+```
+
+Then start each program in its own terminal, from the repository root:
+
+```bash
+# Terminal 1 - API server, on http://localhost:3000.
+# Its first start creates the tables and prints the admin password ("Password: ...")
+cd server && npm run dev
+```
+
+```bash
+# Terminal 2 - Frontend dev server, on http://localhost:5173
+cd client && npm run dev
+```
+
+```bash
+# Terminal 3 - Scraper (set CHROME_PATH in scraper/.env to your Chrome or Chromium)
+cd scraper && RUN_MODE=consumer npm run dev
+```
+
+Log in as `admin` at http://localhost:5173, and start the first scrape as in Option A. See [Running the Scraper](./docs/guides/development/setup.md#running-the-scraper) for its settings.
 
 **⚠️ Important:** This is an npm workspaces monorepo (`client`, `server`, `scraper`, `packages/scraper-protocol`) with a single `package-lock.json`, so one install from the repository root installs everything, including the native `sharp` binaries. `--legacy-peer-deps` is required because of peer-dependency conflicts.
 

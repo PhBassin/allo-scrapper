@@ -423,6 +423,7 @@ Kubernetes users: [`deploy/k8s/`](../../../deploy/k8s/README.md) transposes `doc
 - Uses multi-stage builds
 - No pre-built images required
 - Good for testing Dockerfile changes
+- Has no Redis and no scraper: the server does not start with this file alone. To run images you built, see [Building Locally](../../../README.md#option-b-building-locally)
 
 ---
 

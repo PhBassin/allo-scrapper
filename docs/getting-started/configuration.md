@@ -48,13 +48,13 @@ These are the **only 4 variables** you need for production:
 
 ### `POSTGRES_PASSWORD`
 - **Required**: Yes
-- **Example**: `SecureP@ssw0rd123`
-- **Notes**: Password for the PostgreSQL container. Use a strong password.
+- **Generate**: `openssl rand -hex 32`
+- **Notes**: Password for the PostgreSQL container. It is set when the database is created: changing it in `.env` later does not change it in PostgreSQL.
 
 ### `JWT_SECRET`
 - **Required**: Yes (server refuses to start without it)
 - **Minimum**: 32 characters
-- **Generate**: `openssl rand -base64 64`
+- **Generate**: `openssl rand -hex 64`, then paste the output after `JWT_SECRET=`, on one line. `.env` is not a shell script: a `$(...)` command in it is not run.
 - **Notes**: Never commit this to version control. Must be unique per deployment.
 
 ### `ALLOWED_ORIGINS`
@@ -118,7 +118,7 @@ This adds variables needed for development mode (`docker-compose.dev.yml`):
 |----------|---------|
 | `TZ` | `Europe/Paris` |
 | `LOG_LEVEL` | `info` |
-| `JWT_EXPIRES_IN` | `15m` |
+| `JWT_EXPIRES_IN` | `24h` |
 | `PORT` | `3000` |
 
 ### Scraper
@@ -164,7 +164,7 @@ Template for Coolify deployments with the 4 essential variables:
 ```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=your-secure-password
-JWT_SECRET=your-jwt-secret
+JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://your-domain.coolify.io
 ```
 
@@ -205,7 +205,7 @@ To override any of these, edit `docker-compose.yaml` directly.
 # .env — only 4 variables needed
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
-JWT_SECRET=$(openssl rand -base64 64)
+JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://theater.example.com
 ```
 
@@ -219,7 +219,7 @@ docker compose up -d
 # .env (same as above)
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
-JWT_SECRET=$(openssl rand -base64 64)
+JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://theater.example.com
 
 # .env.monitoring
@@ -242,7 +242,7 @@ cat .env.example .env.dev.example > .env
 
 # Edit secrets in .env
 # POSTGRES_PASSWORD=yourpassword
-# JWT_SECRET=<output of: openssl rand -base64 48>
+# JWT_SECRET=<output of: openssl rand -hex 64>
 ```
 
 ```bash
@@ -264,13 +264,13 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ### 1. Generate Strong JWT Secret
 
 ```bash
-openssl rand -base64 64
+openssl rand -hex 64
 ```
 
 ### 2. Use Strong Database Password
 
 ```bash
-openssl rand -base64 24
+openssl rand -hex 32
 ```
 
 ### 3. Protect .env File
@@ -310,7 +310,7 @@ ALLOWED_ORIGINS=https://theater.example.com  # Good
 
 **Error**: `blocked by CORS policy`
 
-**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`:
+**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`, then run `docker compose up -d`:
 ```bash
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100:3000
 ```
@@ -319,10 +319,9 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100
 
 **Error**: `invalid signature` or `jwt malformed`
 
-**Solution**: Ensure `JWT_SECRET` is set and at least 32 characters:
+**Solution**: Ensure `JWT_SECRET` is set in `.env` and at least 32 characters. To replace it, [generate a new value](#jwt_secret), paste it into `.env`, then recreate the container (`docker compose restart` does not read `.env` again):
 ```bash
-JWT_SECRET=$(openssl rand -base64 64)
-docker compose restart
+docker compose up -d
 ```
 
 ### Environment Variables Not Loading
@@ -330,7 +329,7 @@ docker compose restart
 **Docker variables not loading:**
 - Check `.env` is in project root
 - Run `docker compose config` to see resolved variables
-- Restart services: `docker compose restart`
+- Apply the changes: `docker compose up -d` (`docker compose restart` does not read `.env` again)
 
 ### Cron Schedule Not Working
 
