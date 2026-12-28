@@ -68,9 +68,17 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 #                                      ^^^^^^^^^^^^^^^^^^^
 #                                      Add your server's LAN IP
 
+# Needed for http:// at any address other than localhost: see the warning below
+NODE_ENV=development
+COOKIE_SECURE=false
+
 # Recreate the container (a restart does not read .env again)
 docker compose up -d ics-web
 ```
+
+Before you run it, read [Apply a Change](../../getting-started/configuration.md#apply-a-change): on a server set up with `deploy/`, use `dc` instead of `docker compose`, and save the first admin password, because this deletes the logs.
+
+**⚠️ `NODE_ENV=development` and `COOKIE_SECURE=false` are for plain HTTP on a network you trust.** Without the first, the browser asks for the page's files over HTTPS and shows a blank page; without the second, it drops the session cookies and the login does not hold. With them, passwords and session cookies cross the network unencrypted, and server errors show their details. For any other network, keep the default values and put the app behind HTTPS (see [Custom Domain](#custom-domain)).
 
 ---
 
@@ -212,6 +220,8 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000,http://203.0.113
 docker compose up -d ics-web
 ```
 
+See [Step 2 above](#accessing-from-another-machine) before you run it: plain HTTP needs two more settings, which are not safe on the Internet.
+
 ---
 
 **4. Access from internet:**
@@ -300,6 +310,8 @@ docker compose up -d ics-web
 # 4. Clear browser cache and reload page
 ```
 
+If the page stays blank, or the login does not hold, see the settings for plain HTTP in [Step 2](#accessing-from-another-machine). Read also [Apply a Change](../../getting-started/configuration.md#apply-a-change) before step 3.
+
 **Verify the fix:**
 - Open browser DevTools (F12)
 - Go to Network tab
@@ -319,7 +331,7 @@ Access to fetch at 'http://192.168.1.100:3000/api/movies' from origin
 
 **Solution:**
 
-Add the exact origin (including `http://`) to `ALLOWED_ORIGINS` in `.env`, then recreate the container:
+Add the exact origin (including `http://`) to `ALLOWED_ORIGINS` in `.env`, then recreate the container (see [Apply a Change](../../getting-started/configuration.md#apply-a-change)):
 
 ```bash
 # Add the origin shown in the error message
@@ -390,16 +402,9 @@ curl http://192.168.1.100:3000/api/health
 
 ### Problem: Works on localhost but not on LAN IP
 
-**Cause:** CORS configuration only includes `http://localhost:3000`
+**Cause:** the default settings only allow `http://localhost:3000`, or HTTPS
 
-**Solution:**
-
-```bash
-# Update CORS to include LAN IP
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
-
-docker compose up -d ics-web
-```
+**Solution:** follow [Step 2 of Accessing from Another Machine](#accessing-from-another-machine).
 
 ---
 

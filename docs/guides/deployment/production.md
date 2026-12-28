@@ -66,42 +66,18 @@ docker compose version
 
 ## Initial Setup
 
-### 1. Create Project Directory
+### 1. Get the Files
 
 ```bash
-# Create deployment directory
-mkdir -p ~/allo-scrapper
-cd ~/allo-scrapper
-
-# Create required subdirectories
-mkdir -p data/postgres backups logs
-```
-
-### 2. Download Configuration Files
-
-**Option A: Clone the repository** (recommended):
-```bash
+# Clone the `main` branch: its compose file matches the `stable` images
+cd ~
 git clone --branch main https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 ```
 
-**Option B: Download files manually**:
-```bash
-# Download docker-compose.yaml
-curl -O https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/docker-compose.yaml
+Run all the commands of this guide from this folder. It also holds the update and backup scripts.
 
-# Download the update script (installs the compose file of each new release)
-mkdir -p scripts
-curl -o scripts/deploy-update.sh https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/scripts/deploy-update.sh
-chmod +x scripts/deploy-update.sh
-
-# Download .env.example
-curl -O https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/.env.example
-```
-
-No database initialization script is needed: the app creates its whole schema at first start.
-
-### 3. Configure Environment
+### 2. Configure Environment
 
 ```bash
 # Copy example environment file (4 variables only)
@@ -213,21 +189,9 @@ docker compose up -d
 
 ### Port Configuration
 
-Default ports:
-- **API & Frontend**: 3000
-- **PostgreSQL**: 5432
+Only port 3000 (API and frontend) is published. PostgreSQL and Redis can only be reached from the other containers.
 
-To change ports, edit `.env`:
-```bash
-PORT=8080              # API server
-POSTGRES_PORT=5433     # PostgreSQL
-```
-
-Then restart:
-```bash
-docker compose down
-docker compose up -d
-```
+To change it, edit `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](../../getting-started/configuration.md#apply-a-change).
 
 ### CORS Configuration
 
@@ -253,6 +217,8 @@ ALLOWED_ORIGINS=https://theater.example.com,https://www.theater.example.com
 ```bash
 docker compose up -d ics-web
 ```
+
+Before you run it, read [Apply a Change](../../getting-started/configuration.md#apply-a-change): on a server set up with `deploy/`, use `dc` instead of `docker compose`, and save the first admin password, because this deletes the logs.
 
 See [Networking Guide](./networking.md) for detailed LAN setup.
 
@@ -349,6 +315,8 @@ JWT_SECRET=<generated value>
 docker compose up -d ics-web
 ```
 
+See [Apply a Change](../../getting-started/configuration.md#apply-a-change) first if you use `deploy/`, or if you have not saved the first admin password.
+
 ### Verify Authentication
 
 Open the app and log in (first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)).
@@ -369,7 +337,7 @@ Open the app and log in (first start: see [Log In as Admin](../../getting-starte
 3. **Rotate secrets periodically**
    - Generate new secret
    - Update `.env`
-   - Run `docker compose up -d`
+   - [Apply the change](../../getting-started/configuration.md#apply-a-change)
    - Access tokens signed with the old secret are rejected; the web client refreshes them silently (refresh tokens are not signed with `JWT_SECRET`). Use `JWT_PREVIOUS_SECRETS` to keep accepting old tokens during the rollover
 
 4. **Protect .env file**
@@ -394,6 +362,8 @@ docker compose up -d ics-web
 # 4. Old access tokens are rejected; the web client refreshes them silently
 ```
 
+With `deploy/`, use `dc` instead of `docker compose` (see [Apply a Change](../../getting-started/configuration.md#apply-a-change)).
+
 ### Troubleshooting JWT
 
 **Issue**: "jwt malformed" or "invalid signature" errors
@@ -401,7 +371,7 @@ docker compose up -d ics-web
 **Solution**:
 1. Verify `JWT_SECRET` is set in `.env`
 2. Ensure no extra spaces/quotes around the secret
-3. Recreate the web service: `docker compose up -d ics-web`
+3. [Apply the change](../../getting-started/configuration.md#apply-a-change)
 4. Re-login to get new token
 
 **Issue**: Token expires too quickly
@@ -414,10 +384,11 @@ docker compose up -d ics-web
 
 ### Run Migrations
 
-Migrations run automatically on startup. To manually run:
+Migrations run automatically when the server starts. To run the pending ones again, restart it:
 
 ```bash
-docker compose exec ics-web npm run db:migrate
+docker compose restart ics-web
+docker compose logs ics-web | grep -i migration
 ```
 
 ### Access Database Shell
@@ -883,7 +854,7 @@ docker compose restart ics-db
 
 **Solution:**
 1. Verify `JWT_SECRET` is set in `.env`
-2. Recreate the web service: `docker compose up -d ics-web`
+2. [Apply the change](../../getting-started/configuration.md#apply-a-change)
 3. Clear browser cookies/local storage
 4. Re-login to get new token
 

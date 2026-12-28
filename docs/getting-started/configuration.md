@@ -29,6 +29,21 @@ The project uses **4 environment files** for different purposes:
 
 **Key design principle:** Only secrets and deployment-specific values go in `.env`. Everything else is hardcoded in `docker-compose.yaml` so users don't need to configure it.
 
+### Apply a Change
+
+`docker compose restart` does not read `.env` or the compose files again. After a change, recreate the containers:
+
+```bash
+docker compose up -d
+```
+
+Two precautions:
+
+- **Use the same options as at the first start.** If you start the app with `-f` or `--env-file` options, give the same ones to **every** `docker compose` command in these guides. On a server set up with [`deploy/`](../../deploy/README.md#daily-operations), use its `dc` alias: a plain `docker compose up -d` would remove the HTTPS routing and publish port 3000 without encryption.
+- **Save the first admin password before.** Recreating `ics-web` deletes its logs, the only place where [that password](./installation.md#1-log-in-as-admin) is written.
+
+If you start the server or the scraper by hand, copy `.env` to their folders again, then restart them (see [Development Setup](../guides/development/setup.md#3-manual-start-only-copy-it-for-the-server-and-the-scraper)).
+
 ---
 
 ## Production Variables (.env.example)
@@ -74,6 +89,7 @@ These are the **only 4 variables** you need for production:
 - **Notes**: 
   - Set to `true` for **production** (HTTPS) — prevents CSRF tokens and session cookies from being sent over unencrypted HTTP.
   - Set to `false` for **development** (HTTP-only, no TLS) — allows cookies to work over HTTP. The browser will otherwise silently reject cookies with the `Secure` flag and all non-login API calls return 403 "CSRF token missing or invalid".
+  - With `true`, the login over plain HTTP only works at `http://localhost`. For `http://<LAN IP>:3000`, see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
   - **Development shortcut**: `cat .env.example .env.dev.example > .env` automatically sets this to `false`.
 
 ### `TRUST_PROXY`
@@ -176,7 +192,7 @@ The following variables are **hardcoded** inside `docker-compose.yaml` and do **
 
 | Variable | Value | Service |
 |----------|-------|---------|
-| `NODE_ENV` | `production` | All |
+| `NODE_ENV` | `production` (the only one here, with `JWT_EXPIRES_IN`, that `.env` can change) | All |
 | `POSTGRES_HOST` | `ics-db` | ics-web, ics-scraper, ics-scraper-cron |
 | `POSTGRES_PORT` | `5432` | ics-web, ics-scraper, ics-scraper-cron |
 | `POSTGRES_DB` | `ics` | ics-web, ics-scraper, ics-scraper-cron |
@@ -310,7 +326,7 @@ ALLOWED_ORIGINS=https://theater.example.com  # Good
 
 **Error**: `blocked by CORS policy`
 
-**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`, then run `docker compose up -d`:
+**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`, then [apply the change](#apply-a-change):
 ```bash
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100:3000
 ```
@@ -319,17 +335,14 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100
 
 **Error**: `invalid signature` or `jwt malformed`
 
-**Solution**: Ensure `JWT_SECRET` is set in `.env` and at least 32 characters. To replace it, [generate a new value](#jwt_secret), paste it into `.env`, then recreate the container (`docker compose restart` does not read `.env` again):
-```bash
-docker compose up -d
-```
+**Solution**: Ensure `JWT_SECRET` is set in `.env` and at least 32 characters. To replace it, [generate a new value](#jwt_secret), paste it into `.env`, then [apply the change](#apply-a-change).
 
 ### Environment Variables Not Loading
 
 **Docker variables not loading:**
 - Check `.env` is in project root
 - Run `docker compose config` to see resolved variables
-- Apply the changes: `docker compose up -d` (`docker compose restart` does not read `.env` again)
+- [Apply the change](#apply-a-change): a `docker compose restart` does not read `.env` again
 
 ### Cron Schedule Not Working
 

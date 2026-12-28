@@ -91,29 +91,14 @@ sudo usermod -aG docker $USER
 
 ### 3. Lay out the deployment directory
 
-Two options:
-
-**Option A — clone the repo (recommended):**
 ```bash
 sudo mkdir -p /opt/allo-scrapper
 sudo chown $USER:$USER /opt/allo-scrapper
 cd /opt/allo-scrapper
-# `main`: its compose file matches the `stable` images
+# `main`: its compose files match the `stable` images
 git clone -b main --depth 1 https://github.com/PhBassin/allo-scrapper.git .
 ```
 You'll get `docker-compose.yaml`, `deploy/`, `scripts/` — everything needed.
-
-**Option B — copy only what you need (smaller footprint):**
-```bash
-sudo mkdir -p /opt/allo-scrapper/deploy /opt/allo-scrapper/scripts
-cd /opt/allo-scrapper
-# scp from your machine:
-#   docker-compose.yaml
-#   deploy/docker-compose.prod.yml
-#   deploy/.env.example
-#   scripts/deploy-rollback.sh
-#   scripts/deploy-update.sh
-```
 
 ### 4. Configure secrets
 
@@ -148,7 +133,13 @@ You should see JSON from the API. Traefik will have requested its cert on the
 first request — check `docker compose logs traefik` if HTTPS fails.
 
 The first start also creates the `admin` user and logs its random password, once:
-see [Log In as Admin](../docs/getting-started/installation.md#1-log-in-as-admin).
+find it with the command below, and save it now. The other guides write
+`docker compose`: here, always use the `dc` alias of [Daily operations](#daily-operations)
+instead. Without its options, `up -d` removes the HTTPS routing and publishes port 3000.
+
+```bash
+docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml logs ics-web | grep "Password:"
+```
 
 ### 6. (Optional) Enable the Traefik dashboard
 
