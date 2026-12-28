@@ -45,11 +45,9 @@ docker compose exec ics-web ping www.allocine.fr
 
 # Check if AlloCiné is accessible
 curl -I https://www.allocine.fr/
-
-# Retry scrape
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>"
 ```
+
+Then retry from **Admin → Theaters → Scraper tous les cinémas**.
 
 **Note:** Timeout not configurable via environment variable.
 
@@ -724,17 +722,7 @@ docker compose logs ics-web | grep -E "(Error|Failed|Warning)"
 
 ### Test Single Theater Scrape
 
-```bash
-# Scrape specific theater
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"theaterId":"C0072"}'
-
-# Scrape all theaters
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>"
-```
+For one theater, use the commands of [Common Issues](./common-issues.md#problem-theater-specific-scraping-fails). For all theaters, use **Admin → Theaters → Scraper tous les cinémas**.
 
 ---
 
@@ -850,9 +838,10 @@ Fatal error: Database connection lost
 
 ### Scraper Configuration
 
-```bash
-# Scraping mode (json or html)
-SCRAPE_MODE=json
+```
+# First day to scrape: weekly (last Wednesday), from_today,
+# or from_today_limited (today, until next Tuesday)
+SCRAPE_MODE=weekly
 
 # Number of days to scrape (1-14)
 SCRAPE_DAYS=7
@@ -881,13 +870,11 @@ REDIS_URL=redis://ics-redis:6379
       SCRAPE_THEATER_DELAY_MS: "5000"
 ```
 
-Then recreate the two containers (with `deploy/`, use `dc`: see [Apply a Change](../getting-started/configuration.md#apply-a-change)):
+Then recreate the two containers (read [Apply a Change](../getting-started/configuration.md#apply-a-change) first: `deploy/` servers, and how to keep this change after an update):
 
 ```bash
 docker compose up -d ics-scraper ics-scraper-cron
 ```
-
-`scripts/deploy-update.sh` replaces `docker-compose.yaml`: make this change again after an update.
 
 ---
 

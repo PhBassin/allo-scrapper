@@ -44,14 +44,15 @@ grep ALLOWED_ORIGINS .env
 #   server started by hand:  ALLOWED_ORIGINS=http://localhost:5173
 #   production:              ALLOWED_ORIGINS=https://app.example.com,https://www.example.com
 nano .env
+```
 
-# Apply it (a restart does not read .env again)
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
 docker compose up -d ics-web
 ```
 
-See [Apply a Change](../getting-started/configuration.md#apply-a-change) first if you use `deploy/`, or if you have not saved the first admin password.
-
-If you start the server by hand, change `server/.env` and restart the server instead.
+If you start the server by hand, copy `.env` to `server/` again and restart the server instead.
 
 **Default:** `http://localhost:3000` in `docker-compose.yaml`; `http://localhost:5173` (Vite dev server) if the server gets no value. `npm run dev` always allows the Vite dev server.
 
@@ -357,13 +358,12 @@ location /api/scraper/progress {
 
 **Configuration:**
 
-```bash
+```
 # Delay between theaters (milliseconds)
 SCRAPE_THEATER_DELAY_MS=3000  # Default: 3 seconds
 
 # Delay between movie detail fetches (milliseconds)
 SCRAPE_MOVIE_DELAY_MS=500  # Default: 500ms
-
 ```
 
 These are settings of the scraper: see [Apply Configuration](./scraper.md#apply-configuration) for how to change them.
@@ -543,7 +543,7 @@ docker compose exec ics-web netstat -an | grep ESTABLISHED
 
 ### Environment Variables
 
-```bash
+```
 # CORS configuration
 ALLOWED_ORIGINS=http://localhost:3000
 

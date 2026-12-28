@@ -339,14 +339,15 @@ cat .env | grep ALLOWED_ORIGINS
 
 # 2. If missing, add your server IP
 echo "ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000" >> .env
-
-# 3. Recreate the container (a restart does not read .env again)
-docker compose up -d ics-web
-
-# 4. Clear browser cache and reload page
 ```
 
-Read [Apply a Change](../getting-started/configuration.md#apply-a-change) before step 3. For `http://<LAN IP>:3000`, two more settings are needed: see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+Clear the browser cache and reload the page. For `http://<LAN IP>:3000`, two more settings are needed: see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
 
 ---
 
@@ -360,15 +361,19 @@ Access to fetch at 'http://192.168.1.100:3000/api/movies' from origin
 
 **Solution:**
 
-```bash
-# Add the exact origin (including `http://`) to ALLOWED_ORIGINS in .env
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
+In `.env`, add the exact origin (including `http://`) to `ALLOWED_ORIGINS`:
 
-# Recreate the container (a restart does not read .env again)
+```
+ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
+```
+
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
 docker compose up -d ics-web
 ```
 
-See [Apply a Change](../getting-started/configuration.md#apply-a-change) before you recreate the container, and the [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
+See the [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
 
 ---
 
@@ -402,16 +407,17 @@ curl http://192.168.1.100:3000/api/health
 **Solution:**
 
 ```bash
-# 1. Generate a secure secret and add it to .env
+# Generate a secure secret and add it to .env
 echo "JWT_SECRET=$(openssl rand -hex 64)" >> .env
-
-# 2. Recreate the container (a restart does not read .env again)
-docker compose up -d ics-web
-
-# 3. Verify that you can log in from the web interface
 ```
 
-If you use `deploy/`, read [Apply a Change](../getting-started/configuration.md#apply-a-change) before step 2.
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+Verify that you can log in from the web interface.
 
 ---
 
