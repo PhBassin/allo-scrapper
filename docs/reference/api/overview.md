@@ -1,6 +1,6 @@
 # API Overview
 
-**Last updated:** March 18, 2026 | Status: Current ✅
+**Last updated:** December 28, 2026 | Status: Current ✅
 
 Complete reference for the Allo-Scrapper REST API.
 
@@ -101,8 +101,9 @@ See [Roles & Permissions Reference](../roles-and-permissions.md) for complete pe
 
 **Example:**
 ```bash
-# Login and save token
+# Login and save token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -115,80 +116,61 @@ curl http://localhost:3000/api/reports \
 
 ## Rate Limiting
 
-All API endpoints are protected with rate limiting to prevent abuse and ensure service availability.
+All API endpoints are protected with rate limiting to prevent abuse and ensure service availability. This is a summary: see the [rate limiting reference](./rate-limiting.md) for the details.
 
 ### Rate Limits by Endpoint Type
 
 | Endpoint Type | Limit | Window | Description |
 |--------------|-------|--------|-------------|
 | **General API** | 100 requests | 15 minutes | Applies to all `/api/*` routes |
-| **Login** | 5 failed attempts | 15 minutes | Failed logins only (successful logins don't count) |
-| **Registration** | 3 registrations | 1 hour | New user registrations |
-| **Protected Endpoints** | 60 requests | 15 minutes | `/api/reports/*` endpoints |
-| **Scraper Trigger** | 10 requests | 15 minutes | `/api/scraper/trigger` endpoint |
-| **Public Endpoints** | 100 requests | 15 minutes | `/api/movies/*`, `/api/theaters/*` |
+| **Authentication** | 5 failed requests | 15 minutes | Login, session refresh and password change together (successful requests don't count) |
+| **User Creation** | 3 requests | 1 hour | `POST /api/users` |
+| **Protected Endpoints** | 60 requests | 15 minutes | Most routes that need a login ([full list](./rate-limiting.md#protected-endpoints-limiter)), per user |
+| **Scraper** | 10 requests | 15 minutes | `/api/scraper/trigger`, `/resume/:reportId`, `/status` and `/progress`, per user |
+| **Public Endpoints** | 100 requests | 15 minutes | `GET /api/movies/*`, `GET /api/theaters/*` |
+| **Health Check** | 10 requests | 1 minute | `/api/health` (requests from the server itself are exempt) |
+
+Failed logins are also limited per account by the [login throttle](./rate-limiting.md#login-throttle-per-account).
 
 ### Rate Limit Headers
 
-All API responses include rate limit headers:
+Responses of `/api/*` routes include these headers:
+- `RateLimit-Policy` - Limit and window length in seconds
 - `RateLimit-Limit` - Maximum requests allowed in the window
 - `RateLimit-Remaining` - Requests remaining in current window
-- `RateLimit-Reset` - Unix timestamp when the window resets
+- `RateLimit-Reset` - Seconds until the window resets (not a timestamp)
+
+They do not always describe the limit that is reached: see [Which Limiter the Headers Describe](./rate-limiting.md#which-limiter-the-headers-describe).
 
 ### 429 Response Format
 
-When the rate limit is exceeded, the API returns a `429 Too Many Requests` response:
+When a rate limit is exceeded, the API returns a `429 Too Many Requests` response. For most limits, the body is **plain text, not JSON**:
 
-```json
-{
-  "success": false,
-  "error": "Too many requests, please try again later."
-}
+```
+Too many requests, please try again later.
 ```
 
-The response includes a `Retry-After` header indicating when to retry (in seconds).
+Only the health check limit and the login throttle answer with JSON. `Retry-After` (in seconds) is sent by the general, protected and health check limits and by the login throttle, but **not** by the authentication, user creation, scraper and public limits. See [Response by Limiter](./rate-limiting.md#response-by-limiter).
 
 ### Configuration
 
-Rate limits can be configured via environment variables in `.env`:
-
-```bash
-# Rate limit window (default: 15 minutes)
-RATE_LIMIT_WINDOW_MS=900000
-
-# General API limit (default: 100)
-RATE_LIMIT_GENERAL_MAX=100
-
-# Auth login limit (default: 5)
-RATE_LIMIT_AUTH_MAX=5
-
-# Registration limit (default: 3)
-RATE_LIMIT_REGISTER_MAX=3
-RATE_LIMIT_REGISTER_WINDOW_MS=3600000
-
-# Protected endpoints limit (default: 60)
-RATE_LIMIT_PROTECTED_MAX=60
-
-# Scraper trigger limit (default: 10)
-RATE_LIMIT_SCRAPER_MAX=10
-
-# Public endpoints limit (default: 100)
-RATE_LIMIT_PUBLIC_MAX=100
-```
+Change the limits in **Admin → Rate Limits** or with the [Admin Rate Limit API](./rate-limiting.md#admin-rate-limit-api). They are stored in the database, and those values win over the `RATE_LIMIT_*` environment variables: setting the variables in `.env` has no effect in a normal installation. See [Configuration](./rate-limiting.md#configuration).
 
 ### Practical Examples
 
 **Testing rate limits:**
 ```bash
-# Trigger rate limit on login (5 failed attempts per 15 min)
+# Trigger the authentication limit (5 failed requests per 15 min)
+# Without an allowed Origin, the answer is 403 and is not counted
 for i in {1..6}; do
   curl -X POST http://localhost:3000/api/auth/login \
+    -H "Origin: http://localhost:3000" \
     -H "Content-Type: application/json" \
-    -d '{"username":"admin","password":"wrong"}' \
+    -d '{"username":"wrong","password":"wrong"}' \
     -w "\nStatus: %{http_code}\n"
 done
 
-# 6th request returns 429 Too Many Requests
+# 6th request returns 429 Too Many Requests, without Retry-After
 ```
 
 **Checking rate limit headers:**
@@ -197,36 +179,10 @@ done
 curl -I http://localhost:3000/api/movies
 
 # Response includes:
+# RateLimit-Policy: 100;w=900
 # RateLimit-Limit: 100
 # RateLimit-Remaining: 99
-# RateLimit-Reset: 1709647200  (Unix timestamp)
-```
-
-**Handling 429 responses:**
-```bash
-# When rate limited, check Retry-After header
-curl -i http://localhost:3000/api/auth/login \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"wrong"}'
-
-# If 429, response includes:
-# Retry-After: 896  (seconds until reset)
-```
-
-**Rate limit bypass for successful logins:**
-```bash
-# Failed logins count toward limit
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"wrong"}'
-# → Increments counter
-
-# Successful logins do NOT count
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}'
-# → Does NOT increment counter (returns token)
+# RateLimit-Reset: 900  (seconds until reset)
 ```
 
 ---
