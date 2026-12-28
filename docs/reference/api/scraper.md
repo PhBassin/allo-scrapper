@@ -129,7 +129,7 @@ GET /api/scraper/status
 ```
 
 **Response Fields:**
-- `isRunning` - Whether the latest report is `queued` or `running`. Dead runs and lost jobs are closed first (see [Reports API](./reports.md#get-scrape-reports))
+- `isRunning` - Whether any report is `queued` or `running`, not only the latest one. Dead runs and lost jobs are closed first (see [Reports API](./reports.md#get-scrape-reports))
 - `currentSession` - Current scrape session details (null when no scrape is running)
 - `latestReport` - Most recent scrape report from database, whatever its status
 
@@ -331,7 +331,7 @@ POST /api/scraper/resume/:reportId
 }
 ```
 
-**Response (409 — already resumed):** the report already has a child, whatever the child's status, except a child whose job was lost (`error_type` `lost`): the report can then be resumed again. `details` gives its ID (the most recent one if the report was resumed several times before this rule existed).
+**Response (409 — already resumed):** the report already has a child, whatever the child's status, except a child closed as `lost` or `interrupted` (`error_type` in its `errors`) without any attempt: the report can then be resumed again. `details` gives its ID (the most recent one if the report was resumed several times before this rule existed).
 ```json
 {
   "success": false,

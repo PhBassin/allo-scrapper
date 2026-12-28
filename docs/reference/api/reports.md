@@ -78,9 +78,11 @@ Before they read, these endpoints close the reports that nothing will finish, wi
 - a `running` report without a sign of life for 5 minutes (its scraper died): `error_type` is `interrupted`, the status comes from its attempts, and `completed_at` is its last sign of life. What it did not finish can be resumed
 - a `queued` report no scraper took for 1 hour: it is `failed`, and `error_type` is `lost`
 
+If such a run turns out to be alive, its report goes back to `running` and the entry is removed, unless it has been resumed in the meantime.
+
 **Resume links** (on every report returned by the endpoints of this page):
 - `parent_report_id` - ID of the report this one resumes, `null` if it is not a resume
-- `resumed_by_report_id` - ID of the report that resumed this one, `null` if none. A report is resumed at most once (see [Resume a Scrape](./scraper.md#resume-a-scrape)); for older reports resumed several times, the most recent one. A child whose job was lost does not count
+- `resumed_by_report_id` - ID of the report that resumed this one, `null` if none. A report is resumed at most once (see [Resume a Scrape](./scraper.md#resume-a-scrape)); for older reports resumed several times, the most recent one. A child closed as `lost` or `interrupted` without any attempt does not count
 
 **Example:**
 ```bash
