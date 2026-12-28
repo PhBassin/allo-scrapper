@@ -16,9 +16,9 @@ import { parseShowtimesJson } from '../theater-json-parser.js';
 import { parseMoviePage } from '../movie-parser.js';
 import { getWeekStartForDate } from '../../utils/date.js';
 import { logger } from '../../utils/logger.js';
-import type { Movie, TheaterConfig, WeeklyProgram, Theater, MovieShowtimeData } from '../../types/scraper.js';
+import type { FailedMovie, Movie, TheaterConfig, WeeklyProgram, Theater, MovieShowtimeData } from '../../types/scraper.js';
 import { type ProgressPublisher } from '../index.js';
-import { type IScraperStrategy } from './IScraperStrategy.js';
+import { type IScraperStrategy, type TheaterDateResult } from './IScraperStrategy.js';
 import { RateLimitError, HttpError } from '../../utils/errors.js';
 import { type Transport } from '../transports/transport.js';
 
@@ -180,12 +180,13 @@ export class AllocineScraperStrategy implements IScraperStrategy {
     date: string,
     movieDelayMs: number,
     progress?: ProgressPublisher
-  ): Promise<{ moviesCount: number; showtimesCount: number }> {
+  ): Promise<TheaterDateResult> {
     logger.info('Scraping theater for date', { theater: theater.name, id: theater.id, date });
     await progress?.emit({ type: 'date_started', date, theater_name: theater.name });
 
     let moviesCount = 0;
     let showtimesCount = 0;
+    const failedMovies: FailedMovie[] = [];
 
     try {
       const url = new URL(`/_/showtimes/theater-${theater.id}/d-${date}/`, ALLOCINE_BASE_URL);
@@ -206,8 +207,10 @@ export class AllocineScraperStrategy implements IScraperStrategy {
           weeklyPrograms.push(weeklyProgram);
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : String(error);
-          logger.error('Error processing movie', { title: movieData.movie.title, error });
-          await progress?.emit({ type: 'movie_failed', movie_title: movieData.movie.title, error: errorMessage });
+          const { id, title } = movieData.movie;
+          logger.error('Error processing movie', { title, error });
+          failedMovies.push({ movie_id: id, title, error: errorMessage });
+          await progress?.emit({ type: 'movie_failed', movie_title: title, error: errorMessage });
         }
       }
 
@@ -219,7 +222,7 @@ export class AllocineScraperStrategy implements IScraperStrategy {
       logger.info('Theater date scraped', { theater: theater.name, date, movies: movieShowtimesData.length });
       await progress?.emit({ type: 'date_completed', date, movies_count: moviesCount });
 
-      return { moviesCount, showtimesCount };
+      return { moviesCount, showtimesCount, moviesFound: movieShowtimesData.length, failedMovies };
     } catch (error) {
       if (error instanceof RateLimitError) {
         logger.error('Rate limit detected - stopping scrape', { theater: theater.name, date, error });

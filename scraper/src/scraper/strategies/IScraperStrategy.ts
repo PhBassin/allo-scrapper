@@ -1,6 +1,16 @@
 import { type DB } from '../../db/client.js';
-import { type Theater, type TheaterConfig } from '../../types/scraper.js';
+import { type FailedMovie, type Theater, type TheaterConfig } from '../../types/scraper.js';
 import { type ProgressPublisher } from '../index.js';
+
+/** What scraping one theater's date gave, once its page was fetched. */
+export interface TheaterDateResult {
+  /** Movies saved with their showtimes. */
+  moviesCount: number;
+  showtimesCount: number;
+  /** Movies listed on the page: `moviesCount` plus the failed ones. */
+  moviesFound: number;
+  failedMovies: FailedMovie[];
+}
 
 export interface IScraperStrategy {
   readonly sourceName: string; // e.g., 'allocine'
@@ -12,5 +22,10 @@ export interface IScraperStrategy {
 
   // Core scraping actions
   loadTheaterMetadata(db: DB, theater: TheaterConfig): Promise<{ availableDates: string[]; theater: Theater }>;
-  scrapeTheater(db: DB, theater: TheaterConfig, date: string, movieDelayMs: number, progress?: ProgressPublisher): Promise<{ moviesCount: number; showtimesCount: number }>;
+  /**
+   * Scrapes one date of a theater. A movie that fails is reported in
+   * `failedMovies` and does not stop the others; rejects only when the date
+   * as a whole fails (page not fetched or not readable, rate limit).
+   */
+  scrapeTheater(db: DB, theater: TheaterConfig, date: string, movieDelayMs: number, progress?: ProgressPublisher): Promise<TheaterDateResult>;
 }
