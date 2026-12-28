@@ -211,7 +211,8 @@ kubectl -n allo-scrapper set image deploy/ics-web web=ghcr.io/phbassin/allo-scra
 kubectl -n allo-scrapper rollout status deploy/ics-web   # Ready = migrations applied
 ```
 
-Then run `kubectl apply -k deploy/k8s` as usual: it starts both scrapers again
+If `rollout status` fails, stop there and read the `ics-web` logs. Otherwise
+run `kubectl apply -k deploy/k8s` as usual: it starts both scrapers again
 (the manifests say `replicas: 1`). For the same reason, scaling them down is not
 enough without updating `ics-web` first.
 

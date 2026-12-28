@@ -666,14 +666,29 @@ in the admin: stopping a scraper cuts its run. Replace step 2 of the
 ```bash
 docker compose stop ics-scraper ics-scraper-cron
 docker compose pull
-docker compose up -d --wait ics-web   # returns once healthy = migrations applied
-docker compose up -d                  # starts the new scrapers
+# --wait returns once ics-web is healthy = migrations applied;
+# the last command starts the new scrapers.
+docker compose up -d --wait ics-web && docker compose up -d
 ```
 
+If `--wait` fails, leave the scrapers stopped and read
+`docker compose logs ics-web` first.
+
 If `.env` pins `IMAGE_TAG` to a version, change it after step 1, not before:
-step 1 would otherwise recreate the scrapers with the new image. With
-Watchtower, stop the two scrapers before the release is published, or make
-sure no scrape runs while it swaps the images.
+step 1 would otherwise recreate the scrapers with the new image.
+
+**With Watchtower**, which replaces all the images on its own, stop it **before
+the release is published**, and again right after step 1 (which starts it again
+if its config changed):
+
+```bash
+docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml --env-file .env stop watchtower
+```
+
+Then run the block above with the same `-f` and `--env-file` options; its last
+command starts Watchtower again. If Watchtower has already replaced the images,
+nothing is broken: check that `ics-web` is healthy, and start a new scrape if a
+report was affected.
 
 ### Rollback if Needed
 

@@ -204,10 +204,12 @@ changed env vars and compose changes: if one needs a value in `.env` (the
 script flags it), add it **before** applying. It makes no difference whether
 Watchtower has already swapped the image: both orders end in the same state.
 
-One exception: for the release that brings migration 028, no scrape may run
-until `ics-web` is healthy. See
+One exception: for the release that brings migration 028, run
+`dc stop watchtower` before the release is published, then follow
 [Update that brings migration 028](../docs/guides/deployment/production.md#update-that-brings-migration-028),
-with the `dc` alias below instead of `docker compose`.
+with the `dc` alias below instead of `docker compose`. If Watchtower has already
+replaced the images, check that `ics-web` is healthy and start a new scrape if a
+report was affected.
 
 The script is not updated by the release either. When a release changes it,
 refresh it from the tag first:
