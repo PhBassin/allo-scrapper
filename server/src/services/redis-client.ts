@@ -77,6 +77,7 @@ export class RedisClient {
    * the promise pending, so callers must bound their wait.
    */
   async runScript(script: string, keys: string[], args: (string | number)[]): Promise<unknown> {
+    if (this.publisher.status !== 'ready') throw new Error('Redis is not ready');
     return this.publisher.eval(script, keys.length, ...keys, ...args);
   }
 
