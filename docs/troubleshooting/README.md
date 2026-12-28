@@ -140,7 +140,7 @@ curl http://localhost:3000/api/health
 # Check authentication
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
+  -d '{"username":"admin","password":"<your-password>"}'
 ```
 
 ### Scraper Debugging
@@ -148,7 +148,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 # Login to get token
 TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Check scraper status (requires auth)
 curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/scraper/status

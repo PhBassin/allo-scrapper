@@ -190,17 +190,7 @@ Password: Xk8#mP2qLz7!nV5w
 
 **If missed:**
 
-```bash
-# Reset admin password manually
-docker compose exec ics-db psql -U postgres -d ics -c \
-  "UPDATE users SET password_hash = '\$2b\$10\$...' WHERE username='admin';"
-
-# Or use API to change password after login
-curl -X POST http://localhost:3000/api/auth/change-password \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"currentPassword":"old","newPassword":"new"}'
-```
+See [Log In as Admin](../getting-started/installation.md#1-log-in-as-admin) for where to look, and what to do if the password is lost.
 
 ---
 

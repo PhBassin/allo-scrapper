@@ -37,20 +37,21 @@ has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is pres
 **Solution:**
 
 ```bash
-# Check CORS_ORIGIN in .env
-cat .env | grep CORS_ORIGIN
+# Check ALLOWED_ORIGINS in .env
+grep ALLOWED_ORIGINS .env
 
-# Allow frontend origin (development)
-echo "CORS_ORIGIN=http://localhost:5173" >> .env
+# Set it to the address shown in the browser, for example:
+#   server started by hand:  ALLOWED_ORIGINS=http://localhost:5173
+#   production:              ALLOWED_ORIGINS=https://app.example.com,https://www.example.com
+nano .env
 
-# Allow multiple origins (production)
-echo "CORS_ORIGIN=https://app.example.com,https://www.example.com" >> .env
-
-# Restart server
-docker compose restart ics-web
+# Apply it (a restart does not read .env again)
+docker compose up -d ics-web
 ```
 
-**Default:** `CORS_ORIGIN=http://localhost:5173` (Vite dev server)
+If you start the server by hand, change `server/.env` and restart the server instead.
+
+**Default:** `http://localhost:3000` in `docker-compose.yaml`; `http://localhost:5173` (Vite dev server) if the server gets no value. `npm run dev` always allows the Vite dev server.
 
 ---
 
@@ -79,7 +80,7 @@ curl -X OPTIONS http://localhost:3000/api/theaters \
 # Access-Control-Allow-Credentials: true
 ```
 
-**Solution:** CORS middleware handles OPTIONS automatically. Check `CORS_ORIGIN` is set correctly.
+**Solution:** CORS middleware handles OPTIONS automatically. Check `ALLOWED_ORIGINS` is set correctly.
 
 ---
 
@@ -548,7 +549,7 @@ docker compose exec ics-web netstat -an | grep ESTABLISHED
 
 ```bash
 # CORS configuration
-CORS_ORIGIN=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:3000
 
 # Host/port binding
 HOST=0.0.0.0  # Listen on all interfaces (Docker default)

@@ -146,9 +146,7 @@ echo "SCRAPE_MOVIE_DELAY_MS=2000" >> .env     # 2 seconds
 # Restart server
 docker compose restart ics-web
 
-# Retry scrape after cooldown period
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer <token>"
+# Retry after the cooldown period: Admin → Theaters → "Scraper tous les cinémas"
 ```
 
 **Phase 2 (Planned - Not Yet Implemented):**
