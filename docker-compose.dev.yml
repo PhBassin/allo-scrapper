@@ -42,10 +42,12 @@ services:
     # Give what the containers create in the mounted checkout to the checkout's owner,
     # or the host could not write there: the protocol package's dist/, and the empty
     # node_modules folders Docker makes as root to mount the volumes below. Those
-    # volumes hide the folders under /app, hence the second mount, /checkout.
+    # volumes hide the folders under /app, hence the second mount, /checkout; failing to
+    # give them back only prints a warning.
     # --no-save: install from package-lock.json without rewriting it.
     command: >-
-      sh -c "(cd /checkout && chown $$(stat -c %u:%g package.json) node_modules */node_modules packages/*/node_modules)
+      sh -c "(cd /checkout && chown -h $$(stat -c %u:%g package.json) node_modules */node_modules packages/*/node_modules
+      || echo 'WARNING: could not give the node_modules folders back to the owner of the checkout: npm may fail on the host')
       && npm install --legacy-peer-deps --no-save
       && npm run build --workspace=allo-scrapper-scraper-protocol
       && chown -R $$(stat -c %u:%g package.json) packages/scraper-protocol/dist
@@ -76,7 +78,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       REDIS_URL: redis://redis:6379
       # The dev client, plus whatever .env lists (LAN access)
-      ALLOWED_ORIGINS: http://localhost:${CLIENT_PORT:-5173}${ALLOWED_ORIGINS:+,${ALLOWED_ORIGINS}}
+      ALLOWED_ORIGINS: http://localhost:${CLIENT_PORT:-5173},http://127.0.0.1:${CLIENT_PORT:-5173}${ALLOWED_ORIGINS:+,${ALLOWED_ORIGINS}}
     depends_on:
       db:
         condition: service_healthy
