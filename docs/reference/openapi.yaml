@@ -3,23 +3,28 @@ info:
   title: Allo-Scrapper REST API
   description: |
     Theater showtime aggregator API for scraping and managing theater data.
-    
+
     **Authentication**: All protected endpoints require a JWT token in the `Authorization: Bearer <token>` header.
-    
-    **CSRF token**: Every write request (POST, PUT, DELETE) except the login also needs the CSRF token
+
+    **CSRF token**: Every write request (POST, PUT, DELETE) except login, refresh and logout also needs the CSRF token
     set by the login, even with a Bearer token: send the `csrf_token` cookie back, and repeat its value
     in the `X-CSRF-Token` header. Without them, the answer is a 403.
-    
-    **Response format**: JSON responses are wrapped: `{"success": true, "data": ...}` on success,
+
+    **Origin**: Under `/auth`, every POST needs an `Origin` header listed in `ALLOWED_ORIGINS`. A browser sets it by itself.
+
+    **Response format**: JSON responses, except `/health`, are wrapped: `{"success": true, "data": ...}` on success,
     `{"success": false, "error": "..."}` on error. A 204 has no body.
-    
+    Any endpoint can answer 500 on an unexpected error.
+
     **Rate Limiting**: Default limits, which an administrator can change:
     - All endpoints together: 100 requests per 15 minutes, per IP
     - Login, session refresh and password change together: 5 failed requests per 15 minutes, per IP
     - Theaters and movies (GET): 100 requests per 15 minutes, per IP
-    - Scraper trigger and status: 10 requests per 15 minutes, per user
+    - Scraper trigger, resume, status and progress: 10 requests per 15 minutes, per user
+    - User creation: 3 requests per hour, per IP
+    - Health check: 10 requests per minute, per IP, not counted in the first limit
     - Other endpoints that need a login: 60 requests per 15 minutes, per user, all together
-    
+
     Any endpoint can therefore answer 429, usually with a plain text body. See `docs/reference/api/rate-limiting.md`.
   version: 3.0.0
   contact:
@@ -41,25 +46,56 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT token obtained from /auth/login
+      description: Access token returned by /auth/login. Its `access_token` cookie is accepted too, and wins if both are sent.
+
     CsrfHeader:
       type: apiKey
       in: header
       name: X-CSRF-Token
       description: Value of the `csrf_token` cookie set by /auth/login
+
     CsrfCookie:
       type: apiKey
       in: cookie
       name: csrf_token
       description: CSRF cookie set by /auth/login
 
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: Session cookie set by /auth/login (HttpOnly, sent to /api/auth only)
+
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Must be listed in `ALLOWED_ORIGINS`. A browser sets it by itself; a script must send it.
+      schema:
+        type: string
+        example: http://localhost:3000
+
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        example: 1
+
+    TheaterId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: C0072
+
   schemas:
-    # User & Auth
     LoginRequest:
       type: object
-      required:
-        - username
-        - password
+      required: [username, password]
       properties:
         username:
           type: string
@@ -67,20 +103,22 @@ components:
         password:
           type: string
           format: password
-          example: securepassword123
+          example: <your-password>
 
     LoginResponse:
       type: object
+      required: [token, user]
       properties:
         token:
           type: string
-          format: jwt
+          description: Access token (JWT)
           example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         user:
-          $ref: '#/components/schemas/User'
+          $ref: '#/components/schemas/SessionUser'
 
-    User:
+    SessionUser:
       type: object
+      required: [id, username, role_id, role_name, is_system_role, permissions]
       properties:
         id:
           type: integer
@@ -101,210 +139,808 @@ components:
           type: array
           items:
             type: string
-          example: [users:list, users:create, scraper:trigger]
+          example: ['users:list', 'users:create', 'scraper:trigger']
+
+    User:
+      type: object
+      required: [id, username, role_id, role_name, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        username:
+          type: string
+          example: admin
+        role_id:
+          type: integer
+          example: 1
+        role_name:
+          type: string
+          example: admin
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
 
     CreateUserRequest:
       type: object
-      required:
-        - username
-        - password
-        - role_id
+      required: [username, password, role_id]
       properties:
         username:
           type: string
+          pattern: ^[a-zA-Z0-9]{3,15}$
           example: newuser
         password:
-          type: string
-          format: password
-          example: securepassword123
+          allOf:
+            - $ref: '#/components/schemas/NewPassword'
         role_id:
           type: integer
           example: 2
 
-    # Theater
+    NewPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 128
+      description: Common passwords and the username itself are refused
+
     Theater:
       type: object
+      required: [id, name]
       properties:
         id:
           type: string
-          example: c12345
+          example: C0072
         name:
           type: string
-          example: UGC Ciné Cité Paris
+          example: UGC Ciné Cité Les Halles
+        address:
+          type: string
+          example: 7 Place de la Rotonde
+        postal_code:
+          type: string
+          example: '75001'
+        city:
+          type: string
+          example: Paris
+        image_url:
+          type: string
         url:
           type: string
-          example: https://www.allocine.fr/seance/salle_gen_csalle=C12345.html
-        source:
-          type: string
-          enum: [allocine, ugc, pathe]
-          example: allocine
-        created_at:
-          type: string
-          format: date-time
-          example: 2025-03-18T10:30:00Z
-        updated_at:
-          type: string
-          format: date-time
-          example: 2025-03-18T15:45:00Z
+          example: https://www.allocine.fr/seance/salle_gen_csalle=C0072.html
 
     CreateTheaterRequest:
       type: object
-      required:
-        - name
-        - url
-        - source
+      required: [url]
       properties:
-        name:
-          type: string
-          example: New Theater
         url:
           type: string
-          example: https://www.allocine.fr/seance/salle_gen_csalle=C99999.html
-        source:
+          maxLength: 2048
+          example: https://www.allocine.fr/seance/salle_gen_csalle=C0072.html
+        id:
           type: string
-          enum: [allocine, ugc, pathe]
-          example: allocine
+          maxLength: 20
+          pattern: ^[A-Za-z0-9]+$
+        name:
+          type: string
+          maxLength: 100
+      description: Send the URL alone, or the three fields together
 
-    # Movie
+    Showtime:
+      type: object
+      required: [id, movie_id, theater_id, date, time, datetime_iso, version, experiences, week_start]
+      properties:
+        id:
+          type: string
+        movie_id:
+          type: integer
+          example: 12345
+        theater_id:
+          type: string
+          example: C0072
+        date:
+          type: string
+          format: date
+          example: '2026-03-18'
+        time:
+          type: string
+          example: '19:30'
+        datetime_iso:
+          type: string
+          example: '2026-03-18T19:30:00'
+        version:
+          type: string
+          description: Empty when unknown
+          example: VOST
+        format:
+          type: string
+          example: 2D
+        experiences:
+          type: array
+          items:
+            type: string
+        week_start:
+          type: string
+          format: date
+          description: Wednesday that starts the cinema week
+          example: '2026-03-18'
+
     Movie:
       type: object
+      required: [id, title, genres, screenwriters, actors, source_url]
       properties:
         id:
           type: integer
           example: 12345
         title:
           type: string
-          example: Dune Part Two
-        release_date:
+          example: 'Dune : Deuxième Partie'
+        original_title:
           type: string
-          format: date
-          example: 2025-02-26
+          example: 'Dune: Part Two'
+        poster_url:
+          type: string
         duration_minutes:
           type: integer
           example: 166
+        release_date:
+          type: string
+          format: date
+          example: '2024-02-28'
+        rerelease_date:
+          type: string
+          format: date
         genres:
           type: array
           items:
             type: string
-          example: [Science-Fiction, Adventure, Drama]
-        synopsys:
+          example: [Science-Fiction, Aventure]
+        nationality:
           type: string
-          example: The second part of the epic adaptation...
+        director:
+          type: string
+        screenwriters:
+          type: array
+          items:
+            type: string
+        actors:
+          type: array
+          items:
+            type: string
+        synopsis:
+          type: string
+        certificate:
+          type: string
+        press_rating:
+          type: number
+          example: 4.1
+        audience_rating:
+          type: number
+          example: 4.4
+        source_url:
+          type: string
+        trailer_url:
+          type: string
 
-    # Schedule
-    Schedule:
+    MovieWithShowtimes:
       type: object
+      required: [id, title, genres, screenwriters, actors, source_url, theaters]
       properties:
         id:
           type: integer
-          example: 1
-        theater_id:
+          example: 12345
+        title:
           type: string
-          example: c12345
+          example: 'Dune : Deuxième Partie'
+        original_title:
+          type: string
+          example: 'Dune: Part Two'
+        poster_url:
+          type: string
+        duration_minutes:
+          type: integer
+          example: 166
+        release_date:
+          type: string
+          format: date
+          example: '2024-02-28'
+        rerelease_date:
+          type: string
+          format: date
+        genres:
+          type: array
+          items:
+            type: string
+          example: [Science-Fiction, Aventure]
+        nationality:
+          type: string
+        director:
+          type: string
+        screenwriters:
+          type: array
+          items:
+            type: string
+        actors:
+          type: array
+          items:
+            type: string
+        synopsis:
+          type: string
+        certificate:
+          type: string
+        press_rating:
+          type: number
+          example: 4.1
+        audience_rating:
+          type: number
+          example: 4.4
+        source_url:
+          type: string
+        trailer_url:
+          type: string
+        theaters:
+          type: array
+          items:
+            type: object
+            required: [id, name, showtimes]
+            properties:
+              id:
+                type: string
+                example: C0072
+              name:
+                type: string
+                example: UGC Ciné Cité Les Halles
+              address:
+                type: string
+                example: 7 Place de la Rotonde
+              postal_code:
+                type: string
+                example: '75001'
+              city:
+                type: string
+                example: Paris
+              image_url:
+                type: string
+              showtimes:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Showtime'
+          description: Theaters that show it this week, with their showtimes
+
+    ShowtimeWithMovie:
+      type: object
+      required: [id, movie_id, theater_id, date, time, datetime_iso, version, experiences, week_start, movie]
+      properties:
+        id:
+          type: string
         movie_id:
           type: integer
           example: 12345
+        theater_id:
+          type: string
+          example: C0072
+        date:
+          type: string
+          format: date
+          example: '2026-03-18'
+        time:
+          type: string
+          example: '19:30'
+        datetime_iso:
+          type: string
+          example: '2026-03-18T19:30:00'
+        version:
+          type: string
+          description: Empty when unknown
+          example: VOST
         format:
           type: string
-          enum: [2D, 3D, IMAX, 4DX]
           example: 2D
-        is_subtitle:
-          type: boolean
-          example: true
-        datetime:
+        experiences:
+          type: array
+          items:
+            type: string
+        week_start:
           type: string
-          format: date-time
-          example: 2025-03-20T19:30:00Z
-        price_cents:
-          type: integer
-          example: 1200
-        booking_url:
-          type: string
-          example: https://www.allocine.fr/booking/...
+          format: date
+          description: Wednesday that starts the cinema week
+          example: '2026-03-18'
+        movie:
+          $ref: '#/components/schemas/Movie'
 
-    # Report
     ScrapeReport:
       type: object
+      required: [id, started_at, status, trigger_type]
       properties:
         id:
           type: integer
           example: 42
+        started_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-03-18T10:45:00.000Z'
         status:
           type: string
           enum: [queued, running, success, partial_success, failed, rate_limited]
           example: success
-        triggerType:
+        trigger_type:
           type: string
-          enum: [manual, cron, api]
+          enum: [manual, cron]
           example: manual
-        created_at:
-          type: string
-          format: date-time
-          example: 2025-03-18T10:00:00Z
-        completed_at:
-          type: string
-          format: date-time
-          example: 2025-03-18T10:15:00Z
-        heartbeat_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: Last sign of life of the run; null while queued, and on older reports
-          example: 2025-03-18T10:14:45Z
         total_theaters:
           type: integer
+          nullable: true
           example: 50
         successful_theaters:
           type: integer
+          nullable: true
           example: 48
         failed_theaters:
           type: integer
+          nullable: true
           example: 2
         total_movies_scraped:
           type: integer
+          nullable: true
           example: 1245
         total_showtimes_scraped:
           type: integer
+          nullable: true
           example: 5432
         errors:
           type: array
           items:
             type: object
+            required: [theater_name, theater_id, error]
             properties:
               theater_name:
                 type: string
+                example: UGC Montparnasse
+              theater_id:
+                type: string
+                example: C0042
+              date:
+                type: string
+                format: date
+                example: '2026-03-18'
               error:
                 type: string
+                example: HTTP 503
               error_type:
                 type: string
                 enum: [http_429, http_5xx, http_4xx, network, parse, timeout, interrupted, lost]
+              http_status_code:
+                type: integer
+                example: 503
+          nullable: true
+        progress_log:
+          type: array
+          items:
+            type: object
+          nullable: true
+          description: Events of the run, as sent by /scraper/progress
+        schedule_id:
+          type: integer
+          nullable: true
+        heartbeat_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last sign of life of the run; null while queued, and on older reports
+          example: '2026-03-18T10:44:45.000Z'
+        parent_report_id:
+          type: integer
+          nullable: true
+          description: Report that this one resumes
+        resumed_by_report_id:
+          type: integer
+          nullable: true
+          description: Report that resumed this one. Absent from /scraper/status
 
-    # Settings
-    AppSettings:
+    ScrapeAttempt:
       type: object
+      required: [id, report_id, theater_id, theater_name, date, status, error_type, error_message, http_status_code, movies_scraped, showtimes_scraped, movies_found, failed_movies, attempted_at]
+      properties:
+        id:
+          type: integer
+          example: 2
+        report_id:
+          type: integer
+          example: 42
+        theater_id:
+          type: string
+          example: C0042
+        theater_name:
+          type: string
+          nullable: true
+          example: UGC Montparnasse
+        date:
+          type: string
+          format: date
+          example: '2026-03-18'
+        status:
+          type: string
+          enum: [pending, success, partial, failed, rate_limited, not_attempted]
+          example: success
+        error_type:
+          type: string
+          nullable: true
+        error_message:
+          type: string
+          nullable: true
+        http_status_code:
+          type: integer
+          nullable: true
+        movies_scraped:
+          type: integer
+          example: 5
+        showtimes_scraped:
+          type: integer
+          example: 15
+        movies_found:
+          type: integer
+          nullable: true
+          example: 5
+        failed_movies:
+          type: array
+          items:
+            type: object
+            required: [movie_id, title, error]
+            properties:
+              movie_id:
+                type: integer
+              title:
+                type: string
+              error:
+                type: string
+          nullable: true
+        attempted_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+
+    ScrapeSchedule:
+      type: object
+      required: [id, name, description, cron_expression, enabled, target_theaters, created_by, updated_by, created_at, updated_at, last_run_at, last_run_status]
       properties:
         id:
           type: integer
           example: 1
-        app_name:
+        name:
+          type: string
+          example: Weekly Wednesday Scrape
+        description:
+          type: string
+          nullable: true
+        cron_expression:
+          type: string
+          example: 0 3 * * 3
+        enabled:
+          type: boolean
+          example: true
+        target_theaters:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Theater IDs; null for all theaters
+        created_by:
+          type: integer
+          nullable: true
+        updated_by:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        last_run_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-03-18T10:30:00.000Z'
+        last_run_status:
+          type: string
+          nullable: true
+
+    FooterLink:
+      type: object
+      required: [label, url]
+      properties:
+        label:
+          type: string
+          example: Contact
+        url:
+          type: string
+          example: https://example.com/contact
+
+    PublicSettings:
+      type: object
+      required: [site_name, logo_base64, favicon_base64, color_primary, color_secondary, color_accent, color_background, color_surface, color_text_primary, color_text_secondary, color_success, color_error, font_primary, font_secondary, footer_text, footer_links]
+      properties:
+        site_name:
           type: string
           example: Allo-Scrapper
-        app_logo_url:
+        logo_base64:
           type: string
-          example: data:image/png;base64,...
-        primary_color:
+          nullable: true
+        favicon_base64:
           type: string
-          example: "#0066cc"
-        secondary_color:
+          nullable: true
+        color_primary:
           type: string
-          example: "#00cc99"
+          example: '#FECC00'
+        color_secondary:
+          type: string
+        color_accent:
+          type: string
+        color_background:
+          type: string
+        color_surface:
+          type: string
+        color_text_primary:
+          type: string
+        color_text_secondary:
+          type: string
+        color_success:
+          type: string
+        color_error:
+          type: string
+        font_primary:
+          type: string
+          example: Inter
+        font_secondary:
+          type: string
+          example: Roboto
         footer_text:
           type: string
-          example: "© 2025 Allo-Scrapper"
+          nullable: true
+        footer_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FooterLink'
 
-    # Role
+    AppSettings:
+      type: object
+      required: [id, site_name, logo_base64, favicon_base64, color_primary, color_secondary, color_accent, color_background, color_surface, color_text_primary, color_text_secondary, color_success, color_error, font_primary, font_secondary, footer_text, footer_links, email_from_name, email_from_address, updated_at, updated_by]
+      properties:
+        id:
+          type: integer
+          example: 1
+        site_name:
+          type: string
+          example: Allo-Scrapper
+        logo_base64:
+          type: string
+          nullable: true
+        favicon_base64:
+          type: string
+          nullable: true
+        color_primary:
+          type: string
+          example: '#FECC00'
+        color_secondary:
+          type: string
+        color_accent:
+          type: string
+        color_background:
+          type: string
+        color_surface:
+          type: string
+        color_text_primary:
+          type: string
+        color_text_secondary:
+          type: string
+        color_success:
+          type: string
+        color_error:
+          type: string
+        font_primary:
+          type: string
+          example: Inter
+        font_secondary:
+          type: string
+          example: Roboto
+        footer_text:
+          type: string
+          nullable: true
+        footer_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FooterLink'
+        email_from_name:
+          type: string
+          example: Allo-Scrapper
+        email_from_address:
+          type: string
+          example: no-reply@example.com
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        updated_by:
+          type: integer
+          nullable: true
+
+    AppSettingsUpdate:
+      type: object
+      properties:
+        site_name:
+          type: string
+          example: Allo-Scrapper
+          maxLength: 100
+        logo_base64:
+          type: string
+          nullable: true
+          description: Image as a data URI; compressed, 200 KB at most
+        favicon_base64:
+          type: string
+          nullable: true
+          description: Image as a data URI; compressed, 50 KB at most
+        color_primary:
+          type: string
+          example: '#FECC00'
+        color_secondary:
+          type: string
+        color_accent:
+          type: string
+        color_background:
+          type: string
+        color_surface:
+          type: string
+        color_text_primary:
+          type: string
+        color_text_secondary:
+          type: string
+        color_success:
+          type: string
+        color_error:
+          type: string
+        font_primary:
+          type: string
+          example: Inter
+        font_secondary:
+          type: string
+          example: Roboto
+        footer_text:
+          type: string
+          nullable: true
+          maxLength: 500
+        footer_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FooterLink'
+          description: Only http, https, mailto and tel links
+        email_from_name:
+          type: string
+          example: Allo-Scrapper
+          maxLength: 100
+        email_from_address:
+          type: string
+          example: no-reply@example.com
+          maxLength: 255
+
+    AppSettingsExport:
+      type: object
+      required: [version, settings]
+      properties:
+        version:
+          type: string
+          enum: ['1.0']
+        exported_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        settings:
+          type: object
+          required: [site_name, color_primary, color_secondary, color_accent, color_background, color_surface, color_text_primary, color_text_secondary, color_success, color_error, font_primary, font_secondary, email_from_name, email_from_address]
+          properties:
+            site_name:
+              type: string
+              example: Allo-Scrapper
+            logo_base64:
+              type: string
+              nullable: true
+            favicon_base64:
+              type: string
+              nullable: true
+            color_primary:
+              type: string
+              example: '#FECC00'
+            color_secondary:
+              type: string
+            color_accent:
+              type: string
+            color_background:
+              type: string
+            color_surface:
+              type: string
+            color_text_primary:
+              type: string
+            color_text_secondary:
+              type: string
+            color_success:
+              type: string
+            color_error:
+              type: string
+            font_primary:
+              type: string
+              example: Inter
+            font_secondary:
+              type: string
+              example: Roboto
+            footer_text:
+              type: string
+              nullable: true
+            footer_links:
+              type: array
+              items:
+                $ref: '#/components/schemas/FooterLink'
+            email_from_name:
+              type: string
+              example: Allo-Scrapper
+            email_from_address:
+              type: string
+              example: no-reply@example.com
+
+    Permission:
+      type: object
+      required: [id, name, description, category, created_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: users:list
+        description:
+          type: string
+          nullable: true
+        category:
+          type: string
+          example: users
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+
+    PermissionCategory:
+      type: object
+      required: [id, category_key, label_en, label_fr, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          example: 1
+        category_key:
+          type: string
+          example: users
+        label_en:
+          type: string
+          example: Users
+        label_fr:
+          type: string
+          example: Utilisateurs
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+
     Role:
       type: object
+      required: [id, name, description, is_system, created_at, permissions]
       properties:
         id:
           type: integer
@@ -314,104 +950,475 @@ components:
           example: admin
         description:
           type: string
-          example: Administrator with full access
+          nullable: true
         is_system:
           type: boolean
           example: true
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
         permissions:
           type: array
           items:
-            type: string
-          example: [users:list, users:create, scraper:trigger]
+            $ref: '#/components/schemas/Permission'
 
-    # System
-    SystemHealth:
+    Health:
       type: object
+      required: [status, database, timestamp, cached]
       properties:
         status:
           type: string
-          enum: [healthy, degraded, unhealthy]
+          enum: [healthy, unhealthy]
           example: healthy
         database:
           type: string
-          enum: [up, down]
-          example: up
-        redis:
+          enum: [connected, disconnected]
+          example: connected
+        timestamp:
           type: string
-          enum: [up, down]
-          example: up
-        uptime_seconds:
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        cached:
+          type: boolean
+          description: True when the result comes from the 5-second cache
+          example: false
+
+    SystemHealth:
+      type: object
+      required: [status, checks, scrapers, uptime]
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded]
+          description: '`degraded` when migrations are pending'
+          example: healthy
+        checks:
+          type: object
+          required: [database, migrations]
+          properties:
+            database:
+              type: boolean
+              example: true
+            migrations:
+              type: boolean
+              example: true
+        scrapers:
+          type: object
+          required: [activeJobs, lastScrapeTime, totalTheaters]
+          properties:
+            activeJobs:
+              type: integer
+              example: 0
+            lastScrapeTime:
+              type: string
+              format: date-time
+              nullable: true
+              example: '2026-03-18T10:30:00.000Z'
+            totalTheaters:
+              type: integer
+              example: 50
+        uptime:
           type: number
+          description: Seconds
           example: 86400
 
     SystemInfo:
       type: object
+      required: [app, server, database]
       properties:
-        version:
+        app:
+          type: object
+          required: [version, buildDate, environment, nodeVersion]
+          properties:
+            version:
+              type: string
+              example: 5.0.0
+            buildDate:
+              type: string
+              format: date-time
+              example: '2026-03-18T10:30:00.000Z'
+            environment:
+              type: string
+              example: production
+            nodeVersion:
+              type: string
+              example: v24.0.0
+        server:
+          type: object
+          required: [uptime, memoryUsage, platform, arch]
+          properties:
+            uptime:
+              type: number
+              description: Seconds
+              example: 86400
+            memoryUsage:
+              type: object
+              required: [heapUsed, heapTotal, rss]
+              properties:
+                heapUsed:
+                  type: string
+                  example: 45.23 MB
+                heapTotal:
+                  type: string
+                  example: 60.00 MB
+                rss:
+                  type: string
+                  example: 120.50 MB
+            platform:
+              type: string
+              example: linux
+            arch:
+              type: string
+              example: x64
+        database:
+          type: object
+          required: [size, tables, theaters, movies, showtimes]
+          properties:
+            size:
+              type: string
+              example: 15 MB
+            tables:
+              type: integer
+              example: 15
+            theaters:
+              type: integer
+              example: 50
+            movies:
+              type: integer
+              example: 1200
+            showtimes:
+              type: integer
+              example: 5432
+
+    Migrations:
+      type: object
+      required: [applied, pending, total]
+      properties:
+        applied:
+          type: array
+          items:
+            type: object
+            required: [version, appliedAt, status]
+            properties:
+              version:
+                type: string
+                example: 000_baseline.sql
+              appliedAt:
+                type: string
+                format: date-time
+                example: '2026-03-18T10:30:00.000Z'
+              status:
+                type: string
+                enum: [applied]
+        pending:
+          type: array
+          items:
+            type: object
+            required: [version, status]
+            properties:
+              version:
+                type: string
+              status:
+                type: string
+                enum: [pending]
+        total:
+          type: integer
+          example: 31
+
+    RateLimitConfig:
+      type: object
+      required: [windowMs, generalMax, authMax, registerMax, registerWindowMs, protectedMax, scraperMax, publicMax, healthMax, healthWindowMs]
+      properties:
+        windowMs:
+          type: integer
+          example: 900000
+        generalMax:
+          type: integer
+          example: 100
+        authMax:
+          type: integer
+          example: 5
+        registerMax:
+          type: integer
+          example: 3
+        registerWindowMs:
+          type: integer
+          example: 3600000
+        protectedMax:
+          type: integer
+          example: 60
+        scraperMax:
+          type: integer
+          example: 10
+        publicMax:
+          type: integer
+          example: 100
+        healthMax:
+          type: integer
+          example: 10
+        healthWindowMs:
+          type: integer
+          example: 60000
+
+    RateLimitUpdate:
+      type: object
+      properties:
+        windowMs:
+          type: integer
+          minimum: 60000
+          maximum: 3600000
+          example: 900000
+        generalMax:
+          type: integer
+          minimum: 10
+          maximum: 1000
+          example: 100
+        authMax:
+          type: integer
+          minimum: 3
+          maximum: 50
+          example: 5
+        registerMax:
+          type: integer
+          minimum: 1
+          maximum: 20
+          example: 3
+        registerWindowMs:
+          type: integer
+          minimum: 300000
+          maximum: 86400000
+          example: 3600000
+        protectedMax:
+          type: integer
+          minimum: 10
+          maximum: 500
+          example: 60
+        scraperMax:
+          type: integer
+          minimum: 5
+          maximum: 100
+          example: 10
+        publicMax:
+          type: integer
+          minimum: 20
+          maximum: 1000
+          example: 100
+        healthMax:
+          type: integer
+          minimum: 5
+          maximum: 100
+          example: 10
+        healthWindowMs:
+          type: integer
+          minimum: 60000
+          maximum: 60000
+          example: 60000
+      additionalProperties: false
+      description: Only the fields to change
+
+    RateLimitInfo:
+      type: object
+      required: [config, source, updatedAt, updatedBy, environment]
+      properties:
+        config:
+          $ref: '#/components/schemas/RateLimitConfig'
+        source:
           type: string
-          example: 3.0.0
-        node_version:
+          enum: [database, env, default]
+          example: database
+        updatedAt:
           type: string
-          example: 20.11.0
-        platform:
-          type: string
-          example: darwin
+          format: date-time
+          nullable: true
+          example: '2026-03-18T10:30:00.000Z'
+        updatedBy:
+          type: object
+          required: [id, username]
+          properties:
+            id:
+              type: integer
+              example: 1
+            username:
+              type: string
+              example: admin
+          nullable: true
         environment:
           type: string
-          enum: [development, production]
+          nullable: true
           example: production
 
-    # Response wrappers
+    RateLimitChange:
+      type: object
+      required: [config, source, updatedAt, updatedBy, environment, message]
+      properties:
+        config:
+          $ref: '#/components/schemas/RateLimitConfig'
+        source:
+          type: string
+          enum: [database, env, default]
+          example: database
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-03-18T10:30:00.000Z'
+        updatedBy:
+          type: object
+          required: [id, username]
+          properties:
+            id:
+              type: integer
+              example: 1
+            username:
+              type: string
+              example: admin
+          nullable: true
+        environment:
+          type: string
+          nullable: true
+          example: production
+        message:
+          type: string
+          example: Rate limits updated. Changes take effect immediately.
+
+    RateLimitAuditEntry:
+      type: object
+      required: [id, changed_at, changed_by, changed_by_username, changed_by_role, field_name, old_value, new_value, user_ip, user_agent]
+      properties:
+        id:
+          type: integer
+          example: 1
+        changed_at:
+          type: string
+          format: date-time
+          example: '2026-03-18T10:30:00.000Z'
+        changed_by:
+          type: integer
+          example: 1
+        changed_by_username:
+          type: string
+          example: admin
+        changed_by_role:
+          type: string
+          example: admin
+        field_name:
+          type: string
+          example: scraper_max
+        old_value:
+          type: string
+          example: '10'
+        new_value:
+          type: string
+          example: '5'
+        user_ip:
+          type: string
+          nullable: true
+        user_agent:
+          type: string
+          nullable: true
+
+    RateLimitConstraint:
+      type: object
+      required: [min, max, unit]
+      properties:
+        min:
+          type: integer
+          example: 10
+        max:
+          type: integer
+          example: 1000
+        unit:
+          type: string
+          enum: [requests, milliseconds]
+
     Success:
       type: object
-      required:
-        - success
-        - data
+      required: [success, data]
       properties:
         success:
           type: boolean
-          enum: [true]
+          enum:
+            - true
         data:
           description: Content of the response, described by each endpoint
 
     Error:
       type: object
-      required:
-        - success
-        - error
+      required: [success, error]
       properties:
         success:
           type: boolean
-          enum: [false]
+          enum:
+            - false
         error:
           type: string
           example: Role not found
+        details:
+          type: array
+          items:
+            type: object
+          description: Only on some errors
+        code:
+          type: string
+          description: Only on a refresh race, see /auth/refresh
+          example: REFRESH_RACE
 
   responses:
     UnauthorizedError:
-      description: Missing or invalid JWT token
+      description: Access token missing, invalid, expired or revoked
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Invalid or expired token.
+
     ForbiddenError:
-      description: Insufficient permissions, or CSRF token missing or invalid on a write request
+      description: Permission missing, or CSRF token missing or invalid on a write request
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Permission denied
+
+    CsrfError:
+      description: CSRF token missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: CSRF token missing or invalid.
+
+    OriginError:
+      description: The `Origin` is missing or not in `ALLOWED_ORIGINS`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Cross-origin request blocked.
+
     NotFoundError:
       description: Resource not found
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    ConflictError:
-      description: Resource already exists
+
+    ValidationError:
+      description: Invalid parameters or body; `error` says which
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
     TheaterConflictError:
       description: A theater with this ID already exists. Nothing is created, and no scrape is queued.
       content:
@@ -421,16 +1428,9 @@ components:
           example:
             success: false
             error: Theater with this ID already exists
-    ValidationError:
-      description: Invalid request parameters
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+
     TooManyRequestsError:
-      description: >-
-        Rate limit exceeded. `Retry-After` is sent by the general and the protected
-        limiters, not by the scraper limiter.
+      description: Rate limit exceeded. `Retry-After` is sent by the general and the protected limiters, not by the authentication, user creation, scraper and public ones.
       headers:
         Retry-After:
           description: Seconds to wait
@@ -453,8 +1453,10 @@ paths:
     post:
       summary: User Login
       tags: [Authentication]
+      description: Authenticate with username and password to receive an access token. No CSRF token needed.
       security: []
-      description: Authenticate with username and password to receive a JWT token
+      parameters:
+        - $ref: '#/components/parameters/Origin'
       requestBody:
         required: true
         content:
@@ -463,7 +1465,7 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Login successful
+          description: Login successful. Also sets the `access_token`, `refresh_token` and `csrf_token` cookies.
           content:
             application/json:
               schema:
@@ -485,13 +1487,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Invalid credentials
+        '403':
+          $ref: '#/components/responses/OriginError'
         '429':
-          description: >-
-            Refused by one of three limits: the general rate limiter, per IP (plain
-            message, with `Retry-After`); the authentication rate limiter, on the
-            failed requests of the IP to login, session refresh and password change
-            (plain message, without `Retry-After`); the login throttle, on the failed
-            logins of the account (JSON body, with `Retry-After`).
+          description: 'Refused by one of three limits: the general rate limiter, per IP (plain message, with `Retry-After`); the authentication rate limiter, on the failed requests of the IP to login, session refresh and password change (plain message, without `Retry-After`); the login throttle, on the failed logins of the account (JSON body, with `Retry-After`).'
           headers:
             Retry-After:
               description: Seconds to wait. Sent by the general rate limiter and the login throttle, not by the authentication rate limiter.
@@ -511,10 +1513,10 @@ paths:
               schema:
                 type: string
                 example: Too many requests, please try again later.
-      examples:
-        curl:
-          summary: Example cURL request
-          value: |
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
             curl -X POST http://localhost:3000/api/auth/login \
               -H "Origin: http://localhost:3000" \
               -H "Content-Type: application/json" \
@@ -522,9 +1524,9 @@ paths:
                 "username": "admin",
                 "password": "password123"
               }'
-        javascript:
-          summary: Example JavaScript request
-          value: |
+        - lang: JavaScript
+          label: JavaScript
+          source: |
             const response = await fetch('http://localhost:3000/api/auth/login', {
               method: 'POST',
               headers: {
@@ -539,31 +1541,180 @@ paths:
             });
             const { data: { token, user } } = await response.json();
 
+  /auth/refresh:
+    post:
+      summary: Refresh Session
+      tags: [Authentication]
+      description: Exchange the refresh token cookie for a new access token. No CSRF token needed.
+      security:
+        - RefreshCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: New access token. The three session cookies are renewed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: 'Refresh token missing, invalid, expired or revoked: the cookies are cleared. With the code `REFRESH_RACE`, a concurrent request has already refreshed the session: the cookies are kept, retry with the new ones.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/OriginError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /auth/logout:
+    post:
+      summary: Logout
+      tags: [Authentication]
+      description: Revoke the refresh token and clear the session cookies. No CSRF token needed.
+      security:
+        - RefreshCookie: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Logged out, even without a session
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [message]
+                        properties:
+                          message:
+                            type: string
+                            example: Logged out successfully
+        '403':
+          $ref: '#/components/responses/OriginError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /auth/me:
+    get:
+      summary: Get Current User
+      tags: [Authentication]
+      description: Check the current session. An `Origin` is not needed, but one that is sent must be in `ALLOWED_ORIGINS`.
+      responses:
+        '200':
+          description: User of the access token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [user]
+                        properties:
+                          user:
+                            type: object
+                            required: [id, username]
+                            properties:
+                              id:
+                                type: integer
+                                example: 1
+                              username:
+                                type: string
+                                example: admin
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/OriginError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /auth/change-password:
+    post:
+      summary: Change Own Password
+      tags: [Authentication]
+      description: Any logged-in user can change their own password.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  $ref: '#/components/schemas/NewPassword'
+      responses:
+        '200':
+          description: Password changed. All the sessions of the user are closed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [message]
+                        properties:
+                          message:
+                            type: string
+                            example: Password changed successfully
+        '400':
+          description: A password is missing, or the new one is refused
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Not logged in, or current password incorrect
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Current password is incorrect
+        '403':
+          description: Origin not allowed, or CSRF token missing or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
   /theaters:
     get:
       summary: List All Theaters
       tags: [Theaters]
+      description: Get all theaters. There is no pagination and no filter.
       security: []
-      description: Get list of all theaters with pagination
-      parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-        - name: search
-          in: query
-          schema:
-            type: string
-          description: Search theater name
       responses:
         '200':
-          description: Theaters list
+          description: All theaters, by name
           content:
             application/json:
               schema:
@@ -575,14 +1726,16 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/Theater'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     post:
       summary: Create Theater
       tags: [Theaters]
+      description: Requires the `theaters:create` permission. With `url` alone, the ID is read from the URL and a scrape is queued to fill in the rest. With `id`, `name` and `url`, the theater is only added.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Add a new theater to the system (requires `theaters:create` permission)
       requestBody:
         required: true
         content:
@@ -591,38 +1744,7 @@ paths:
               $ref: '#/components/schemas/CreateTheaterRequest'
       responses:
         '201':
-          description: Theater created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/Theater'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '409':
-          $ref: '#/components/responses/TheaterConflictError'
-
-  /theaters/{id}:
-    get:
-      summary: Get Theater Details
-      tags: [Theaters]
-      security: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            example: c12345
-      responses:
-        '200':
-          description: Showtimes of the theater for the current week
+          description: Theater created. With the URL alone, only `id`, `name` and `url` are known yet, and `name` is the ID until the scrape ends.
           content:
             application/json:
               schema:
@@ -632,29 +1754,69 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [id, name, url]
+                        properties:
+                          id:
+                            type: string
+                            example: C0072
+                          name:
+                            type: string
+                            example: C0072
+                          url:
+                            type: string
+                            example: https://www.allocine.fr/seance/salle_gen_csalle=C0072.html
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/TheaterConflictError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /theaters/{id}:
+    get:
+      summary: Get Theater Showtimes
+      tags: [Theaters]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TheaterId'
+      responses:
+        '200':
+          description: Showtimes of the theater for the current week; empty if the theater does not exist
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [showtimes, weekStart]
                         properties:
                           showtimes:
                             type: array
                             items:
-                              type: object
+                              $ref: '#/components/schemas/ShowtimeWithMovie'
                           weekStart:
                             type: string
                             format: date
-        '404':
-          $ref: '#/components/responses/NotFoundError'
+                            example: '2026-03-18'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     put:
       summary: Update Theater
       tags: [Theaters]
+      description: Requires the `theaters:update` permission. At least one field is needed.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+        - $ref: '#/components/parameters/TheaterId'
       requestBody:
         required: true
         content:
@@ -664,8 +1826,20 @@ paths:
               properties:
                 name:
                   type: string
+                  maxLength: 100
                 url:
                   type: string
+                  maxLength: 2048
+                address:
+                  type: string
+                  maxLength: 200
+                postal_code:
+                  type: string
+                  maxLength: 10
+                  pattern: ^[a-zA-Z0-9]*$
+                city:
+                  type: string
+                  maxLength: 100
       responses:
         '200':
           description: Theater updated
@@ -678,60 +1852,55 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Theater'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     delete:
       summary: Delete Theater
       tags: [Theaters]
+      description: Requires the `theaters:delete` permission.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
+        - $ref: '#/components/parameters/TheaterId'
       responses:
         '204':
-          description: Theater deleted
+          description: Theater deleted, with its showtimes
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /movies:
     get:
       summary: List Movies
       tags: [Movies]
+      description: Get the movies of the current week, or of one of its days. There is no pagination.
       security: []
-      description: Get movies with optional filtering and pagination
       parameters:
-        - name: page
+        - name: date
           in: query
-          schema:
-            type: integer
-            default: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-        - name: theater_id
-          in: query
+          description: Only this day of the current week
           schema:
             type: string
-          description: Filter by theater ID
+            format: date
+            example: '2026-03-18'
       responses:
         '200':
-          description: Movies list
+          description: Movies with their showtimes
           content:
             application/json:
               schema:
@@ -741,19 +1910,31 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [movies, weekStart]
                         properties:
                           movies:
                             type: array
                             items:
-                              $ref: '#/components/schemas/Movie'
+                              $ref: '#/components/schemas/MovieWithShowtimes'
                           weekStart:
                             type: string
                             format: date
+                            example: '2026-03-18'
+                          date:
+                            type: string
+                            format: date
+                            description: Only when the `date` parameter is sent
+                            example: '2026-03-18'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /movies/search:
     get:
       summary: Search Movies
       tags: [Movies]
+      description: Search in the title and the original title. Tolerates typing errors.
       security: []
       parameters:
         - name: q
@@ -761,10 +1942,12 @@ paths:
           required: true
           schema:
             type: string
-          description: Search query (title, genres, etc)
+            minLength: 2
+            maxLength: 100
+            example: dune
       responses:
         '200':
-          description: Search results
+          description: At most 10 movies, best match first
           content:
             application/json:
               schema:
@@ -774,6 +1957,7 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [movies, query]
                         properties:
                           movies:
                             type: array
@@ -781,6 +1965,11 @@ paths:
                               $ref: '#/components/schemas/Movie'
                           query:
                             type: string
+                            example: dune
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /movies/{id}:
     get:
@@ -788,14 +1977,10 @@ paths:
       tags: [Movies]
       security: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Movie details
+          description: Movie with its showtimes of the current week
           content:
             application/json:
               schema:
@@ -804,32 +1989,41 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/Movie'
+                        $ref: '#/components/schemas/MovieWithShowtimes'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /scraper/trigger:
     post:
       summary: Trigger Scraping
       tags: [Scraper]
+      description: Queue a scrape. Without `theaterId`, requires the `scraper:trigger` permission; with it, `scraper:trigger_single`. Without a body, all theaters are scraped.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Enqueue a scraping job to process all theaters (requires `scraper:trigger` permission)
       requestBody:
+        required: false
         content:
           application/json:
             schema:
               type: object
               properties:
-                triggerType:
+                theaterId:
                   type: string
-                  enum: [manual, api]
-                  default: manual
+                  description: Only this theater
+                  example: C0072
+                movieId:
+                  type: integer
+                  description: Only this movie
+                  example: 12345
       responses:
         '200':
-          description: Scraping job created
+          description: Scraping job queued
           content:
             application/json:
               schema:
@@ -839,26 +2033,124 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [reportId, message, queueDepth]
                         properties:
                           reportId:
                             type: integer
+                            example: 42
                           message:
                             type: string
                             example: Scrape job queued for microservice
                           queueDepth:
                             type: integer
+                            description: Number of jobs in the queue
+                            example: 1
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '404':
+          description: Theater not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: 'Theater not found: C9999'
         '429':
           $ref: '#/components/responses/TooManyRequestsError'
+
+  /scraper/resume/{reportId}:
+    post:
+      summary: Resume a Scrape
+      tags: [Scraper]
+      description: Requires the `scraper:trigger` permission. Scrapes again only what the report did not finish. A report can be resumed once.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 42
+      responses:
+        '200':
+          description: Resume job queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [reportId, parentReportId, pendingAttempts, message, queueDepth]
+                        properties:
+                          reportId:
+                            type: integer
+                            description: Report of the resume
+                            example: 43
+                          parentReportId:
+                            type: integer
+                            example: 42
+                          pendingAttempts:
+                            type: integer
+                            example: 12
+                          message:
+                            type: string
+                            example: Resume job queued for microservice
+                          queueDepth:
+                            type: integer
+                            description: Number of jobs in the queue
+                            example: 1
+        '400':
+          description: Invalid report ID, or nothing to resume
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: No pending attempts to resume
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: Already resumed (`details` gives the report), or still queued or running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Report already resumed
+                details:
+                  - resumedByReportId: 43
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          description: Redis does not answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Job queue unavailable
 
   /scraper/status:
     get:
       summary: Get Scraper Status
       tags: [Scraper]
-      security: []
+      description: Requires a login, but no permission.
       responses:
         '200':
           description: Scraper status
@@ -871,31 +2163,320 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [isRunning]
                         properties:
                           isRunning:
                             type: boolean
+                            description: Whether a report is queued or running
+                            example: false
                           latestReport:
-                            nullable: true
                             allOf:
                               - $ref: '#/components/schemas/ScrapeReport'
+                            description: Absent before the first scrape
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /scraper/progress:
+    get:
+      summary: Watch Scrape Progress
+      tags: [Scraper]
+      description: 'Server-Sent Events. The connection stays open, with a `: heartbeat` comment every 15 seconds.'
+      security: []
+      responses:
+        '200':
+          description: Stream of events, one JSON object per `data:` line, starting with the past events of the current scrape. The event types are listed in `docs/reference/api/scraper.md`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: 'data: {"type":"started","total_theaters":50,"total_dates":7}
+
+
+                  '
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /scraper/schedules:
+    get:
+      summary: List Schedules
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none.'
+      responses:
+        '200':
+          description: All schedules, by name
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ScrapeSchedule'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    post:
+      summary: Create Schedule
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none.'
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, cron_expression]
+              properties:
+                name:
+                  type: string
+                  example: Evening scrape
+                description:
+                  type: string
+                  nullable: true
+                cron_expression:
+                  type: string
+                  example: 0 20 * * *
+                enabled:
+                  type: boolean
+                  default: true
+                  example: true
+                target_theaters:
+                  type: array
+                  items:
+                    type: string
+                  nullable: true
+                  description: Theater IDs; null for all theaters
+      responses:
+        '201':
+          description: Schedule created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ScrapeSchedule'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /scraper/schedules/{id}:
+    get:
+      summary: Get Schedule
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none.'
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Schedule
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ScrapeSchedule'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    put:
+      summary: Update Schedule
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none. Only the fields sent are changed.'
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Evening scrape
+                description:
+                  type: string
+                  nullable: true
+                cron_expression:
+                  type: string
+                  example: 0 20 * * *
+                enabled:
+                  type: boolean
+                  example: true
+                target_theaters:
+                  type: array
+                  items:
+                    type: string
+                  nullable: true
+                  description: Theater IDs; null for all theaters
+      responses:
+        '200':
+          description: Schedule updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ScrapeSchedule'
+        '400':
+          description: Invalid schedule ID, or name already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Schedule name already exists
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    delete:
+      summary: Delete Schedule
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none.'
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Schedule deleted
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /scraper/schedules/{id}/trigger:
+    post:
+      summary: Run Schedule Now
+      tags: [Schedules]
+      description: 'Requires a login, but no permission: the server checks none. If the schedule targets several theaters, only the first one is scraped.'
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Scraping job queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [reportId, scheduleId, scheduleName, message, queueDepth]
+                        properties:
+                          reportId:
+                            type: integer
+                            example: 42
+                          scheduleId:
+                            type: integer
+                            example: 1
+                          scheduleName:
+                            type: string
+                            example: Weekly Wednesday Scrape
+                          message:
+                            type: string
+                            example: Schedule job queued for immediate execution
+                          queueDepth:
+                            type: integer
+                            description: Number of jobs in the queue
+                            example: 1
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/CsrfError'
+        '404':
+          description: Schedule not found, or its first theater does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /reports:
     get:
       summary: List Scrape Reports
       tags: [Reports]
-      description: Get the scraping reports, most recent first, with pagination (requires `reports:list` permission)
+      description: Get the scraping reports, most recent first. Requires the `reports:list` permission. Out-of-range values are corrected, not refused.
       parameters:
         - name: page
           in: query
           schema:
             type: integer
+            minimum: 1
             default: 1
         - name: pageSize
           in: query
           schema:
             type: integer
-            default: 20
+            minimum: 1
             maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, running, success, partial_success, failed, rate_limited]
+        - name: triggerType
+          in: query
+          schema:
+            type: string
+            enum: [manual, cron]
       responses:
         '200':
           description: Scrape reports
@@ -908,6 +2489,7 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, total, page, pageSize, totalPages]
                         properties:
                           items:
                             type: array
@@ -915,31 +2497,33 @@ paths:
                               $ref: '#/components/schemas/ScrapeReport'
                           total:
                             type: integer
+                            example: 150
                           page:
                             type: integer
+                            example: 1
                           pageSize:
                             type: integer
+                            example: 20
                           totalPages:
                             type: integer
+                            example: 8
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /reports/{id}:
     get:
       summary: Get Scrape Report
       tags: [Reports]
-      description: Get details of a specific scraping report (requires `reports:view` permission)
+      description: Requires the `reports:view` permission.
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Scrape report details
+          description: Scrape report
           content:
             application/json:
               schema:
@@ -949,19 +2533,86 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/ScrapeReport'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /reports/{id}/details:
+    get:
+      summary: Get Scrape Report Details
+      tags: [Reports]
+      description: Requires the `reports:view` permission.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Report with all its attempts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [report, attempts, summary, resumable_count]
+                        properties:
+                          report:
+                            $ref: '#/components/schemas/ScrapeReport'
+                          attempts:
+                            type: object
+                            additionalProperties:
+                              type: array
+                              items:
+                                $ref: '#/components/schemas/ScrapeAttempt'
+                            description: Attempts by theater ID
+                          summary:
+                            type: object
+                            required: [total_attempts, successful, partial, failed, rate_limited, not_attempted, pending]
+                            properties:
+                              total_attempts:
+                                type: integer
+                              successful:
+                                type: integer
+                              partial:
+                                type: integer
+                              failed:
+                                type: integer
+                              rate_limited:
+                                type: integer
+                              not_attempted:
+                                type: integer
+                              pending:
+                                type: integer
+                          resumable_count:
+                            type: integer
+                            description: Attempts that a resume would scrape again
+                            example: 12
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /settings:
     get:
       summary: Get Public Settings
       tags: [Settings]
+      description: Get the settings of the theme (name, images, colors, fonts, footer).
       security: []
-      description: Get public application settings (branding, colors, etc)
       responses:
         '200':
           description: Public settings
@@ -973,27 +2624,29 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/AppSettings'
+                        $ref: '#/components/schemas/PublicSettings'
+        '404':
+          description: No settings in the database
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     put:
       summary: Update Settings
       tags: [Settings]
+      description: Requires the `settings:update` permission. Only the fields sent are changed.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Update application settings (admin only, requires `settings:update` permission)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                app_name:
-                  type: string
-                primary_color:
-                  type: string
-                  format: color
+              $ref: '#/components/schemas/AppSettingsUpdate'
       responses:
         '200':
           description: Settings updated
@@ -1006,19 +2659,23 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/AppSettings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /settings/admin:
     get:
       summary: Get Full Settings
       tags: [Settings]
-      description: Get all application settings (admin only, requires `settings:read` permission)
+      description: Requires the `settings:read` permission.
       responses:
         '200':
-          description: Full settings
+          description: All settings, with the email ones
           content:
             application/json:
               schema:
@@ -1032,19 +2689,27 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '404':
+          description: No settings in the database
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /settings/reset:
     post:
       summary: Reset Settings to Defaults
       tags: [Settings]
+      description: Requires the `settings:reset` permission.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Restore default settings (admin only, requires `settings:reset` permission)
       responses:
         '200':
-          description: Settings reset
+          description: Default settings
           content:
             application/json:
               schema:
@@ -1058,16 +2723,21 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
-  /system/health:
-    get:
-      summary: System Health Check
-      tags: [System]
-      security: []
-      description: Check system health status (database, redis, etc)
+  /settings/export:
+    post:
+      summary: Export Settings
+      tags: [Settings]
+      description: Requires the `settings:export` permission.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       responses:
         '200':
-          description: System is healthy
+          description: 'Settings to keep as a backup: save the content of `data`'
           content:
             application/json:
               schema:
@@ -1076,44 +2746,321 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/SystemHealth'
-        '503':
-          description: System is unhealthy
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SystemHealth'
-
-  /system/info:
-    get:
-      summary: System Information
-      tags: [System]
-      description: Get system version and environment info (requires `system:info` permission)
-      responses:
-        '200':
-          description: System information
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/SystemInfo'
+                        $ref: '#/components/schemas/AppSettingsExport'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '404':
+          description: No settings in the database
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /settings/import:
+    post:
+      summary: Import Settings
+      tags: [Settings]
+      description: Requires the `settings:import` permission. The body is the content of `data` in the export.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppSettingsExport'
+      responses:
+        '200':
+          description: Settings after the import
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppSettings'
+        '400':
+          description: Wrong version or missing field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Invalid import data format
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /users:
+    get:
+      summary: List Users
+      tags: [Users]
+      description: Requires the `users:list` permission.
+      parameters:
+        - name: limit
+          in: query
+          description: More than 100 counts as 100
+          schema:
+            type: integer
+            minimum: 1
+            default: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Users, most recent first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    post:
+      summary: Create User
+      tags: [Users]
+      description: Requires the `users:create` permission. At most 3 creations per hour and per IP by default.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid field, unknown role, or username already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Username already exists
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /users/{id}:
+    get:
+      summary: Get User Details
+      tags: [Users]
+      description: Requires the `users:list` permission.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    delete:
+      summary: Delete User
+      tags: [Users]
+      description: Requires the `users:delete` permission.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: User deleted
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          description: Permission or CSRF token missing, own account, or last admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Cannot delete the last admin user
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /users/{id}/role:
+    put:
+      summary: Update User Role
+      tags: [Users]
+      description: Requires the `users:update` permission. The user's current access token is rejected at once (token version bumped); the web client refreshes it silently into the new role, without a re-login.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role_id]
+              properties:
+                role_id:
+                  type: integer
+                  example: 2
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid user ID, or unknown role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: 'Invalid role_id: role does not exist'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          description: Permission or CSRF token missing, or last admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Cannot demote the last admin user
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /users/{id}/reset-password:
+    post:
+      summary: Reset User Password
+      tags: [Users]
+      description: Requires the `users:update` permission. Sets the password chosen by the caller.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPassword]
+              properties:
+                newPassword:
+                  $ref: '#/components/schemas/NewPassword'
+      responses:
+        '200':
+          description: Password changed. All the sessions of the user are closed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [user]
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /roles:
     get:
       summary: List All Roles
       tags: [Roles]
-      description: Get list of all roles (requires `roles:list` permission)
+      description: Requires the `roles:list` permission.
       responses:
         '200':
-          description: Roles list
+          description: Roles with their permissions
           content:
             application/json:
               schema:
@@ -1129,34 +3076,32 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     post:
       summary: Create Role
       tags: [Roles]
+      description: Requires the `roles:create` permission. Its permissions are set with /roles/{id}/permissions.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Create a new custom role (requires `roles:create` permission)
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required:
-                - name
+              required: [name]
               properties:
                 name:
                   type: string
+                  example: Projectionist
                 description:
                   type: string
-                permissions:
-                  type: array
-                  items:
-                    type: string
       responses:
         '201':
-          description: Role created
+          description: Role created, without any permission
           content:
             application/json:
               schema:
@@ -1166,27 +3111,84 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Role'
+        '400':
+          description: Name missing or already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Role name already exists
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
-        '409':
-          $ref: '#/components/responses/ConflictError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /roles/permissions:
+    get:
+      summary: List Permissions
+      tags: [Roles]
+      description: Requires the `roles:list` permission.
+      responses:
+        '200':
+          description: All the permissions that a role can have
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Permission'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /roles/permission-categories:
+    get:
+      summary: List Permission Categories
+      tags: [Roles]
+      description: Requires the `roles:list` permission.
+      responses:
+        '200':
+          description: Labels of the categories, in English and French
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PermissionCategory'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
   /roles/{id}:
     get:
       summary: Get Role Details
       tags: [Roles]
-      description: Get details of a specific role (requires `roles:read` permission)
+      description: Requires the `roles:read` permission.
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Role details
+          description: Role with its permissions
           content:
             application/json:
               schema:
@@ -1196,26 +3198,26 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     put:
       summary: Update Role
       tags: [Roles]
+      description: Requires the `roles:update` permission. Changes the name and the description only.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Update role and permissions (requires `roles:update` permission)
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -1225,12 +3227,9 @@ paths:
               properties:
                 name:
                   type: string
+                  example: Projectionist
                 description:
                   type: string
-                permissions:
-                  type: array
-                  items:
-                    type: string
       responses:
         '200':
           description: Role updated
@@ -1243,153 +3242,90 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/ForbiddenError'
+          description: Permission or CSRF token missing, or system role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Cannot update a system role
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
     delete:
       summary: Delete Role
       tags: [Roles]
+      description: Requires the `roles:delete` permission.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Delete a custom role (requires `roles:delete` permission, cannot delete system roles)
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       responses:
         '204':
           description: Role deleted
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
-
-  /users:
-    get:
-      summary: List Users
-      tags: [Users]
-      description: Get list of users with pagination (requires `users:list` permission)
-      parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-      responses:
-        '200':
-          description: Users list
+          description: Permission or CSRF token missing, or system role
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/User'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-
-  /users/{id}:
-    get:
-      summary: Get User Details
-      tags: [Users]
-      description: Get details of a specific user (requires `users:read` permission)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      responses:
-        '200':
-          description: User details
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Cannot delete a system role
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: Users still have this role
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/User'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
-    delete:
-      summary: Delete User
-      tags: [Users]
-      security:
-        - BearerAuth: []
-          CsrfHeader: []
-          CsrfCookie: []
-      description: Delete a user account (requires `users:delete` permission, cannot delete last admin)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      responses:
-        '204':
-          description: User deleted
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Role is assigned to 2 user(s)
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
-  /users/{id}/role:
+  /roles/{id}/permissions:
     put:
-      summary: Update User Role
-      tags: [Users]
+      summary: Replace Role Permissions
+      tags: [Roles]
+      description: Requires the `roles:update` permission. The list replaces the current permissions.
       security:
         - BearerAuth: []
           CsrfHeader: []
           CsrfCookie: []
-      description: Change user's role (requires `users:update` permission). The user's current access token is rejected at once (token version bumped); the web client refreshes it silently into the new role, without a re-login.
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required:
-                - role_id
+              required: [permission_ids]
               properties:
-                role_id:
-                  type: integer
+                permission_ids:
+                  type: array
+                  items:
+                    type: integer
+                  example: [1, 2, 5]
       responses:
         '200':
-          description: User updated
+          description: Role updated
           content:
             application/json:
               schema:
@@ -1398,30 +3334,360 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/User'
+                        $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          description: Permission or CSRF token missing, or system role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Cannot update permissions of a system role
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /system/health:
+    get:
+      summary: System Health
+      tags: [System]
+      description: Requires the `system:health` permission. For probes, use /health.
+      responses:
+        '200':
+          description: Database, migrations and scraper status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SystemHealth'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /system/info:
+    get:
+      summary: System Information
+      tags: [System]
+      description: Requires the `system:info` permission.
+      responses:
+        '200':
+          description: Application, server and database information
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SystemInfo'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /system/migrations:
+    get:
+      summary: List Database Migrations
+      tags: [System]
+      description: Requires the `system:migrations` permission.
+      responses:
+        '200':
+          description: Applied and pending migrations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Migrations'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /admin/rate-limits:
+    get:
+      summary: Get Rate Limits
+      tags: [Rate Limits]
+      description: Requires the `ratelimits:read` permission.
+      responses:
+        '200':
+          description: Current limits and where they come from
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RateLimitInfo'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+    put:
+      summary: Update Rate Limits
+      tags: [Rate Limits]
+      description: Requires the `ratelimits:update` permission. Applied at once.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitUpdate'
+      responses:
+        '200':
+          description: All limits after the update. `updatedBy.username` is empty here.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RateLimitChange'
+        '400':
+          description: Unknown field, not a number, or out of range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: generalMax must be between 10 and 1000 requests
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /admin/rate-limits/reset:
+    post:
+      summary: Reset Rate Limits
+      tags: [Rate Limits]
+      description: Requires the `ratelimits:reset` permission.
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      responses:
+        '200':
+          description: Default limits. `updatedBy.username` is empty here.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RateLimitChange'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /admin/rate-limits/audit:
+    get:
+      summary: List Rate Limit Changes
+      tags: [Rate Limits]
+      description: Requires the `ratelimits:audit` permission. Out-of-range values are corrected, not refused.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: userId
+          in: query
+          description: Only the changes of this user
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Changes, most recent first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [logs, total, limit, offset]
+                        properties:
+                          logs:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/RateLimitAuditEntry'
+                          total:
+                            type: integer
+                            example: 3
+                          limit:
+                            type: integer
+                            example: 50
+                          offset:
+                            type: integer
+                            example: 0
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /admin/rate-limits/constraints:
+    get:
+      summary: Get Rate Limit Ranges
+      tags: [Rate Limits]
+      description: Requires the `ratelimits:read` permission.
+      responses:
+        '200':
+          description: Allowed range of each field
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        additionalProperties:
+                          $ref: '#/components/schemas/RateLimitConstraint'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /health:
+    get:
+      summary: Health Check
+      tags: [System]
+      description: For probes and load balancers. Checks the database; the result is cached for 5 seconds. The response is not wrapped in `data`.
+      security: []
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '429':
+          description: More than 10 requests per minute from this IP (by default)
+          headers:
+            Retry-After:
+              description: Seconds to wait
+              required: false
+              schema:
+                type: integer
+                minimum: 1
+                example: 600
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Too many health check requests
+        '503':
+          description: The database does not answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /theme.css:
+    get:
+      summary: Theme Stylesheet
+      tags: [Settings]
+      security: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          description: '`ETag` of the copy already held'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Stylesheet made from the settings
+          headers:
+            ETag:
+              description: Hash of the content
+              schema:
+                type: string
+          content:
+            text/css:
+              schema:
+                type: string
+                example: ':root { --color-primary: #FECC00; }'
+        '304':
+          description: Not modified
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
 
 tags:
   - name: Authentication
-    description: User authentication and registration
+    description: Login, session and own password
   - name: Theaters
     description: Theater management and information
   - name: Movies
     description: Movie catalog and details
   - name: Scraper
     description: Scraping jobs
+  - name: Schedules
+    description: Scheduled scrapes
   - name: Reports
     description: Scraping reports
   - name: Settings
-    description: Application settings and configuration
+    description: Application settings and theme
   - name: System
     description: System health and information
   - name: Roles
     description: Role and permission management
   - name: Users
     description: User account management
+  - name: Rate Limits
+    description: Rate limit configuration
