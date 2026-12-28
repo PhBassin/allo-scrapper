@@ -71,6 +71,7 @@ The repository uses GitHub Actions for automated:
    - Multi-platform build (linux/amd64)
    - Layer caching for faster builds
    - Runs automated tests (if configured)
+   - Starts each image and checks that it comes up before pushing it ([details](../../../.github/workflows/README.md#start-check-before-the-push))
 
 5. **Push to Registry**
    - Publishes to `ghcr.io/phbassin/allo-scrapper`
