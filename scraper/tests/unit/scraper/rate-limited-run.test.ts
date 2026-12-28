@@ -107,7 +107,7 @@ function rateLimitOnReflet() {
     if (theater.id === 'C0074' && date === DATES[0]) {
       throw new RateLimitError('HTTP 429 Too Many Requests', 429, 'https://example.com/74');
     }
-    return { moviesCount: 3, showtimesCount: 9 };
+    return { moviesCount: 3, showtimesCount: 9, moviesFound: 3, failedMovies: [] };
   });
 }
 
@@ -164,7 +164,7 @@ describe('a scheduled run rate-limited mid-way', () => {
       .filter(a => a.report_id === PARENT_REPORT_ID && a.status !== 'success')
       .map(({ theater_id, date }) => ({ theater_id, date }));
 
-    mockScrapeTheater.mockResolvedValue({ moviesCount: 3, showtimesCount: 9 });
+    mockScrapeTheater.mockResolvedValue({ moviesCount: 3, showtimesCount: 9, moviesFound: 3, failedMovies: [] });
     const summary = await runScraper(undefined, {
       reportId: RESUME_REPORT_ID,
       resumeMode: true,
@@ -179,6 +179,29 @@ describe('a scheduled run rate-limited mid-way', () => {
       'C0099@2026-03-11:success',
     ].sort());
     expect(status).toBe('success');
+  });
+});
+
+describe('a run where a movie fails', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.length = 0;
+    nextId = 1;
+  });
+
+  it('leaves one partial attempt and a partial_success report without a failed theater', async () => {
+    mockScrapeTheater.mockImplementation(async (_db: unknown, theater: { id: string }, date: string) =>
+      theater.id === 'C0074' && date === DATES[0]
+        ? { moviesCount: 2, showtimesCount: 5, moviesFound: 3, failedMovies: [{ movie_id: 7, title: 'Film', error: 'boom' }] }
+        : { moviesCount: 3, showtimesCount: 9, moviesFound: 3, failedMovies: [] }
+    );
+
+    const summary = await runScraper(undefined, { reportId: PARENT_REPORT_ID });
+    const status = await completeScrapeReport({} as never, PARENT_REPORT_ID, summary);
+
+    expect(pairsOf(PARENT_REPORT_ID).filter(pair => !pair.endsWith(':success'))).toEqual(['C0074@2026-03-10:partial']);
+    expect(status).toBe('partial_success');
+    expect(summary).toMatchObject({ successful_theaters: 3, failed_theaters: 0, total_movies: 17, total_showtimes: 50 });
   });
 });
 
@@ -238,7 +261,7 @@ describe('a resume run where a theater has no pending pair in the scrape window'
   });
 
   it('leaves that theater out of the run totals, progress and delays', async () => {
-    mockScrapeTheater.mockResolvedValue({ moviesCount: 3, showtimesCount: 9 });
+    mockScrapeTheater.mockResolvedValue({ moviesCount: 3, showtimesCount: 9, moviesFound: 3, failedMovies: [] });
     const events: Array<{ type: string; total_theaters?: number; theater_id?: string }> = [];
     const progress = { emit: vi.fn(async (event: { type: string }) => { events.push(event); }) };
     const pendingAttempts = [
