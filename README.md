@@ -166,20 +166,26 @@ Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, PT Sans, S
 # Using admin panel: Click "Export Configuration" button
 
 # Using API:
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}'
 
-curl -H "Authorization: Bearer $TOKEN" \
-  http://localhost:3000/api/settings/export > settings-backup.json
+# Read the CSRF token, required by every write request
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
+
+# Keep only "data": this is the format that the import expects
+curl -b cookies.txt -X POST -H "X-CSRF-Token: $CSRF" \
+  http://localhost:3000/api/settings/export | jq '.data' > settings-backup.json
 ```
 
 **Import Settings** (restore from backup):
 ```bash
 # Using admin panel: Click "Import Configuration" button and select JSON file
 
-# Using API:
-curl -X POST -H "Authorization: Bearer $TOKEN" \
+# Using API (log in and read the CSRF token as above):
+curl -b cookies.txt -X POST -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d @settings-backup.json \
   http://localhost:3000/api/settings/import

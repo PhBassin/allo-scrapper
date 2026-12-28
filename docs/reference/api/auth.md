@@ -37,8 +37,9 @@ All cookies are `Secure` unless `COOKIE_SECURE=false` (needed for plain-HTTP loc
 ### curl setup
 
 ```bash
-# Log in and keep the session cookies
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
 curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}'
 
