@@ -39,7 +39,11 @@ If no candidate is left, **stop** and say what blocks each one.
 
 ## 5. Announce it, then develop
 
-Say in one line which issue was picked and why, then follow the workflow in [CONTRIBUTING.md](../../CONTRIBUTING.md). The work ends with an open PR, ready or draft. Never merge it.
+Say in one line which issue was picked and why, then run the `issue-tdd-pipeline` skill with the issue number, **before creating a branch or writing any code**. Never develop the issue by hand in the current session: the skill runs the implementation, the review and the CI follow-up in separate steps.
+
+If the skill is not available, **stop** and say so.
+
+The workflow in [CONTRIBUTING.md](../../CONTRIBUTING.md) still applies to branches, commits and PRs. The work ends with an open PR, ready or draft. Never merge it.
 
 ### Resuming work
 

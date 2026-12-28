@@ -70,6 +70,10 @@ Default vocabulary — `needs-triage`, `needs-info`, `ready-for-agent`, `ready-f
 
 When asked to pick or continue with the next issue, follow `docs/agents/next-issue.md`: one issue at a time, only `ready-for-agent` issues, and a human merges.
 
+### Developing an issue
+
+To develop an issue, whether you picked it or the user named it, run the `issue-tdd-pipeline` skill with its number **before creating a branch or writing any code**. See step 5 of `docs/agents/next-issue.md`.
+
 ### Domain docs
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
