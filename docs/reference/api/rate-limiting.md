@@ -35,6 +35,7 @@ Allo-Scrapper uses **`express-rate-limit`** middleware to protect the API from a
 - **Standard headers**: `X-RateLimit-*` headers included in all responses
 - **Configurable**: All limits adjustable via environment variables
 - **Tiered limits**: Different limits for different endpoint types
+- **Per-account login throttle**: Failed logins are also counted per account, in Redis
 
 ### Strategy
 
@@ -125,6 +126,49 @@ export const generalLimiter = rateLimit({
 ```
 
 **Why this matters**: Legitimate users who forget their password aren't locked out after 5 total attempts, only after 5 consecutive failures.
+
+---
+
+### Login Throttle (per account)
+
+**Applies to**: `POST /api/auth/login`, after the authentication limiter
+
+**Purpose**: Slow down password guessing on one account, even from many IPs
+
+Source: `server/src/services/login-throttle.ts`. Domain term: see *Login throttle* in [CONTEXT.md](../../../CONTEXT.md).
+
+| Counted per | Threshold | Then | Env Variable |
+|-------------|-----------|------|--------------|
+| Account + IP | 5 failures | Wait 1 minute; each new failure doubles the delay (2, 4, 8, then 15 minutes at most) | `LOGIN_THROTTLE_IP_MAX` |
+| Account, all IPs | 50 failures in one hour | Wait until the hour that began with the first failure ends | `LOGIN_THROTTLE_ACCOUNT_MAX` |
+
+- **While blocked, even the right password is refused**, without being checked. Refused attempts are not counted, so retrying does not extend the delay.
+- **A successful login** clears the failures of that account + IP. The failures of the whole account stay, but the successful attempt is not one of them. Without a success, an IP's failures are forgotten one hour after the last one.
+- **The username** is compared without surrounding spaces and in lowercase. IPv6 addresses are grouped by subnet.
+- **Unknown usernames are counted too**, so the answer does not reveal whether an account exists.
+- **Counters live in Redis**: they survive a server restart and are shared by several servers.
+- **Without Redis, logins still work**: after at most one second the attempt goes on without the throttle, and the server logs a warning. The authentication limiter, in memory, still applies.
+
+A refused attempt gets a `429` with `Retry-After`, in seconds:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 60
+Content-Type: application/json; charset=utf-8
+
+{
+  "success": false,
+  "error": "Too many failed login attempts, please try again later."
+}
+```
+
+**With the authentication limiter**: that limiter runs first and counts the failures of an IP on *any* account. With the default settings it also stops an IP after 5 failures, for up to 15 minutes, so someone who mistypes their password usually meets it before the shorter delays above. A `429` from the throttle counts as a failure for that limiter. The throttle takes over when the guesses come from many IPs, after a server restart (which empties the limiter), or when `RATE_LIMIT_AUTH_MAX` is raised.
+
+**To unblock an account at once**, delete its counters. This clears the throttle of every account:
+
+```bash
+docker compose exec ics-redis sh -c "redis-cli --scan --pattern 'login-throttle:*' | xargs -r redis-cli del"
+```
 
 ---
 
@@ -269,6 +313,7 @@ When you exceed a rate limit, the API returns a **`429 Too Many Requests`** resp
 |----------|---------------|
 | General API | "Too many requests, please try again later." |
 | `/api/auth/login` | "Too many login attempts, please try again after 15 minutes." |
+| `/api/auth/login`, [login throttle](#login-throttle-per-account) | "Too many failed login attempts, please try again later." |
 | `POST /api/users` | "Too many requests, please try again later." |
 | `/api/scraper/trigger` | "Too many scrape requests, please try again later." |
 | Protected endpoints | "Too many requests to this resource, please try again later." |
@@ -347,6 +392,12 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # User creation window (1 hour)
 RATE_LIMIT_PROTECTED_MAX=60         # Protected endpoints
 RATE_LIMIT_SCRAPER_MAX=10           # Scraper trigger
 RATE_LIMIT_PUBLIC_MAX=100           # Public endpoints
+```
+
+**Login throttle** (environment only, not in Admin → Rate Limits):
+```bash
+LOGIN_THROTTLE_IP_MAX=5             # Failures per account + IP before a delay
+LOGIN_THROTTLE_ACCOUNT_MAX=50       # Failures per account and hour, all IPs
 ```
 
 ---

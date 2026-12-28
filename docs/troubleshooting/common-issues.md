@@ -476,6 +476,8 @@ Option 3: once logged in, raise the limit in **Admin → Rate Limits**. The valu
 
 **Note:** Successful logins do NOT count toward rate limit - only failed attempts.
 
+If the message is `Too many failed login attempts, please try again later.`, the account itself is throttled: neither a restart nor Admin → Rate Limits clears it. Wait for the delay in `Retry-After`, or [delete the counters](../reference/api/rate-limiting.md#login-throttle-per-account).
+
 ---
 
 ### Problem: Cannot change the first admin password
