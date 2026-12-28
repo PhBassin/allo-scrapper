@@ -187,6 +187,12 @@ Migrations are numbered sequentially and should be applied in order. Each migrat
 - Logged once via `logger.warn()` with prominent banner
 - Must be changed after first login
 
+### 030_set_null_on_user_deletion.sql
+**Issue:** #1411  
+**Description:** Lets a user be deleted when schedules, the settings, the rate limits or their history refer to them. Five foreign keys to `users(id)` become `ON DELETE SET NULL`: `app_settings.updated_by`, `scrape_schedules.created_by` and `updated_by`, `rate_limit_configs.updated_by` and `rate_limit_audit_log.changed_by`, which also becomes nullable. No row is changed or deleted by the migration.
+
+**Breaking Change:** No - but `changed_by` can now be null in the rate limit history; `changed_by_username` and `changed_by_role` are always set.
+
 ## 🛠️ Manual Migrations (Legacy Method)
 
 **Note:** With `AUTO_MIGRATE=true` (default), manual migrations are NOT needed. This section is for troubleshooting or when `AUTO_MIGRATE=false`.
@@ -284,6 +290,28 @@ BEGIN;
 DROP INDEX IF EXISTS idx_users_role;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users DROP COLUMN IF EXISTS role;
+COMMIT;
+```
+
+### 030_set_null_on_user_deletion.sql Rollback
+
+The constraint names below are PostgreSQL's default ones: check yours with `\d <table>`.
+
+```sql
+-- Rollback: Block again the deletion of a user that these rows refer to
+BEGIN;
+ALTER TABLE app_settings DROP CONSTRAINT app_settings_updated_by_fkey,
+  ADD CONSTRAINT app_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id);
+ALTER TABLE scrape_schedules DROP CONSTRAINT scrape_schedules_created_by_fkey,
+  ADD CONSTRAINT scrape_schedules_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id);
+ALTER TABLE scrape_schedules DROP CONSTRAINT scrape_schedules_updated_by_fkey,
+  ADD CONSTRAINT scrape_schedules_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id);
+ALTER TABLE rate_limit_configs DROP CONSTRAINT rate_limit_configs_updated_by_fkey,
+  ADD CONSTRAINT rate_limit_configs_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id);
+ALTER TABLE rate_limit_audit_log DROP CONSTRAINT rate_limit_audit_log_changed_by_fkey,
+  ADD CONSTRAINT rate_limit_audit_log_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES users(id);
+-- Fails if a user in the history was deleted since: then leave the column nullable
+ALTER TABLE rate_limit_audit_log ALTER COLUMN changed_by SET NOT NULL;
 COMMIT;
 ```
 

@@ -1295,6 +1295,8 @@ components:
           example: '2026-03-18T10:30:00.000Z'
         changed_by:
           type: integer
+          nullable: true
+          description: Null once the user is deleted; the name and the role stay
           example: 1
         changed_by_username:
           type: string

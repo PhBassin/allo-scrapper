@@ -19,6 +19,9 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { DB } from './index.js';
+import { UserService } from '../services/user-service.js';
+import { getRateLimitAuditLog } from './rate-limit-queries.js';
+import { getAllSchedules, getScheduleById, updateSchedule } from './schedule-queries.js';
 import { applyMigration, createSchemaTable, MIGRATION_LOCK_KEY, runMigrations } from './migrations.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
@@ -329,6 +332,151 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
       expect(await schemaSnapshot(client)).toEqual(schemaBefore);
       const dataAfter = await client.query('SELECT * FROM scrape_reports ORDER BY id');
       expect(dataAfter.rows).toEqual(dataBefore.rows);
+    });
+  });
+
+  describe('030: user deletion', () => {
+    const MIGRATION = '030_set_null_on_user_deletion.sql';
+    const SET_NULL_COLUMNS = [
+      'app_settings.updated_by',
+      'rate_limit_audit_log.changed_by',
+      'rate_limit_configs.updated_by',
+      'scrape_schedules.created_by',
+      'scrape_schedules.updated_by',
+    ];
+    const admin = { id: 1, username: 'admin' };
+
+    /** The foreign keys to users, as `table.column` -> ON DELETE rule. */
+    async function keysToUsers(client: pg.Client): Promise<Record<string, string>> {
+      const result = await client.query(`
+        SELECT c.conrelid::regclass || '.' || a.attname AS key, c.confdeltype
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid = 'users'::regclass`);
+      const rules: Record<string, string> = { a: 'NO ACTION', c: 'CASCADE', n: 'SET NULL' };
+      return Object.fromEntries(result.rows.map((r) => [r.key, rules[r.confdeltype]]));
+    }
+
+    /** What a user leaves behind: a schedule, the settings, the limits and their history. */
+    async function linkedUser(client: pg.Client): Promise<number> {
+      const { rows: [{ id }] } = await client.query(`
+        INSERT INTO users (username, password_hash, role_id)
+        VALUES ('alice', 'x', (SELECT id FROM roles WHERE name = 'operator')) RETURNING id`);
+      await client.query(
+        `INSERT INTO scrape_schedules (name, cron_expression, target_theaters, created_by, updated_by)
+         VALUES ('Nightly', '0 3 * * *', '["C0072"]', $1, $1)`, [id]);
+      await client.query('UPDATE app_settings SET updated_by = $1', [id]);
+      await client.query('UPDATE rate_limit_configs SET updated_by = $1, general_max = 150', [id]);
+      await client.query(
+        `INSERT INTO rate_limit_audit_log (changed_by, changed_by_username, changed_by_role, field_name, old_value, new_value)
+         VALUES ($1, 'alice', 'operator', 'general_max', '100', '150')`, [id]);
+      await client.query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, 'h', NOW() + INTERVAL '1 day')`, [id]);
+      return id;
+    }
+
+    async function linkedRows(client: pg.Client) {
+      const rows = async (sql: string) => (await client.query(sql)).rows;
+      return {
+        schedules: await rows('SELECT * FROM scrape_schedules ORDER BY id'),
+        settings: await rows('SELECT * FROM app_settings'),
+        limits: await rows('SELECT * FROM rate_limit_configs'),
+        history: await rows('SELECT * FROM rate_limit_audit_log ORDER BY id'),
+      };
+    }
+
+    /** A database at migration 029 with a user linked to every column. */
+    async function databaseAt029() {
+      const { client, db } = await emptyDatabase();
+      await createSchemaTable(db);
+      for (const file of (await migrationFiles()).filter((f) => f < '030')) {
+        await applyMigration(db, file);
+      }
+      return { client, db, userId: await linkedUser(client) };
+    }
+
+    it('changes the five keys that blocked a deletion, and only them', async () => {
+      const { client, db } = await databaseAt029();
+      const before = await keysToUsers(client);
+      expect(Object.keys(before).filter((key) => before[key] === 'NO ACTION').sort()).toEqual(SET_NULL_COLUMNS);
+
+      await runMigrations(db);
+
+      expect(await keysToUsers(client)).toEqual({
+        ...before,
+        ...Object.fromEntries(SET_NULL_COLUMNS.map((key) => [key, 'SET NULL'])),
+      });
+      expect(before['refresh_tokens.user_id']).toBe('CASCADE');
+    });
+
+    it('finds the keys whatever their names', async () => {
+      const { client, db } = await databaseAt029();
+      await client.query('ALTER TABLE scrape_schedules RENAME CONSTRAINT scrape_schedules_created_by_fkey TO old_name');
+
+      await runMigrations(db);
+
+      expect((await keysToUsers(client))['scrape_schedules.created_by']).toBe('SET NULL');
+    });
+
+    it('keeps the data of a database at 029', async () => {
+      const { client, db } = await databaseAt029();
+      const before = await linkedRows(client);
+
+      await runMigrations(db);
+
+      expect(await linkedRows(client)).toEqual(before);
+    });
+
+    it('re-applies as a no-op, with rows of a deleted user', async () => {
+      const { client, db, userId } = await databaseAt029();
+      await runMigrations(db);
+      await client.query('DELETE FROM users WHERE id = $1', [userId]);
+      const schemaBefore = await schemaSnapshot(client);
+      const dataBefore = await linkedRows(client);
+
+      await client.query(await fs.readFile(path.join(migrationsDir, MIGRATION), 'utf8'));
+
+      expect(await schemaSnapshot(client)).toEqual(schemaBefore);
+      expect(await linkedRows(client)).toEqual(dataBefore);
+    });
+
+    it('lets a linked user be deleted and keeps every row, with the name in the history', async () => {
+      const { client, db } = await emptyDatabase();
+      await runMigrations(db);
+      const userId = await linkedUser(client);
+      const before = await linkedRows(client);
+
+      await new UserService(db).deleteUser(userId, admin);
+
+      expect((await client.query('SELECT 1 FROM users WHERE id = $1', [userId])).rowCount).toBe(0);
+      expect((await client.query('SELECT 1 FROM refresh_tokens')).rowCount).toBe(0);
+      expect(await linkedRows(client)).toEqual({
+        schedules: before.schedules.map((row) =>
+          row.name === 'Nightly' ? { ...row, created_by: null, updated_by: null, updated_at: expect.any(Date) } : row),
+        settings: before.settings.map((row) => ({ ...row, updated_by: null })),
+        limits: before.limits.map((row) => ({ ...row, updated_by: null })),
+        history: before.history.map((row) => ({ ...row, changed_by: null })),
+      });
+      const { logs } = await getRateLimitAuditLog(db, { limit: 10, offset: 0 });
+      expect(logs).toEqual([
+        expect.objectContaining({ changed_by: null, changed_by_username: 'alice', changed_by_role: 'operator' }),
+      ]);
+    });
+
+    it('leaves the schedule of a deleted user usable', async () => {
+      const { client, db } = await emptyDatabase();
+      await runMigrations(db);
+      const userId = await linkedUser(client);
+      const { id } = (await getAllSchedules(db)).find((schedule) => schedule.name === 'Nightly')!;
+
+      await new UserService(db).deleteUser(userId, admin);
+
+      expect(await getScheduleById(db, id)).toMatchObject({
+        name: 'Nightly', cron_expression: '0 3 * * *', enabled: true, target_theaters: ['C0072'], created_by: null,
+      });
+      expect(await updateSchedule(db, id, { cron_expression: '0 4 * * *' }, admin.id)).toMatchObject({
+        cron_expression: '0 4 * * *', created_by: null, updated_by: admin.id,
+      });
     });
   });
 

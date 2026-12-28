@@ -11,7 +11,7 @@ export type { RateLimitConfigRow };
 export interface RateLimitAuditLogRow {
   id: number;
   changed_at: string;
-  changed_by: number;
+  changed_by: number | null;
   changed_by_username: string;
   changed_by_role: string;
   field_name: string;

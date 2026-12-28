@@ -663,7 +663,7 @@ Returns the current limits and where they come from.
 }
 ```
 
-`updatedBy` is `null` as long as nobody has changed the limits.
+`updatedBy` is `null` as long as nobody has changed the limits, or once the user who changed them last is deleted.
 
 **`source` values** (one for the whole configuration):
 - `database` — The `rate_limit_configs` row. This is the normal case, even if nobody has changed the default limits
@@ -812,6 +812,8 @@ Returns a paginated history of all rate limit changes, newest first. An update o
   }
 }
 ```
+
+When a user is deleted, their entries stay: `changed_by` becomes `null`, while `changed_by_username` and `changed_by_role` are kept. `userId` no longer finds them.
 
 `field_name` is the database column (`scraper_max`), not the API field (`scraperMax`).
 
