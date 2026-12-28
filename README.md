@@ -297,6 +297,9 @@ docker compose pull
 docker compose up -d
 ```
 
+If the update brings migration 028, start `ics-web` before the scrapers: see
+[Update that brings migration 028](./docs/guides/deployment/production.md#update-that-brings-migration-028).
+
 ### Option B: Building Locally
 
 If you want to build the Docker image from source:

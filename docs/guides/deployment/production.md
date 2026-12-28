@@ -981,6 +981,7 @@ docker compose exec ics-db psql -U postgres -d ics
 ./scripts/backup-production.sh --host localhost --user postgres
 
 # Update application (compose file, then images)
+# For the release with migration 028, see "Update that brings migration 028" above
 ./scripts/deploy-update.sh <vX.Y.Z> && docker compose pull && docker compose up -d
 ```
 
