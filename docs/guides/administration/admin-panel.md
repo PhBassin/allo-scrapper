@@ -45,7 +45,7 @@ The admin panel provides comprehensive control over:
 1. Navigate to the application homepage
 2. Click "Connexion" in the top-right corner
 3. Enter credentials. The first user is `admin`, with a random password logged once at the first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)
-4. Click "Login"
+4. Click "Sign In"
 
 ⚠️ **Security Alert**: Change this password immediately after the first login!
 
@@ -443,11 +443,7 @@ docker compose restart ics-web
 # Migrations auto-apply on startup if AUTO_MIGRATE=true (default)
 ```
 
-**Manual Migration** (if auto-migrate disabled):
-
-```bash
-docker compose exec ics-web npm run migrate
-```
+If you turned this off, set `AUTO_MIGRATE: "true"` again for `ics-web` in `docker-compose.yaml`, then [apply the change](../../getting-started/configuration.md#apply-a-change).
 
 ---
 

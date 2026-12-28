@@ -48,11 +48,11 @@ The white-label system allows you to completely customize your theater applicati
 ### Step 1: Login as Admin
 
 1. Navigate to your application homepage
-2. Click **"Login"** in the top-right corner
+2. Click **"Connexion"** in the top-right corner
 3. Enter admin credentials:
    - **Username**: `admin` (or your custom admin username)
    - **Password**: Your admin password (the first one is random: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin))
-4. Click **"Login"**
+4. Click **"Sign In"**
 
 > **⚠️ Security Note**: Change the first admin password immediately after first login!
 
