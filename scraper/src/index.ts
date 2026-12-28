@@ -73,7 +73,7 @@ export async function executeJob(job: ScrapeJob): Promise<void> {
     logger.warn(`[scraper] Could not update report ${job.reportId}:`, err);
   }
   if (!mayRun) {
-    logger.warn(`[scraper] Job ${job.reportId} skipped: it was lost, and its parent has been resumed since`);
+    logger.warn(`[scraper] Job ${job.reportId} skipped: it was lost, and its pairs are scraped by another report`);
     return;
   }
 

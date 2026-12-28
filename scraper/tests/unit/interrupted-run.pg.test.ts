@@ -6,7 +6,7 @@
  * They run only when SCRAPER_TEST_DATABASE_URL points at a server where the
  * test may create and drop databases (see db/theater-queries.pg.test.ts).
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { sweepOrphanReports } from 'allo-scrapper-scraper-protocol';
 import type { DB } from '../../src/db/client.js';
 import { createMigratedDatabase, type TestDatabase } from '../_helpers/pg-database.js';
@@ -253,6 +253,71 @@ describe.skipIf(!databaseUrl)('a run and its report (PostgreSQL)', () => {
       'C0002@2026-03-10:success', 'C0002@2026-03-11:success',
     ]);
     expect(await reportRow(id)).toMatchObject({ status: 'success', errors: [] });
+  });
+
+  describe('keeps a heartbeat between its dates', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Holds the run on a date while `check` looks at its report. */
+    async function duringADate(run: (id: number) => Promise<void>, id: number, check: () => Promise<void>) {
+      let checked: unknown;
+      scrapeTheater.mockImplementationOnce(async () => {
+        checked = await check().then(() => 'ok', (error: unknown) => error);
+        return SCRAPED;
+      });
+      await run(id);
+      expect(checked).toBe('ok');
+    }
+
+    const nextBeat = async (id: number) => {
+      vi.advanceTimersByTime(30_000);
+      await vi.waitFor(async () => expect(await reportRow(id)).toMatchObject({ status: 'running', alive: true }), 2_000);
+    };
+
+    it.each([['scrape', scrape], ['add_theater', addTheater]])('in a %s job', async (_type, run) => {
+      const id = await insertQueued();
+
+      await duringADate(run, id, async () => {
+        await goSilent(id);
+        await nextBeat(id);
+      });
+
+      expect(await reportRow(id)).toMatchObject({ status: 'success' });
+    });
+
+    it.each([['scrape', scrape], ['add_theater', addTheater]])(
+      'which opens the report of a live %s job swept by mistake again',
+      async (_type, run) => {
+        const id = await insertQueued();
+
+        await duringADate(run, id, async () => {
+          await goSilent(id);
+          await sweepOrphanReports(other);
+          expect(await reportRow(id)).toMatchObject({ status: 'failed' });
+          await nextBeat(id);
+          expect(await reportRow(id)).toMatchObject({ completed_at: null, errors: null });
+        });
+
+        expect(await reportRow(id)).toMatchObject({ status: 'success', errors: [] });
+      }
+    );
+
+    it('which sets its report running when the pickup could not', async () => {
+      const id = await insertQueued();
+      vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('db down'));
+
+      await duringADate(addTheater, id, async () => {
+        expect(await reportRow(id)).toMatchObject({ status: 'queued' });
+        await nextBeat(id);
+      });
+
+      expect(await reportRow(id)).toMatchObject({ status: 'success' });
+    });
   });
 
   it('is left alone by the sweep of another container while it is alive', async () => {

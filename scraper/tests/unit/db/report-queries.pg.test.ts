@@ -5,6 +5,7 @@
  * test may create and drop databases (see theater-queries.pg.test.ts).
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { sweepOrphanReports } from 'allo-scrapper-scraper-protocol';
 import { createScrapeReport, pickUpScrapeReport, touchHeartbeat } from '../../../src/db/report-queries.js';
 import type { DB } from '../../../src/db/client.js';
 import { createMigratedDatabase, type TestDatabase } from '../../_helpers/pg-database.js';
@@ -55,6 +56,26 @@ describe.skipIf(!databaseUrl)('scrape reports (PostgreSQL)', () => {
     return rows[0];
   }
 
+  /** Runs `write` on another connection, commits once `blocked` waits for its locks. */
+  async function whileWaiting<T>(write: () => Promise<unknown>, blocked: () => Promise<T>): Promise<T> {
+    const { client } = database;
+    await client.query('BEGIN');
+    let result: Promise<T>;
+    try {
+      await write();
+      result = blocked();
+      await vi.waitFor(async () => {
+        const waiting = await client.query(
+          `SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        );
+        expect(waiting.rowCount).toBe(1);
+      }, 5_000);
+    } finally {
+      await client.query('COMMIT');
+    }
+    return result;
+  }
+
   const RUNNING = { status: 'running', alive: true, completed_at: null, errors: null };
 
   it('creates the report of a cron or direct run as running, with a heartbeat', async () => {
@@ -64,20 +85,149 @@ describe.skipIf(!databaseUrl)('scrape reports (PostgreSQL)', () => {
   });
 
   describe('touchHeartbeat', () => {
-    it('refreshes a running report', async () => {
+    it('refreshes a running report with one query', async () => {
       const id = await insertReport('running');
+      const query = vi.fn(scraper.query);
+      const transaction = vi.fn(scraper.transaction);
 
-      await touchHeartbeat(scraper, id);
+      await touchHeartbeat({ query, transaction } as never, id);
 
       expect(await reportRow(id)).toMatchObject({ alive: true });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(transaction).not.toHaveBeenCalled();
     });
 
-    it.each(['queued', 'success', 'failed'])('leaves a %s report alone', async (status) => {
-      const id = await insertReport(status);
+    /** Closed by the sweep while its run is alive: its status was `status`. */
+    async function insertSwept(status: 'running' | 'queued', parent: number | null = null): Promise<number> {
+      const id = await insertReport(status, parent);
+      await sweepOrphanReports(scraper);
+      expect(await reportRow(id)).toMatchObject({ status: 'failed', completed_at: expect.any(Date) });
+      return id;
+    }
+
+    it('sets a report running when its pickup could not', async () => {
+      const id = await insertReport('queued');
 
       await touchHeartbeat(scraper, id);
 
-      expect(await reportRow(id)).toMatchObject({ status, heartbeat_at: null });
+      expect(await reportRow(id)).toMatchObject({ ...RUNNING, keeps_its_start: true });
+    });
+
+    it.each([['interrupted', 'running'], ['lost', 'queued']] as const)(
+      'opens again a report closed as %s by the sweep',
+      async (_case, status) => {
+        const id = await insertSwept(status);
+
+        await touchHeartbeat(scraper, id);
+
+        expect(await reportRow(id)).toMatchObject(RUNNING);
+      }
+    );
+
+    it("removes only the sweep's entry from the errors", async () => {
+      const id = await insertReport('running');
+      const own = { theater_name: 'Le Champo', error: 'HTTP 500', error_type: 'http_5xx' };
+      await database.client.query('UPDATE scrape_reports SET errors = $2 WHERE id = $1', [id, JSON.stringify([own])]);
+      await sweepOrphanReports(scraper);
+
+      await touchHeartbeat(scraper, id);
+
+      expect(await reportRow(id)).toMatchObject({ ...RUNNING, errors: [own] });
+    });
+
+    it.each(['success', 'partial_success', 'failed', 'rate_limited'])(
+      'leaves alone a report its own run ended as %s',
+      async (status) => {
+        const id = await insertReport(status);
+        await database.client.query(
+          'UPDATE scrape_reports SET completed_at = NOW(), errors = $2 WHERE id = $1',
+          [id, JSON.stringify([{ theater_name: 'System', theater_id: 'system', error: 'boom' }])]
+        );
+        const before = await reportRow(id);
+
+        await touchHeartbeat(scraper, id);
+
+        expect(await reportRow(id)).toEqual(before);
+      }
+    );
+
+    it('does nothing for a missing report', async () => {
+      await expect(touchHeartbeat(scraper, 999)).resolves.toBeUndefined();
+    });
+
+    it('does not open again a report its run ends at the same moment', async () => {
+      const id = await insertSwept('running');
+
+      await whileWaiting(
+        () => database.client.query(
+          `UPDATE scrape_reports SET status = 'success', completed_at = NOW(), errors = '[]' WHERE id = $1`, [id]
+        ),
+        () => touchHeartbeat(scraper, id)
+      );
+
+      expect(await reportRow(id)).toMatchObject({ status: 'success', errors: [], heartbeat_at: null });
+    });
+
+    describe('once its pairs were handed over', () => {
+      it.each(['queued', 'running', 'success'])('leaves a report resumed by a %s child closed', async (child) => {
+        const id = await insertSwept('running');
+        await insertReport(child, id);
+        const before = await reportRow(id);
+
+        await touchHeartbeat(scraper, id);
+
+        expect(await reportRow(id)).toEqual(before);
+      });
+
+      it('leaves a report closed when its parent has been resumed by another child', async () => {
+        const parent = await insertReport('failed');
+        const id = await insertSwept('queued', parent);
+        await insertReport('queued', parent);
+        const before = await reportRow(id);
+
+        await touchHeartbeat(scraper, id);
+
+        expect(await reportRow(id)).toEqual(before);
+      });
+
+      it('opens a report again when its only child resumed nothing', async () => {
+        const id = await insertSwept('running');
+        await insertSwept('queued', id);
+
+        await touchHeartbeat(scraper, id);
+
+        expect(await reportRow(id)).toMatchObject(RUNNING);
+      });
+
+      it('sees the child that a concurrent resume is creating', async () => {
+        const id = await insertSwept('running');
+
+        // What a resume does: it locks the report, then creates the child.
+        await whileWaiting(
+          async () => {
+            await database.client.query('SELECT id FROM scrape_reports WHERE id = $1 FOR UPDATE', [id]);
+            await insertReport('queued', id);
+          },
+          () => touchHeartbeat(scraper, id)
+        );
+
+        expect(await reportRow(id)).toMatchObject({ status: 'failed' });
+      });
+
+      it('sees the sibling that a concurrent resume of its parent is creating', async () => {
+        const parent = await insertReport('failed');
+        const id = await insertSwept('queued', parent);
+
+        await whileWaiting(
+          async () => {
+            await database.client.query('SELECT id FROM scrape_reports WHERE id = $1 FOR UPDATE', [parent]);
+            await insertReport('queued', parent);
+          },
+          () => touchHeartbeat(scraper, id)
+        );
+
+        expect(await reportRow(id)).toMatchObject({ status: 'failed' });
+      });
     });
   });
 
@@ -120,6 +270,15 @@ describe.skipIf(!databaseUrl)('scrape reports (PostgreSQL)', () => {
       }
     );
 
+    it('refuses a lost report whose parent turned out to be alive', async () => {
+      const parent = await insertReport('running');
+      const id = await insertLost(parent);
+
+      expect(await pickUpScrapeReport(scraper, id)).toBe(false);
+
+      expect(await reportRow(id)).toMatchObject({ status: 'failed' });
+    });
+
     it('runs only one of two lost children of a parent', async () => {
       const parent = await insertReport('failed');
       const first = await insertLost(parent);
@@ -147,23 +306,15 @@ describe.skipIf(!databaseUrl)('scrape reports (PostgreSQL)', () => {
       const id = await insertLost(parent);
 
       // What a resume does: it locks the parent, then creates the child.
-      const { client } = database;
-      await client.query('BEGIN');
-      await client.query('SELECT id FROM scrape_reports WHERE id = $1 FOR UPDATE', [parent]);
-      await insertReport('queued', parent);
-      const pickup = pickUpScrapeReport(scraper, id);
-      try {
-        await vi.waitFor(async () => {
-          const waiting = await client.query(
-            `SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
-          );
-          expect(waiting.rowCount).toBe(1);
-        }, 5_000);
-      } finally {
-        await client.query('COMMIT');
-      }
+      const picked = await whileWaiting(
+        async () => {
+          await database.client.query('SELECT id FROM scrape_reports WHERE id = $1 FOR UPDATE', [parent]);
+          await insertReport('queued', parent);
+        },
+        () => pickUpScrapeReport(scraper, id)
+      );
 
-      expect(await pickup).toBe(false);
+      expect(picked).toBe(false);
       expect(await reportRow(id)).toMatchObject({ status: 'failed' });
     });
   });

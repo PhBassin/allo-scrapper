@@ -34,6 +34,11 @@ const STALE_REPORT_SQL = `(
   OR (status = 'queued' AND started_at < NOW() - INTERVAL '1 hour')
 )`;
 
+/** SQL condition: this entry of a report's `errors` was written by the sweep. */
+export function sweepErrorSql(entry: string): string {
+  return `COALESCE(${entry}->>'error_type' IN ('${INTERRUPTED_ERROR_TYPE}', '${LOST_ERROR_TYPE}'), FALSE)`;
+}
+
 /**
  * SQL condition: the report of this table alias was closed by the sweep, not by
  * its own run, whose last write replaces the errors. It reads what only the
