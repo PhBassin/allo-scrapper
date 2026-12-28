@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FakeThrottleRedis, attempt, describeLoginThrottle } from '../test-utils/login-throttle.js';
-import { reserveLoginAttempt } from './login-throttle.js';
+import { RELEASE_SCRIPT, RESERVE_SCRIPT, reserveLoginAttempt } from './login-throttle.js';
+import { logger } from '../utils/logger.js';
 
 let redis: { runScript: FakeThrottleRedis['runScript'] };
 
@@ -84,5 +85,87 @@ describe('login throttle thresholds', () => {
   ])('LOGIN_THROTTLE_ACCOUNT_MAX=%j allows %i failures on one account', async (value, expected) => {
     vi.stubEnv('LOGIN_THROTTLE_ACCOUNT_MAX', value);
     expect(await countAllowed((i) => `198.51.100.${i}`)).toBe(expected);
+  });
+});
+
+describe('login throttle without a working Redis', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const settle = (promise: Promise<unknown>) => promise.then(() => 'let through', (error: Error) => error.message);
+  const warnings = () => vi.mocked(logger.warn).mock.calls;
+
+  it('lets the attempt through, with a warning, when Redis refuses the script', async () => {
+    redis = { runScript: vi.fn().mockRejectedValue(new Error('Redis is not ready')) };
+
+    expect(await settle(reserveLoginAttempt('admin', ip))).toBe('let through');
+    expect(warnings()).toHaveLength(1);
+    expect(JSON.stringify(warnings())).not.toContain('admin');
+  });
+
+  it('lets the attempt through after one second when Redis does not answer', async () => {
+    redis = { runScript: vi.fn(() => new Promise(() => {})) };
+    let outcome: string | undefined;
+    void settle(reserveLoginAttempt('admin', ip)).then((value) => (outcome = value));
+
+    await vi.advanceTimersByTimeAsync(900);
+    expect(outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(outcome).toBe('let through');
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('Connection is closed.'))],
+    ['stays silent', () => new Promise(() => {})],
+  ])('does not fail a successful login when its release %s', async (_label, release) => {
+    redis = {
+      runScript: vi.fn((script, ...rest) => (script === RELEASE_SCRIPT ? release() : fake.runScript(script, ...rest))),
+    };
+    const loginAttempt = await reserveLoginAttempt('admin', ip);
+
+    const outcome = settle(loginAttempt.succeeded());
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(await outcome).toBe('let through');
+    expect(warnings()).toHaveLength(1);
+  });
+
+  describe('when the reservation is answered too late', () => {
+    async function lateReservation(answer: number) {
+      let answerNow = () => {};
+      const runScript = vi.fn((script: string) =>
+        script === RESERVE_SCRIPT ? new Promise((resolve) => (answerNow = () => resolve(answer))) : Promise.resolve(0),
+      );
+      redis = { runScript };
+      const pending = reserveLoginAttempt('admin', ip);
+      await vi.advanceTimersByTimeAsync(1_100);
+      const loginAttempt = await pending;
+      const released = () => runScript.mock.calls.some(([script]) => script === RELEASE_SCRIPT);
+      return { loginAttempt, answerNow: () => answerNow(), released };
+    }
+
+    it('releases it then, without holding the login', async () => {
+      const { loginAttempt, answerNow, released } = await lateReservation(0);
+
+      await loginAttempt.succeeded();
+      expect(released()).toBe(false);
+
+      answerNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(released()).toBe(true);
+    });
+
+    it('releases nothing when it was refused: nothing was counted', async () => {
+      const { loginAttempt, answerNow, released } = await lateReservation(30_000);
+
+      await loginAttempt.succeeded();
+      answerNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(released()).toBe(false);
+    });
   });
 });
