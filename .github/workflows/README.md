@@ -27,6 +27,29 @@ This directory contains automated workflows for CI/CD and maintenance tasks.
   - `latest` — only for the default branch (`develop`); tracks continuous development
   - `stable` — only for `main` branch pushes and version tags (`v*`); tracks production-ready releases
 
+#### Start check before the push
+
+Each image, on each architecture, is started before its digest is pushed. The `build` job builds it, loads it into the runner's Docker and runs [`smoke-test-image.sh`](../scripts/smoke-test-image.sh); the push step then reuses the same build cache. If the check fails, the job fails: neither the digest nor a tag is published. Pull requests from forks are checked too.
+
+The script starts a throwaway PostgreSQL and Redis, then the image with the settings of `docker-compose.yaml`:
+
+- **web**: the container becomes healthy, `/api/health` reports the database connected, and the last migration of `migrations/` is applied.
+- **scraper**: the `consumer` and `cron` modes each serve `/metrics` and are still running a few seconds later. It does not scrape: the database stays empty, so logged errors about missing tables are expected.
+
+On failure it prints the container's state and logs. It removes everything it created, whatever the outcome.
+
+Run it locally (needs Docker; publishes no port on the host):
+
+```bash
+docker build -t allo-scrapper-web:local .
+bash .github/scripts/smoke-test-image.sh web allo-scrapper-web:local
+
+docker build -f Dockerfile.scraper -t allo-scrapper-scraper:local .
+bash .github/scripts/smoke-test-image.sh scraper allo-scrapper-scraper:local
+```
+
+Each container has 120 seconds to come up; set `SMOKE_TEST_TIMEOUT` (in seconds) to change it. Test a web image from the checkout it was built from: the expected migration is read there.
+
 #### Tag Strategy
 
 | Tag | Source | Use case |
