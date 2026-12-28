@@ -4,6 +4,7 @@ import * as reportQueries from '../db/report-queries.js';
 import * as attemptQueries from '../db/scrape-attempt-queries.js';
 import * as theaterQueries from '../db/theater-queries.js';
 import * as redisClient from './redis-client.js';
+import { sweepOrphans } from './orphan-sweep.js';
 import { progressTracker } from './progress-tracker.js';
 import { logger } from '../utils/logger.js';
 import { type DB } from '../db/index.js';
@@ -12,6 +13,7 @@ vi.mock('../db/report-queries.js');
 vi.mock('../db/scrape-attempt-queries.js');
 vi.mock('../db/theater-queries.js');
 vi.mock('./redis-client.js');
+vi.mock('./orphan-sweep.js');
 vi.mock('./progress-tracker.js', () => ({
   progressTracker: {
     reset: vi.fn(),
@@ -61,6 +63,20 @@ describe('ScraperService', () => {
       const result = await scraperService.getStatus();
       expect(result.isRunning).toBe(true);
       expect(result.latestReport?.id).toBe(1);
+    });
+
+    it('is running for a queued report, so that its progress panel is restored', async () => {
+      vi.mocked(reportQueries.getLatestScrapeReport).mockResolvedValue({ id: 1, status: 'queued' } as any);
+
+      expect((await scraperService.getStatus()).isRunning).toBe(true);
+    });
+
+    it('sweeps the orphan reports before reading the latest one', async () => {
+      await scraperService.getStatus();
+
+      const [sweep] = vi.mocked(sweepOrphans).mock.invocationCallOrder;
+      const [read] = vi.mocked(reportQueries.getLatestScrapeReport).mock.invocationCallOrder;
+      expect(sweep).toBeLessThan(read);
     });
 
     it('should return isRunning=false if no report', async () => {

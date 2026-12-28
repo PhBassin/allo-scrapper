@@ -4,6 +4,7 @@ import type { DB } from '../db/index.js';
 import { getScrapeReports, getScrapeReport } from '../db/report-queries.js';
 import type { ApiResponse, PaginatedResponse, GetReportsQuery } from '../types/api.js';
 import type { ScrapeReport } from '../db/report-queries.js';
+import { sweepOrphans } from '../services/orphan-sweep.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/permission.js';
 import { protectedLimiter } from '../middleware/rate-limit.js';
@@ -34,6 +35,7 @@ router.get('/', protectedLimiter, requireAuth, requirePermission('reports:list')
 
     const offset = (page - 1) * pageSize;
 
+    await sweepOrphans(db);
     const { reports, total } = await getScrapeReports(db, {
       limit: pageSize,
       offset,
@@ -72,6 +74,7 @@ router.get('/:id', protectedLimiter, requireAuth, requirePermission('reports:vie
       return next(new ValidationError('Invalid report ID'));
     }
 
+    await sweepOrphans(db);
     const report = await getScrapeReport(db, reportId);
 
     if (!report) {
@@ -98,6 +101,9 @@ router.get('/:id/details', protectedLimiter, requireAuth, requirePermission('rep
     if (isNaN(reportId)) {
       return next(new ValidationError('Invalid report ID'));
     }
+
+    // First, so that the report and its attempts below agree.
+    await sweepOrphans(db);
 
     // Fetch report and attempts concurrently (Promise.all)
     const [report, attempts] = await Promise.all([

@@ -9,6 +9,7 @@ import {
 } from '../db/report-queries.js';
 import { getPendingScrapeAttempts } from '../db/scrape-attempt-queries.js';
 import { getTheaters } from '../db/theater-queries.js';
+import { sweepOrphans } from './orphan-sweep.js';
 import type { DB } from '../db/index.js';
 import {
   ConflictError,
@@ -71,6 +72,8 @@ export class ScraperService {
       throw new ServiceUnavailableError('Job queue unavailable');
     }
 
+    // A dead run becomes resumable, and a lost child frees its parent.
+    await sweepOrphans(this.db);
     const { reportId, pendingAttempts } = await this.createResumeReport(parentReportId);
 
     // Reset stale events
@@ -114,8 +117,8 @@ export class ScraperService {
       if (resumedByReportId !== null) {
         throw new ConflictError('Report already resumed', [{ resumedByReportId }]);
       }
-      if (parent.status === 'running') {
-        throw new ConflictError('Report is still running');
+      if (parent.status === 'queued' || parent.status === 'running') {
+        throw new ConflictError(`Report is still ${parent.status}`);
       }
 
       const pendingAttempts = await getPendingScrapeAttempts(tx, parentReportId);
@@ -150,12 +153,14 @@ export class ScraperService {
   }
 
   /**
-   * Retrieves the current status of the scraper based on the latest report.
+   * Retrieves the current status of the scraper based on the latest report. A
+   * queued job counts as running: its progress is about to be published.
    */
   async getStatus() {
+    await sweepOrphans(this.db);
     const latestReport = await getLatestScrapeReport(this.db);
     return {
-      isRunning: latestReport?.status === 'running',
+      isRunning: latestReport?.status === 'queued' || latestReport?.status === 'running',
       latestReport,
     };
   }
