@@ -254,7 +254,7 @@ curl http://localhost:3000/api/reports?page=1 \
 
 **Phase 2 (Implemented - v4.2.0+):**
 - **Resume capability**: Retry only the theater/date combinations that weren't successfully scraped ✅
-- **Granular tracking**: Per-theater, per-date attempt status (success, failed, rate_limited, not_attempted) ✅
+- **Granular tracking**: Per-theater, per-date attempt status (success, partial, failed, rate_limited, not_attempted) ✅
 - **Parent-child reports**: Resumed scrapes link to original report via `parent_report_id` ✅
 - **UI integration**: Resume button appears on rate-limited reports in admin panel ✅
 
@@ -264,7 +264,7 @@ curl http://localhost:3000/api/reports?page=1 \
 2. **View details**: Admin clicks "View Details" to see per-theater/per-date breakdown
 3. **Click resume**: Admin clicks "Resume Scrape" button on rate-limited report
 4. **New report created**: System creates new report with `parent_report_id` linking to original
-5. **Selective retry**: Only attempts marked as `pending`, `failed`, `rate_limited`, or `not_attempted` are retried
+5. **Selective retry**: Only attempts marked as `partial`, `failed`, `rate_limited`, or `not_attempted` are retried
 6. **Success tracking**: Each attempt is tracked individually (prevents duplicate work)
 
 **Example Resume Usage:**
@@ -287,6 +287,7 @@ curl http://localhost:3000/api/reports/123/details \
     "summary": {
       "total": 21,
       "successful": 8,
+      "partial": 0,
       "failed": 0,
       "rate_limited": 1,
       "not_attempted": 12

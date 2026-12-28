@@ -273,9 +273,9 @@ POST /api/scraper/resume/:reportId
 **Permission:** `scraper:trigger`
 
 **Parameters:**
-- `reportId` (integer): ID of the parent report to resume. It must be finished, have at least one attempt in `failed`, `rate_limited` or `not_attempted`, and not have been resumed yet.
+- `reportId` (integer): ID of the parent report to resume. It must be finished, have at least one attempt in `partial`, `failed`, `rate_limited` or `not_attempted`, and not have been resumed yet.
 
-**Description:** Creates a child report that retries only the theater/date pairs the parent report left in `failed`, `rate_limited` or `not_attempted`. The child links to the parent via `parent_report_id`. A report is resumed **at most once**: to go on, resume the child, i.e. the last report of the chain.
+**Description:** Creates a child report that retries only the theater/date pairs the parent report left in `partial`, `failed`, `rate_limited` or `not_attempted`. The child links to the parent via `parent_report_id`. A report is resumed **at most once**: to go on, resume the child, i.e. the last report of the chain.
 
 **Response (200 — queued):**
 

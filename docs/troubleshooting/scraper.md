@@ -367,6 +367,7 @@ Invalid Allocine URL. Must be https://www.allocine.fr/...
 Error processing movie "Dune: Part Two": ...
 ```
 - **Logged** + **emitted** as `movie_failed` event
+- **Recorded** on the date's attempt, which ends `partial` instead of `success`: the report's page lists the failed movies, and a Resume scrapes the whole date again
 - **CONTINUES** to next movie
 - Theater scrape NOT aborted
 

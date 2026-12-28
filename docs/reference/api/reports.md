@@ -1,6 +1,6 @@
 # Reports API
 
-**Last updated:** December 27, 2026 | Status: Current ✅
+**Last updated:** December 28, 2026 | Status: Current ✅
 
 **Authentication:** All endpoints require authentication (Bearer token)
 
@@ -157,7 +157,7 @@ GET /api/reports/:id/details
     "attempts": {
       "C0042": [
         {
-          "id": 1,
+          "id": 2,
           "report_id": 123,
           "theater_id": "C0042",
           "theater_name": "UGC Montparnasse",
@@ -168,10 +168,12 @@ GET /api/reports/:id/details
           "http_status_code": null,
           "movies_scraped": 5,
           "showtimes_scraped": 15,
+          "movies_found": 5,
+          "failed_movies": null,
           "attempted_at": "2026-03-24T10:00:15.000Z"
         },
         {
-          "id": 2,
+          "id": 3,
           "report_id": 123,
           "theater_id": "C0042",
           "theater_name": "UGC Montparnasse",
@@ -182,19 +184,42 @@ GET /api/reports/:id/details
           "http_status_code": 429,
           "movies_scraped": 0,
           "showtimes_scraped": 0,
+          "movies_found": null,
+          "failed_movies": null,
           "attempted_at": "2026-03-24T10:00:17.000Z"
+        }
+      ],
+      "C0089": [
+        {
+          "id": 1,
+          "report_id": 123,
+          "theater_id": "C0089",
+          "theater_name": "Max Linder",
+          "date": "2026-03-25",
+          "status": "partial",
+          "error_type": null,
+          "error_message": null,
+          "http_status_code": null,
+          "movies_scraped": 12,
+          "showtimes_scraped": 40,
+          "movies_found": 13,
+          "failed_movies": [
+            { "movie_id": 12345, "title": "Playtime", "error": "Connection terminated unexpectedly" }
+          ],
+          "attempted_at": "2026-03-24T10:00:05.000Z"
         }
       ]
     },
     "summary": {
-      "total_attempts": 2,
+      "total_attempts": 3,
       "successful": 1,
+      "partial": 1,
       "failed": 0,
       "rate_limited": 1,
       "not_attempted": 0,
       "pending": 0
     },
-    "resumable_count": 1
+    "resumable_count": 2
   }
 }
 ```
@@ -204,14 +229,16 @@ GET /api/reports/:id/details
 - `attempts` - The report's scrape attempts, grouped by theater ID and sorted by date
   - `theater_name` - Theater name (`null` if the theater no longer exists)
   - `date` - Scrape date in YYYY-MM-DD format
-  - `status` - Attempt status (`pending`, `success`, `failed`, `rate_limited`, `not_attempted`)
+  - `status` - Attempt status (`pending`, `success`, `partial`, `failed`, `rate_limited`, `not_attempted`). `partial`: the date's page was fetched but at least one movie failed; `success`: every movie found was saved
   - `error_type`, `error_message`, `http_status_code` - Error details (`null` if none)
   - `movies_scraped`, `showtimes_scraped` - What the attempt collected
+  - `movies_found` - Movies found on the date's page (`null` if it was not fetched, or for attempts recorded before this field existed)
+  - `failed_movies` - For a `partial` attempt, the movies that failed, as `{ movie_id, title, error }`; `null` otherwise
   - `attempted_at` - When the attempt was recorded
 - `summary` - Number of attempts by status
   - `total_attempts` - Total number of theater/date pairs
-  - `successful`, `failed`, `rate_limited`, `not_attempted`, `pending` - Pairs in each status
-- `resumable_count` - Pairs a resume would retry (`failed`, `rate_limited` or `not_attempted`)
+  - `successful`, `partial`, `failed`, `rate_limited`, `not_attempted`, `pending` - Pairs in each status
+- `resumable_count` - Pairs a resume would retry (`partial`, `failed`, `rate_limited` or `not_attempted`). The whole date of a `partial` pair is scraped again
 
 **Response (404 — not found):**
 ```json
