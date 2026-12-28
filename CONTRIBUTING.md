@@ -171,7 +171,7 @@ A release reaches production as a new image, which Watchtower swaps in while kee
 - the env vars added, removed or whose default changed, and whether production must set them in `.env`;
 - the other changes to `docker-compose.yaml` and `deploy/docker-compose.prod.yml`.
 
-Find them with `git diff <last-tag>..develop -- docker-compose.yaml deploy/ .env.example`. Write "None" when the list is empty.
+Find them with `git diff <last-release>..develop -- docker-compose.yaml deploy/ .env.example`, where `<last-release>` is the last **published** GitHub release, not the last tag: a version whose images failed has a tag but was never released. Write "None" when the list is empty.
 
 The Kubernetes template in [`deploy/k8s/`](./deploy/k8s/README.md) pins its image tag and has no `deploy-update.sh`: operators deploy a release by taking that release's `deploy/k8s/` and re-applying it. So the release PR also:
 
@@ -182,8 +182,11 @@ The Kubernetes template in [`deploy/k8s/`](./deploy/k8s/README.md) pins its imag
 
 The **Version Tag & Release** workflow is red and links to the Docker build. The version commit and its tag exist, but there is no GitHub release and the `stable` git tag has not moved.
 
-- **Outage** (registry, npm, runner, build too long): open the red workflow run and choose **Re-run failed jobs**. It uses a build that succeeded in the meantime, waits for one in progress, or starts a new one, then publishes the release. Never choose **Re-run all jobs**: it creates one more version. Once a newer version is released, a failed one without images can no longer be finished: building it would move the `stable` image tag back.
-- **Real fault** (the code does not build, an image does not start): leave the failed version as it is. Run the **Sync main to develop** workflow by hand, so that `develop` has the failed version's number and changelog, then fix the fault on `develop` and open a new release PR. The new release gets the next version number, and its notes only list the changes made since the failed version: add the failed version's section of `CHANGELOG.md` to them by hand.
+- **Outage** (registry, npm, runner, build too long): open the red workflow run and choose **Re-run failed jobs**. It uses a build that succeeded in the meantime, waits for one in progress, or starts a new one, then publishes the release. Never choose **Re-run all jobs**: it creates one more version. Once a newer version is tagged, published or not, no build is started for the failed one: it could move the `stable` image tag back. Finish the newer version instead, and complete its notes as described below.
+- **Real fault** (the code does not build, an image does not start): leave the failed version as it is. Run the **Sync main to develop** workflow by hand, so that `develop` has the failed version's number and changelog, then fix the fault on `develop` and open a new release PR. The new release gets the next version number, but its notes only cover the changes made since the failed version. Edit them by hand once they are published:
+  - add the failed version's section of `CHANGELOG.md`;
+  - correct **Upgrade Notes**: breaking changes and number of new migrations since the last published release (`git diff --name-only <last-release>..<new-tag> -- migrations/`);
+  - make the **Full Changelog** link start from the last published release.
 
 ## Testing expectations
 
