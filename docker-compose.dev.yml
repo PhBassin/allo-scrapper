@@ -24,7 +24,13 @@ services:
     image: node:20-alpine
     container_name: allo-scrapper-server-dev
     working_dir: /app
-    command: sh -c "npm install --legacy-peer-deps && npm run dev --workspace=allo-scrapper-server"
+    # The protocol package is built into the mounted checkout: give its dist/ to the
+    # checkout's owner, or the host could not rebuild it.
+    command: >-
+      sh -c "npm install --legacy-peer-deps
+      && npm run build --workspace=allo-scrapper-scraper-protocol
+      && chown -R $$(stat -c %u:%g package.json) packages/scraper-protocol/dist
+      && npm run dev --workspace=allo-scrapper-server"
     volumes:
       - .:/app
       - /app/node_modules
