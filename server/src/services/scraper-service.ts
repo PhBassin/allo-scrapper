@@ -5,6 +5,7 @@ import {
   deleteUntouchedScrapeReport,
   getLatestScrapeReport,
   getResumeReportId,
+  hasReportInProgress,
   lockScrapeReport,
 } from '../db/report-queries.js';
 import { getPendingScrapeAttempts } from '../db/scrape-attempt-queries.js';
@@ -153,15 +154,16 @@ export class ScraperService {
   }
 
   /**
-   * Retrieves the current status of the scraper based on the latest report. A
-   * queued job counts as running: its progress is about to be published.
+   * Whether a scrape is under way, and the latest report. They can disagree: a
+   * short run started later may have finished first. A queued job counts as
+   * running: its progress is about to be published.
    */
   async getStatus() {
     await sweepOrphans(this.db);
-    const latestReport = await getLatestScrapeReport(this.db);
-    return {
-      isRunning: latestReport?.status === 'queued' || latestReport?.status === 'running',
-      latestReport,
-    };
+    const [isRunning, latestReport] = await Promise.all([
+      hasReportInProgress(this.db),
+      getLatestScrapeReport(this.db),
+    ]);
+    return { isRunning, latestReport };
   }
 }

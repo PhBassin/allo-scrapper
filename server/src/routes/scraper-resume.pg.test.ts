@@ -432,6 +432,20 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     }
   );
 
+  it.each([
+    [true, 'a report runs behind a more recent, finished one', ['running', 'success']],
+    [true, 'a report waits behind a more recent, finished one', ['queued', 'success']],
+    [false, 'every report is finished', ['partial_success', 'success']],
+    [false, 'there is no report', []],
+  ] as const)('answers isRunning %s when %s', async (isRunning, _case, statuses) => {
+    for (const status of statuses) await insertReport(status);
+
+    const { data } = (await request(app).get('/api/scraper/status')).body;
+
+    expect(data.isRunning).toBe(isRunning);
+    expect(data.latestReport?.status).toBe(statuses.at(-1));
+  });
+
   it('still counts a resume that ran to its end without anything to scrape', async () => {
     const parent = await insertResumableReport();
     const child = await insertReport('failed', parent);

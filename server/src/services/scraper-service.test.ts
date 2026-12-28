@@ -58,28 +58,25 @@ describe('ScraperService', () => {
   });
 
   describe('getStatus', () => {
-    it('should return status from latest report', async () => {
-      vi.mocked(reportQueries.getLatestScrapeReport).mockResolvedValue({ id: 1, status: 'running' } as any);
+    it('is running while any report is in progress, whatever the latest one says', async () => {
+      vi.mocked(reportQueries.hasReportInProgress).mockResolvedValue(true);
+      vi.mocked(reportQueries.getLatestScrapeReport).mockResolvedValue({ id: 1, status: 'success' } as any);
       const result = await scraperService.getStatus();
       expect(result.isRunning).toBe(true);
       expect(result.latestReport?.id).toBe(1);
     });
 
-    it('is running for a queued report, so that its progress panel is restored', async () => {
-      vi.mocked(reportQueries.getLatestScrapeReport).mockResolvedValue({ id: 1, status: 'queued' } as any);
-
-      expect((await scraperService.getStatus()).isRunning).toBe(true);
-    });
-
-    it('sweeps the orphan reports before reading the latest one', async () => {
+    it('sweeps the orphan reports before reading the others', async () => {
       await scraperService.getStatus();
 
       const [sweep] = vi.mocked(sweepOrphans).mock.invocationCallOrder;
       const [read] = vi.mocked(reportQueries.getLatestScrapeReport).mock.invocationCallOrder;
-      expect(sweep).toBeLessThan(read);
+      const [check] = vi.mocked(reportQueries.hasReportInProgress).mock.invocationCallOrder;
+      expect(sweep).toBeLessThan(Math.min(read, check));
     });
 
     it('should return isRunning=false if no report', async () => {
+      vi.mocked(reportQueries.hasReportInProgress).mockResolvedValue(false);
       vi.mocked(reportQueries.getLatestScrapeReport).mockResolvedValue(undefined);
       const result = await scraperService.getStatus();
       expect(result.isRunning).toBe(false);

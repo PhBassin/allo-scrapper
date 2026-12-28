@@ -172,6 +172,14 @@ export async function getLastCompletedScrapeAt(db: DB): Promise<Date | null> {
   return result.rows[0]?.last_scrape ?? null;
 }
 
+/** Whether a report is waiting for a scraper or being run, however recent the others are. */
+export async function hasReportInProgress(db: Pick<DB, 'query'>): Promise<boolean> {
+  const result = await db.query<{ in_progress: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM scrape_reports WHERE status IN ('queued', 'running')) AS in_progress`
+  );
+  return result.rows[0].in_progress;
+}
+
 // Get the most recent scrape report
 export async function getLatestScrapeReport(db: DB): Promise<ScrapeReport | undefined> {
   const result = await db.query<ScrapeReport>(
