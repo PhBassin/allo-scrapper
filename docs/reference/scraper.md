@@ -111,9 +111,10 @@ This endpoint reads all theaters from the database and overwrites `theaters.json
 
 The `server/src/config/` directory is volume-mounted in Docker, so changes made via the API are immediately visible on the host filesystem and can be committed to git.
 
-**Step 1 — Add via API** (smart URL-based add with auto-scrape):
+**Step 1 — Add via API** (smart URL-based add with auto-scrape). Log in first: see [curl setup](./api/auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
 ```bash
-curl -X POST http://localhost:3000/api/theaters \
+curl -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://www.allocine.fr/seance/salle_gen_csalle=CXXXX.html"}'
 ```
@@ -334,13 +335,14 @@ Events include:
 - `completed` - Scrape finished successfully
 - `failed` - Fatal error
 
-See [API.md - Watch Scrape Progress](./api/README.md#watch-scrape-progress-sse) for full event reference.
+See [Scraper API - Watch Scrape Progress](./api/scraper.md#watch-scrape-progress-sse) for full event reference.
 
 ### Scrape Reports
 
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 

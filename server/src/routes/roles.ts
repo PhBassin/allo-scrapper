@@ -1,4 +1,5 @@
 import { parseStrictInt } from '../utils/number.js';
+import { isUniqueViolation } from '../utils/pg-errors.js';
 import express from 'express';
 import type { DB } from '../db/index.js';
 import {
@@ -141,8 +142,8 @@ router.post(
 
       const response: ApiResponse = { success: true, data: role };
       res.status(201).json(response);
-    } catch (error: any) {
-      if (error.code === '23505' || error.message?.includes('duplicate key')) {
+    } catch (error) {
+      if (isUniqueViolation(error)) {
         return next(new ValidationError('Role name already exists'));
       }
       next(error);
@@ -184,6 +185,9 @@ router.put(
       const response: ApiResponse = { success: true, data: updatedRole };
       res.json(response);
     } catch (error) {
+      if (isUniqueViolation(error)) {
+        return next(new ValidationError('Role name already exists'));
+      }
       next(error);
     }
   }

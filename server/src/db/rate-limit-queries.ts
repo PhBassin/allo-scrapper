@@ -11,7 +11,7 @@ export type { RateLimitConfigRow };
 export interface RateLimitAuditLogRow {
   id: number;
   changed_at: string;
-  changed_by: number;
+  changed_by: number | null;
   changed_by_username: string;
   changed_by_role: string;
   field_name: string;
@@ -51,15 +51,13 @@ export async function updateRateLimits(
   userIp: string,
   userAgent: string
 ): Promise<RateLimitAuditInfo> {
-  // Start transaction for atomic update + audit log
-  await db.query('BEGIN');
-  
-  try {
+  // One transaction, on one connection, for the update and its audit log
+  return db.transaction(async (tx) => {
     // Get current values for audit log
-    const currentResult = await db.query<RateLimitConfigRow>(
+    const currentResult = await tx.query(
       'SELECT * FROM rate_limit_configs WHERE id = 1 FOR UPDATE'
     );
-    const current = currentResult.rows[0];
+    const current: RateLimitConfigRow = currentResult.rows[0];
     
     // Build dynamic UPDATE query
     const fields: string[] = [];
@@ -102,7 +100,6 @@ export async function updateRateLimits(
     }
     
     if (fields.length === 0) {
-      await db.query('ROLLBACK');
       return rowToConfig(current);
     }
     
@@ -118,11 +115,11 @@ export async function updateRateLimits(
       RETURNING *
     `;
     
-    const updateResult = await db.query<RateLimitConfigRow>(updateQuery, values);
+    const updateResult = await tx.query(updateQuery, values);
     
     // Insert audit log entries
     for (const entry of auditEntries) {
-      await db.query(
+      await tx.query(
         `INSERT INTO rate_limit_audit_log 
          (changed_by, changed_by_username, changed_by_role, field_name, old_value, new_value, user_ip, user_agent)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -130,13 +127,8 @@ export async function updateRateLimits(
       );
     }
     
-    await db.query('COMMIT');
-    
     return rowToConfig(updateResult.rows[0]);
-  } catch (error) {
-    await db.query('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 export async function resetRateLimits(

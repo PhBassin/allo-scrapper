@@ -376,10 +376,20 @@ async function validateImage(
 ### Export Endpoint
 
 ```
-GET /api/settings/export
+POST /api/settings/export
 Authorization: Bearer <admin-token>
+Cookie: csrf_token=<csrf-token>
+X-CSRF-Token: <csrf-token>
 
-Response: JSON file download
+Response: 200 OK
+{
+  "success": true,
+  "data": {
+    "version": "1.0",
+    "exported_at": "...",
+    "settings": { "site_name": "...", "color_primary": "...", ... }
+  }
+}
 ```
 
 ---
@@ -389,12 +399,15 @@ Response: JSON file download
 ```
 POST /api/settings/import
 Authorization: Bearer <admin-token>
+Cookie: csrf_token=<csrf-token>
+X-CSRF-Token: <csrf-token>
 Content-Type: application/json
 
+The content of "data" in the export response:
 {
-  "site_name": "...",
-  "color_primary": "...",
-  ...
+  "version": "1.0",
+  "exported_at": "...",
+  "settings": { "site_name": "...", "color_primary": "...", ... }
 }
 
 Response: 200 OK
@@ -444,7 +457,7 @@ router.put('/settings', authenticateToken, requirePermission('settings:update'),
 **Settings Access**:
 - `GET /api/settings` - Public (no auth required)
 - `PUT /api/settings` - Requires `settings:update` permission
-- `GET /api/settings/export` - Requires `settings:export` permission
+- `POST /api/settings/export` - Requires `settings:export` permission
 - `POST /api/settings/import` - Requires `settings:import` permission
 - `GET /api/settings/admin` - Requires `settings:read` permission
 - `POST /api/settings/reset` - Requires `settings:reset` permission

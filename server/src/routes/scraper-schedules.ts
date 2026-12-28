@@ -3,6 +3,7 @@ import type { ApiResponse } from '../types/api.js';
 import type { DB } from '../db/index.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/permission.js';
 import { protectedLimiter } from '../middleware/rate-limit.js';
 import { ScraperService } from '../services/scraper-service.js';
 import { getRedisClient } from '../services/redis-client.js';
@@ -81,6 +82,7 @@ router.get(
   '/schedules',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:list'),
   async (req, res, next) => {
     try {
       const db: DB = req.app.get('db');
@@ -98,6 +100,7 @@ router.get(
   '/schedules/:id',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:list'),
   (req, res, next) => {
     const db: DB = req.app.get('db');
     withSchedule(db, (_req, res, _next, schedule) => {
@@ -112,6 +115,7 @@ router.post(
   '/schedules',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:create'),
   (req, res, next) => {
     withUser(async (req, res, _next, userId) => {
       const db: DB = req.app.get('db');
@@ -125,13 +129,18 @@ router.post(
         return next(new ValidationError('Cron expression is required'));
       }
 
-      const created = await createSchedule(db, {
-        name: name.trim(),
-        description,
-        cron_expression: cron_expression.trim(),
-        enabled,
-        target_theaters,
-      }, userId);
+      let created: ScrapeSchedule;
+      try {
+        created = await createSchedule(db, {
+          name: name.trim(),
+          description,
+          cron_expression: cron_expression.trim(),
+          enabled,
+          target_theaters,
+        }, userId);
+      } catch (error) {
+        return handleUniqueConstraintError(error, next, 'Schedule name already exists');
+      }
 
       await getRedisClient().publishScheduleChange({
         action: 'created',
@@ -150,6 +159,7 @@ router.put(
   '/schedules/:id',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:update'),
   async (req, res, next) => {
     const db: DB = req.app.get('db');
     try {
@@ -176,7 +186,7 @@ router.put(
 
       const response: ApiResponse = { success: true, data: updated };
       res.json(response);
-    } catch (error: any) {
+    } catch (error) {
       handleUniqueConstraintError(error, next, 'Schedule name already exists');
     }
   }
@@ -187,6 +197,7 @@ router.delete(
   '/schedules/:id',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:delete'),
   (req, res, next) => {
     const db: DB = req.app.get('db');
     withSchedule(db, async (_req, res, _next, schedule) => {
@@ -207,6 +218,7 @@ router.post(
   '/schedules/:id/trigger',
   protectedLimiter,
   requireAuth,
+  requirePermission('scraper:schedules:update'),
   (req, res, next) => {
     const db: DB = req.app.get('db');
     const scraperService = new ScraperService(db);

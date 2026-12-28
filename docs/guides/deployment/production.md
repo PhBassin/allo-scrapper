@@ -266,7 +266,7 @@ RATE_LIMIT_PUBLIC_MAX=100               # Max 100 requests per window (default)
 # Scraper endpoints
 RATE_LIMIT_SCRAPER_MAX=10               # Max 10 requests per window (default)
 
-# All /api/* requests, on top of the limits above
+# All /api/* requests except health checks, on top of the limits above
 RATE_LIMIT_GENERAL_MAX=100              # Max 100 requests per window (default)
 
 # Health check endpoint (with its own window)

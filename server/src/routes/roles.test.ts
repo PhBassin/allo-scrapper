@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import { errorHandler } from '../middleware/error-handler.js';
 import { AppError, NotFoundError, ValidationError, AuthError } from '../utils/errors.js';
 
 vi.mock('../middleware/auth.js', async () => {
@@ -278,6 +281,26 @@ describe('Routes - Roles', () => {
       await handler(req, res, next);
 
       expect(next).toHaveBeenCalledWith(expect.any(AuthError));
+    });
+
+    it.each(['post', 'put'] as const)('should answer 400 when the name is already taken (%s)', async (method) => {
+      const { createRole, updateRole, getRoleById } = await import('../db/role-queries.js');
+      const duplicate = Object.assign(new Error('clé dupliquée'), { code: '23505' });
+      (createRole as any).mockRejectedValueOnce(duplicate);
+      (updateRole as any).mockRejectedValueOnce(duplicate);
+      (getRoleById as any).mockResolvedValue(mockCustomRole);
+      const { default: router } = await import('./roles.js');
+      const app = express();
+      app.use(express.json());
+      app.set('db', mockDb);
+      app.use('/api/roles', router);
+      app.use(errorHandler);
+
+      const response = await request(app)[method](method === 'post' ? '/api/roles' : '/api/roles/3')
+        .send({ name: 'operator' });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ success: false, error: 'Role name already exists' });
     });
   });
 

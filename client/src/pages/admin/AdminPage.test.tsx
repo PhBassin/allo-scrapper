@@ -23,6 +23,10 @@ vi.mock('./SystemPage', () => ({
   default: () => <div data-testid="system-content">System Page</div>,
 }));
 
+vi.mock('./SchedulesPage', () => ({
+  default: () => <div data-testid="schedules-content">Schedules Page</div>,
+}));
+
 vi.mock('../ReportsPage', () => ({
   default: () => <div data-testid="reports-content">Reports Page</div>,
 }));
@@ -371,6 +375,36 @@ describe('AdminPage', () => {
       renderWithRouter('/admin?tab=roles', usersListOnlyUser);
 
       expect(screen.queryByTestId('roles-content')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Schedules tab - requires scraper:schedules:list', () => {
+    const userWith = (...permissions: PermissionName[]): User => ({
+      id: 30,
+      username: 'scheduler',
+      role_id: 30,
+      role_name: 'scheduler',
+      is_system_role: false,
+      permissions,
+    });
+
+    it('should show the tab and its page with scraper:schedules:list', () => {
+      renderWithRouter('/admin?tab=schedules', userWith('scraper:schedules:list'));
+
+      expect(screen.getByRole('tab', { name: 'Schedules' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('schedules-content')).toBeInTheDocument();
+    });
+
+    it('should hide the tab and leave ?tab=schedules without scraper:schedules:list', () => {
+      renderWithRouter(
+        '/admin?tab=schedules',
+        userWith('reports:list', 'scraper:schedules:create', 'scraper:schedules:update', 'scraper:schedules:delete')
+      );
+
+      expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('schedules-content')).not.toBeInTheDocument();
+      expect(screen.getByTestId('reports-content')).toBeInTheDocument();
+      expect(window.location.search).toBe('?tab=rapports');
     });
   });
 

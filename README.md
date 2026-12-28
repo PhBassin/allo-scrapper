@@ -166,20 +166,26 @@ Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, PT Sans, S
 # Using admin panel: Click "Export Configuration" button
 
 # Using API:
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}'
 
-curl -H "Authorization: Bearer $TOKEN" \
-  http://localhost:3000/api/settings/export > settings-backup.json
+# Read the CSRF token, required by every write request
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
+
+# Keep only "data": this is the format that the import expects
+curl -b cookies.txt -X POST -H "X-CSRF-Token: $CSRF" \
+  http://localhost:3000/api/settings/export | jq '.data' > settings-backup.json
 ```
 
 **Import Settings** (restore from backup):
 ```bash
 # Using admin panel: Click "Import Configuration" button and select JSON file
 
-# Using API:
-curl -X POST -H "Authorization: Bearer $TOKEN" \
+# Using API (log in and read the CSRF token as above):
+curl -b cookies.txt -X POST -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d @settings-backup.json \
   http://localhost:3000/api/settings/import
@@ -297,7 +303,7 @@ docker compose logs ics-web | grep "Password:"
 - Health check: http://localhost:3000/api/health
   - Returns database connectivity status
   - Cached for 5 seconds to prevent connection pool exhaustion
-  - Rate limited to 10 req/min per IP (localhost exempt for Docker/K8s probes)
+  - Rate limited to 10 req/min per IP (requests from inside the container are exempt, such as the Docker health check; Kubernetes HTTP probes are not)
 
 **Update to latest version:**
 ```bash
@@ -471,13 +477,13 @@ The application includes comprehensive rate limiting to protect against abuse an
 
 | Endpoint Type | Default Limit | Window | Description |
 |--------------|---------------|--------|-------------|
-| General API | 100 requests | 15 min | All `/api/*` routes |
-| Authentication | 5 attempts | 15 min | Login endpoint (failed attempts only) |
-| Registration | 3 attempts | 1 hour | New user registration |
+| General API | 100 requests | 15 min | All `/api/*` routes except `/api/health` |
+| Authentication | 5 requests | 15 min | Login, session refresh and password change together (failed requests only) |
+| User Creation | 3 requests | 1 hour | `POST /api/users` |
 | Protected Endpoints | 60 requests | 15 min | Authenticated user endpoints |
 | Scraper Endpoints | 10 requests | 15 min | Expensive scraping operations |
 | Public Endpoints | 100 requests | 15 min | Public read endpoints (theaters, movies) |
-| Health Check | 10 requests | 1 min | `/api/health` endpoint (localhost exempt) |
+| Health Check | 10 requests | 1 min | `/api/health` endpoint (requests from the server itself are exempt) |
 
 Failed logins are also limited per account by the **login throttle**. It is set with the `LOGIN_THROTTLE_IP_MAX` and `LOGIN_THROTTLE_ACCOUNT_MAX` environment variables, not in the admin interface: see [Login throttle](./docs/reference/api/rate-limiting.md#login-throttle-per-account).
 
@@ -494,34 +500,11 @@ Rate limits can be managed through the admin interface:
 - ✅ **Hot Reload** - Changes apply immediately via in-memory config refresh
 - ✅ **Audit Trail** - Complete history of all changes with user attribution
 - ✅ **Validation** - Enforced min/max constraints prevent misconfiguration
-- ✅ **Backward Compatible** - Falls back to environment variables if database unavailable
 - ✅ **Permission-Based** - Granular permissions (read/update/reset/audit)
 
-### Environment Variables (Optional)
+### Environment Variables
 
-Rate limits can also be configured via environment variables (lower priority than database):
-
-```bash
-# Global window (milliseconds, 1 min to 1 hour)
-RATE_LIMIT_WINDOW_MS=900000  # 15 minutes
-
-# Per-endpoint limits (requests per window)
-RATE_LIMIT_GENERAL_MAX=100
-RATE_LIMIT_AUTH_MAX=5
-RATE_LIMIT_REGISTER_MAX=3
-RATE_LIMIT_PROTECTED_MAX=60
-RATE_LIMIT_SCRAPER_MAX=10
-RATE_LIMIT_PUBLIC_MAX=100
-RATE_LIMIT_HEALTH_MAX=10
-
-# Registration window (milliseconds, 5 min to 24 hours)
-RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # 1 hour
-```
-
-**Priority Order:**
-1. Database configuration (managed via admin UI)
-2. Environment variables (fallback)
-3. Default values (hard-coded)
+The server also reads `RATE_LIMIT_*` environment variables, but **the values in the database win**. The database is created with the default limits, so these variables have no effect in a normal installation: use the admin interface. See the [configuration reference](./docs/reference/api/rate-limiting.md#configuration).
 
 ### Key Features
 
@@ -532,12 +515,12 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # 1 hour
 
 **Health Check Protection:**
 - Aggressive rate limiting (10 req/min) prevents resource exhaustion
-- Localhost/Docker/Kubernetes IPs automatically exempted
+- Requests from inside the container (loopback) are exempt, such as the Docker health check. Other Docker or Kubernetes addresses are limited
+- Health checks don't count toward the general limit, so Kubernetes probes never use it up
 - Response caching (5 seconds) reduces database load
 
 **Smart Skip Logic:**
-- Rate limiting automatically disabled in test environment
-- Successful login attempts don't count toward auth limit
+- Successful logins, session refreshes and password changes don't count toward the authentication limit
 
 For API documentation, see the [rate limiting reference](./docs/reference/api/rate-limiting.md).
 

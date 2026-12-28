@@ -10,7 +10,8 @@
 POST /api/scraper/trigger
 ```
 
-**Authentication:** Required (Bearer token)
+**Authentication:** Required (Bearer token)  
+**Permission:** `scraper:trigger`; with a `theaterId`, `scraper:trigger_single` is enough
 
 **Request Body (optional):**
 ```json
@@ -67,37 +68,35 @@ POST /api/scraper/trigger
 ```
 
 **Examples:**
-```bash
-# Get auth token first
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Full scrape (all theaters, all movies)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 
 # Theater-specific scrape (C-prefix)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "C0153"}'
 
 # Theater-specific scrape (W-prefix)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "W7515"}'
 
 # Movie-specific scrape
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"movieId": 12345}'
 
 # Combined: scrape specific movie at specific theater
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "C0153", "movieId": 12345}'
 ```
@@ -110,7 +109,7 @@ curl -X POST http://localhost:3000/api/scraper/trigger \
 GET /api/scraper/status
 ```
 
-**Authentication:** Not required (public endpoint)
+**Authentication:** Required (Bearer token), without any specific permission
 
 **Response (200 — success):**
 ```json
@@ -118,7 +117,6 @@ GET /api/scraper/status
   "success": true,
   "data": {
     "isRunning": false,
-    "currentSession": null,
     "latestReport": {
       "id": 42,
       "completed_at": "2024-02-15T10:15:23.000Z",
@@ -130,12 +128,11 @@ GET /api/scraper/status
 
 **Response Fields:**
 - `isRunning` - Whether any report is `queued` or `running`, not only the latest one. Dead runs and lost jobs are closed first (see [Reports API](./reports.md#get-scrape-reports))
-- `currentSession` - Current scrape session details (null when no scrape is running)
-- `latestReport` - Most recent scrape report from database, whatever its status
+- `latestReport` - Most recent scrape report from database, whatever its status (absent before the first scrape)
 
 **Example:**
 ```bash
-curl http://localhost:3000/api/scraper/status
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 ```
 
 ---
@@ -359,19 +356,17 @@ POST /api/scraper/resume/:reportId
 If Redis fails after that check, while the job is being queued, the request ends with a 500 and the child report is removed, so the parent can still be resumed. The child is kept if its run has already started.
 
 **Examples:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Resume a scrape
-curl -X POST http://localhost:3000/api/scraper/resume/123 \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/resume/123 \
+  -H "X-CSRF-Token: $CSRF"
 
 # Check new report status
 curl http://localhost:3000/api/reports/124 \
-  -H "Authorization: Bearer $TOKEN"
+  -b cookies.txt
 ```
 
 ---
@@ -379,6 +374,15 @@ curl http://localhost:3000/api/reports/124 \
 ## Scrape Schedules
 
 Schedule recurring scrapes using cron expressions.
+
+Each route requires its own `scraper:schedules:*` permission. The `operator` role has the four of them; a custom role needs them assigned. Without the permission, the answer is `403`:
+
+```json
+{
+  "success": false,
+  "error": "Permission denied"
+}
+```
 
 ### List All Schedules
 
@@ -501,6 +505,8 @@ POST /api/scraper/schedules
 }
 ```
 
+The name must not be taken by another schedule, otherwise the answer is also a 400: `Schedule name already exists`.
+
 ---
 
 ### Update Schedule
@@ -541,6 +547,14 @@ PUT /api/scraper/schedules/:id
 }
 ```
 
+**Response (400 — name already taken):**
+```json
+{
+  "success": false,
+  "error": "Schedule name already exists"
+}
+```
+
 ---
 
 ### Delete Schedule
@@ -576,7 +590,7 @@ POST /api/scraper/schedules/:id/trigger
 **Authentication:** Required (Bearer token)  
 **Permission:** `scraper:schedules:update`
 
-**Description:** Immediately trigger a schedule, bypassing the cron timing.
+**Description:** Immediately trigger a schedule, bypassing the cron timing. If the schedule targets several theaters, only the first one is scraped.
 
 **Response (200 — started):**
 ```json
@@ -584,7 +598,9 @@ POST /api/scraper/schedules/:id/trigger
   "success": true,
   "data": {
     "reportId": 43,
-    "message": "Scrape job queued for microservice",
+    "scheduleId": 1,
+    "scheduleName": "Daily Morning Scrape",
+    "message": "Schedule job queued for immediate execution",
     "queueDepth": 2
   }
 }

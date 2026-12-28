@@ -72,8 +72,9 @@ Get comprehensive system information including app version, server health, and d
 
 **Example:**
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 

@@ -20,6 +20,14 @@ function mockQueryResult<T = any>(rows: T[]): QueryResult<T> {
   };
 }
 
+/** A db whose transaction runs on `tx`; a query sent outside the transaction fails the test. */
+function mockTransactionalDb(tx: { query: unknown }): DB {
+  return {
+    query: vi.fn(() => { throw new Error('query sent outside the transaction'); }),
+    transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+  } as unknown as DB;
+}
+
 describe('rate-limit-queries', () => {
   const mockConfigRow: RateLimitConfigRow = {
     window_ms: 900000,
@@ -40,12 +48,9 @@ describe('rate-limit-queries', () => {
   describe('updateRateLimits', () => {
     it('should update rate limits and create audit log', async () => {
       const queries: any[] = [];
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string, params?: any[]) => {
           queries.push({ sql, params });
-          
-          if (sql === 'BEGIN') return Promise.resolve({ rows: [] });
-          if (sql === 'COMMIT') return Promise.resolve({ rows: [] });
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({ rows: [mockConfigRow] });
           }
@@ -59,8 +64,7 @@ describe('rate-limit-queries', () => {
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       const config = await updateRateLimits(
         mockDb,
@@ -74,9 +78,9 @@ describe('rate-limit-queries', () => {
 
       expect(config.config.generalMax).toBe(150);
       
-      // Verify transaction was used
-      expect(queries[0].sql).toBe('BEGIN');
-      expect(queries[queries.length - 1].sql).toBe('COMMIT');
+      // Verify transaction was used, for every query
+      expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+      expect(mockDb.query).not.toHaveBeenCalled();
       
       // Verify audit log was created
       const auditInsert = queries.find((q: any) => q.sql.includes('rate_limit_audit_log'));
@@ -89,19 +93,15 @@ describe('rate-limit-queries', () => {
 
     it('should not update if no changes', async () => {
       const queries: any[] = [];
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string) => {
           queries.push(sql);
-          
-          if (sql === 'BEGIN') return Promise.resolve({ rows: [] });
-          if (sql === 'ROLLBACK') return Promise.resolve({ rows: [] });
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({ rows: [mockConfigRow] });
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       const config = await updateRateLimits(
         mockDb,
@@ -115,19 +115,16 @@ describe('rate-limit-queries', () => {
 
       expect(config.config.generalMax).toBe(100);
       
-      // Should rollback, not commit
-      expect(queries).toContain('ROLLBACK');
-      expect(queries).not.toContain('COMMIT');
+      // Only the read: neither an update nor an audit entry
+      expect(queries).toHaveLength(1);
+      expect(queries[0]).toContain('FOR UPDATE');
     });
 
-    it('should rollback on error', async () => {
+    it('should let an error reach the transaction, which rolls back', async () => {
       const queries: any[] = [];
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string) => {
           queries.push(sql);
-          
-          if (sql === 'BEGIN') return Promise.resolve({ rows: [] });
-          if (sql === 'ROLLBACK') return Promise.resolve({ rows: [] });
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({ rows: [mockConfigRow] });
           }
@@ -136,24 +133,21 @@ describe('rate-limit-queries', () => {
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       await expect(
         updateRateLimits(mockDb, { generalMax: 150 }, 1, 'admin', 'admin', '127.0.0.1', 'Test')
       ).rejects.toThrow('Update failed');
       
-      expect(queries).toContain('ROLLBACK');
+      expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+      expect(queries.some((sql) => sql.includes('rate_limit_audit_log'))).toBe(false);
     });
 
     it('should handle multiple field updates', async () => {
       const queries: any[] = [];
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string, params?: any[]) => {
           queries.push({ sql, params });
-          
-          if (sql === 'BEGIN') return Promise.resolve({ rows: [] });
-          if (sql === 'COMMIT') return Promise.resolve({ rows: [] });
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({ rows: [mockConfigRow] });
           }
@@ -172,8 +166,7 @@ describe('rate-limit-queries', () => {
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       await updateRateLimits(
         mockDb,
@@ -193,10 +186,8 @@ describe('rate-limit-queries', () => {
 
   describe('resetRateLimits', () => {
     it('should reset all values to defaults', async () => {
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string) => {
-          if (sql === 'BEGIN') return Promise.resolve({ rows: [] });
-          if (sql === 'COMMIT') return Promise.resolve({ rows: [] });
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({
               rows: [{
@@ -220,8 +211,7 @@ describe('rate-limit-queries', () => {
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       const config = await resetRateLimits(mockDb, 1, 'admin', 'admin', '127.0.0.1', 'Test');
 
@@ -240,11 +230,8 @@ describe('rate-limit-queries', () => {
       };
 
       const updateCalls: { params: any[] }[] = [];
-      const mockDb = {
+      const mockDb = mockTransactionalDb({
         query: vi.fn((sql: string, params?: any[]) => {
-          if (sql === 'BEGIN' || sql === 'COMMIT') {
-            return Promise.resolve({ rows: [] });
-          }
           if (sql.includes('FOR UPDATE')) {
             return Promise.resolve({ rows: [dirtyRow] });
           }
@@ -257,8 +244,7 @@ describe('rate-limit-queries', () => {
           }
           return Promise.resolve({ rows: [] });
         }),
-        end: vi.fn(),
-      } as any as DB;
+      });
 
       await resetRateLimits(mockDb, 1, 'admin', 'admin', '127.0.0.1', 'Test');
 

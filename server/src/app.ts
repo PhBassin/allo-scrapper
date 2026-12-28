@@ -118,32 +118,12 @@ export function createApp() {
     next();
   });
 
-  // Rate limiting for all API routes
-  app.use('/api', generalLimiter);
-
-  // Auth routes use the strict Auth CORS rule (getAuthCorsDelegate, CONTEXT.md):
-  // an allowed Origin passes; Origin null (sandboxed iframe, issue #1096) or
-  // unknown is rejected; with no Origin, Sec-Fetch-Site decides (same-origin
-  // only), and with neither header only GET/HEAD pass (issue #1384: browsers
-  // send no Origin on the app's own GET /me). A rejection is a static 403.
-  app.use('/api/auth', cors(getAuthCorsDelegate()), authRouter);
-
-  // All other API routes use lenient CORS (allows curl/mobile requests without Origin header)
-  app.use('/api', cors(getCorsOptions()));
-  app.use('/api/movies', moviesRouter);
-  app.use('/api/theaters', theatersRouter);
-  app.use('/api/scraper', scraperRouter);
-  app.use('/api/scraper', scraperSchedulesRouter);
-  app.use('/api/reports', reportsRouter);
-  app.use('/api/settings', settingsRouter);
-  app.use('/api/users', usersRouter);
-  app.use('/api/system', systemRouter);
-  app.use('/api/roles', rolesRouter);
-  app.use('/api/admin/rate-limits', rateLimitsRouter);
-
   // Health check endpoint with database connectivity check
   // Cached for 5 seconds to prevent database connection pool exhaustion
-  // Rate limited to 10 req/min per IP (localhost exempt for K8s/Docker probes)
+  // Registered before the general limiter: Kubernetes probes, which come from the
+  // node's IP, would use up its quota. Any request this route does not match
+  // goes on to the general limiter.
+  // Rate limited to 10 req/min per IP (loopback exempt, for the Docker health check)
   let cachedHealthStatus: {
     healthy: boolean;
     lastCheck: number;
@@ -151,7 +131,7 @@ export function createApp() {
   
   const HEALTH_CACHE_TTL = 5000; // 5 seconds
 
-  app.get('/api/health', healthCheckLimiter, async (req, res) => {
+  app.get('/api/health', healthCheckLimiter, cors(getCorsOptions()), async (req, res) => {
     const db: DB | undefined = req.app.get('db');
     
     // Fallback to simple health check if db is not available
@@ -196,6 +176,29 @@ export function createApp() {
       });
     }
   });
+
+  // Rate limiting for all other API routes
+  app.use('/api', generalLimiter);
+
+  // Auth routes use the strict Auth CORS rule (getAuthCorsDelegate, CONTEXT.md):
+  // an allowed Origin passes; Origin null (sandboxed iframe, issue #1096) or
+  // unknown is rejected; with no Origin, Sec-Fetch-Site decides (same-origin
+  // only), and with neither header only GET/HEAD pass (issue #1384: browsers
+  // send no Origin on the app's own GET /me). A rejection is a static 403.
+  app.use('/api/auth', cors(getAuthCorsDelegate()), authRouter);
+
+  // All other API routes use lenient CORS (allows curl/mobile requests without Origin header)
+  app.use('/api', cors(getCorsOptions()));
+  app.use('/api/movies', moviesRouter);
+  app.use('/api/theaters', theatersRouter);
+  app.use('/api/scraper', scraperRouter);
+  app.use('/api/scraper', scraperSchedulesRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/settings', settingsRouter);
+  app.use('/api/users', usersRouter);
+  app.use('/api/system', systemRouter);
+  app.use('/api/roles', rolesRouter);
+  app.use('/api/admin/rate-limits', rateLimitsRouter);
 
   // Theme CSS endpoint (public, with ETag caching)
   app.get('/api/theme.css', async (req, res) => {

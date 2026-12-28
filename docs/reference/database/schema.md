@@ -488,7 +488,7 @@ White-label branding configuration (singleton table - always 1 row).
 | `email_from_name` | `TEXT` | DEFAULT 'Allo-Scrapper' | Email sender name |
 | `email_from_address` | `TEXT` | DEFAULT 'no-reply@...' | Email sender address |
 | `updated_at` | `TIMESTAMPTZ` | DEFAULT CURRENT_TIMESTAMP | Last update time |
-| `updated_by` | `INTEGER` | FK → `users(id)` | User who made last update |
+| `updated_by` | `INTEGER` | FK → `users(id)`, ON DELETE SET NULL | User who made last update (NULL once deleted) |
 
 **Indexes:**
 
@@ -601,13 +601,17 @@ users (1) ──< app_settings.updated_by (1)
 | users | `role_id` | roles | `id` | (none) |
 | role_permissions | `role_id` | roles | `id` | CASCADE |
 | role_permissions | `permission_id` | permissions | `id` | CASCADE |
-| app_settings | `updated_by` | users | `id` | (none) |
+| refresh_tokens | `user_id` | users | `id` | CASCADE |
+| app_settings | `updated_by` | users | `id` | SET NULL |
+| scrape_schedules | `created_by`, `updated_by` | users | `id` | SET NULL |
+| rate_limit_configs | `updated_by` | users | `id` | SET NULL |
+| rate_limit_audit_log | `changed_by` | users | `id` | SET NULL |
 
 **Cascade Behavior:**
 
 - Deleting a **theater** → deletes all showtimes and weekly programs for that theater
 - Deleting a **movie** → does NOT cascade (orphaned showtimes/programs preserved)
-- Deleting a **user** → does NOT cascade (app_settings.updated_by becomes NULL)
+- Deleting a **user** → deletes their refresh tokens; the schedules, settings, rate limits and rate limit history stay, with NULL instead of the user's ID (migration 030)
 
 ---
 

@@ -26,8 +26,9 @@ Source: `server/src/routes/users.ts`, `server/src/services/user-service.ts`.
 Authentication is cookie-based. `POST /api/auth/login` sets an `access_token` cookie (a `Authorization: Bearer <token>` header is also accepted) and a `csrf_token` cookie. Every non-GET request must echo that CSRF token in an `X-CSRF-Token` header (double-submit cookie pattern), otherwise it is rejected with `403`.
 
 ```bash
-# Log in and keep the session cookies
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
 curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}'
 
@@ -200,6 +201,12 @@ DELETE /api/users/:id
 **Permission:** `users:delete`
 
 Two safety guards apply: you cannot delete your own account, and you cannot delete the last user with the `admin` role.
+
+The user's sessions end at once. What they created or changed stays:
+
+- the scrape schedules keep running, with `created_by` and `updated_by` set to `null`;
+- the settings and the rate limits keep their values, without the user who changed them last;
+- the rate limit history keeps every entry, with the username and the role, and `changed_by` set to `null`.
 
 **Success (204 No Content):** empty body.
 

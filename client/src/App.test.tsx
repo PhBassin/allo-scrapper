@@ -173,5 +173,10 @@ describe('App.tsx - Phase 5: Route refactoring', () => {
       expect(ADMIN_PERMISSIONS).toContain('scraper:trigger');
       expect(ADMIN_PERMISSIONS).toContain('scraper:trigger_single');
     });
+
+    it('should open /admin with scraper:schedules:list, but not with the other schedule permissions alone', () => {
+      // The other ones open no tab by themselves: /admin would show the Theaters page instead
+      expect(ADMIN_PERMISSIONS.filter((p) => p.startsWith('scraper:schedules:'))).toEqual(['scraper:schedules:list']);
+    });
   });
 });

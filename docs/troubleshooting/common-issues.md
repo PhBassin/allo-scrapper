@@ -83,8 +83,9 @@ docker compose exec ics-db psql -U postgres -d ics -c "\d users"
 # Restart application
 docker compose restart ics-web
 
-# Test authentication
+# Test authentication (the Origin must be in ALLOWED_ORIGINS)
 curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq
 ```
@@ -124,14 +125,19 @@ docker compose up -d
 **Solution:**
 
 ```bash
+# Log in first (Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"<your-password>"}'
+
 # Check scraper status
-curl http://localhost:3000/api/scraper/status
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 
 # View server logs
 docker compose logs ics-web
 
 # Check scrape reports
-curl http://localhost:3000/api/reports
+curl -b cookies.txt http://localhost:3000/api/reports
 
 # Start a scrape: Admin → Theaters → "Scraper tous les cinémas"
 
@@ -161,7 +167,7 @@ curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
   -d '{"theaterId":"C0089"}'
 
 # View error details in scrape report
-curl http://localhost:3000/api/reports | jq '.data.items[0].errors'
+curl -b cookies.txt http://localhost:3000/api/reports | jq '.data.items[0].errors'
 
 # Common causes:
 # - Theater ID changed on source website
@@ -222,8 +228,8 @@ docker compose exec ics-db psql -U postgres -d ics -c "SELECT COUNT(*) FROM thea
 
 # Start a scrape: Admin → Theaters → "Scraper tous les cinémas"
 
-# Wait for scrape to complete (check status)
-curl http://localhost:3000/api/scraper/status
+# Wait for scrape to complete (check status); needs a login, see docs/reference/api/auth.md#curl-setup
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 
 # Verify data exists
 curl http://localhost:3000/api/movies | jq '.data.movies | length'

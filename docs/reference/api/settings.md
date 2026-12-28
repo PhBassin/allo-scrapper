@@ -114,8 +114,9 @@ GET /api/settings/admin
 
 **Example:**
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -198,15 +199,13 @@ Unsupported formats or oversized images will be rejected with a 400 error.
 ```
 
 **Example:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Update settings
-curl -X PUT http://localhost:3000/api/settings \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/settings \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{
     "site_name": "My Theater Portal",
@@ -243,15 +242,13 @@ POST /api/settings/reset
 ```
 
 **Example:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Reset settings
-curl -X POST http://localhost:3000/api/settings/reset \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/reset \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -293,16 +290,14 @@ POST /api/settings/export
 ```
 
 **Example:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
-# Export settings to file
-curl -X POST http://localhost:3000/api/settings/export \
-  -H "Authorization: Bearer $TOKEN" \
-  -o settings-backup.json
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
+# Export settings to file. Keep only "data": this is the format that the import expects
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/export \
+  -H "X-CSRF-Token: $CSRF" \
+  | jq '.data' > settings-backup.json
 ```
 
 ---
@@ -359,15 +354,13 @@ POST /api/settings/import
 ```
 
 **Example:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Import settings from file
-curl -X POST http://localhost:3000/api/settings/import \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/import \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d @settings-backup.json
 ```

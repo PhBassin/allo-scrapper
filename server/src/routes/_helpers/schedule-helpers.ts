@@ -1,5 +1,6 @@
 import type { Request, NextFunction } from 'express';
 import { parseStrictInt } from '../../utils/number.js';
+import { isUniqueViolation } from '../../utils/pg-errors.js';
 import { ValidationError, NotFoundError, AuthError } from '../../utils/errors.js';
 import { getScheduleById, type ScrapeSchedule } from '../../db/schedule-queries.js';
 import type { DB } from '../../db/index.js';
@@ -58,11 +59,11 @@ export function requireUserId(req: AuthRequest, next: NextFunction): number | nu
  * ValidationError. Other errors are forwarded as-is via `next(error)`.
  */
 export function handleUniqueConstraintError(
-  error: any,
+  error: unknown,
   next: NextFunction,
   message = 'Resource already exists'
 ): void {
-  if (error?.code === '23505' || error?.message?.includes('duplicate key')) {
+  if (isUniqueViolation(error)) {
     next(new ValidationError(message));
     return;
   }

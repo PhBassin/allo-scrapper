@@ -68,7 +68,7 @@ Application settings and white-label configuration.
 - `GET /api/settings/admin` - Get all settings (admin only)
 - `PUT /api/settings` - Update settings (admin only)
 - `POST /api/settings/reset` - Reset to defaults (admin only)
-- `GET /api/settings/export` - Export settings JSON (admin only)
+- `POST /api/settings/export` - Export settings JSON (admin only)
 - `POST /api/settings/import` - Import settings JSON (admin only)
 
 ---
@@ -169,21 +169,25 @@ All responses follow this structure:
 
 ### Login
 ```bash
-curl -X POST http://localhost:3000/api/auth/login \
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}'
+
+# Read the CSRF token for write requests
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 ```
 
 ### Trigger Scrape
 ```bash
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer <token>"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ### Get Reports
 ```bash
-curl http://localhost:3000/api/reports \
-  -H "Authorization: Bearer <token>"
+curl -b cookies.txt http://localhost:3000/api/reports
 ```
 
 ---

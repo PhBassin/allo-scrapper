@@ -127,6 +127,38 @@ describe('Routes - Scraper', () => {
       expect(mockTriggerScrape).not.toHaveBeenCalled();
     });
 
+    const BOTH = ['scraper:trigger', 'scraper:trigger_single'];
+    it.each([
+      // Without a theater, the scrape is global: scraper:trigger only
+      { body: undefined, permissions: ['scraper:trigger'], status: 200 },
+      { body: undefined, permissions: ['scraper:trigger_single'], status: 403 },
+      { body: undefined, permissions: BOTH, status: 200 },
+      { body: { movieId: 123 }, permissions: ['scraper:trigger'], status: 200 },
+      { body: { movieId: 123 }, permissions: ['scraper:trigger_single'], status: 403 },
+      { body: { movieId: 123 }, permissions: BOTH, status: 200 },
+      { body: { movieId: 123 }, permissions: [], status: 403 },
+      // An empty theater is no theater
+      { body: { theaterId: '' }, permissions: ['scraper:trigger'], status: 200 },
+      { body: { theaterId: '' }, permissions: ['scraper:trigger_single'], status: 403 },
+      { body: { theaterId: null }, permissions: ['scraper:trigger_single'], status: 403 },
+      { body: { theaterId: '', movieId: 123 }, permissions: ['scraper:trigger_single'], status: 403 },
+      // With a theater, either permission is enough
+      { body: { theaterId: 'C0153' }, permissions: ['scraper:trigger'], status: 200 },
+      { body: { theaterId: 'C0153' }, permissions: ['scraper:trigger_single'], status: 200 },
+      { body: { theaterId: 'C0153' }, permissions: BOTH, status: 200 },
+      { body: { theaterId: 'C0153' }, permissions: [], status: 403 },
+      { body: { theaterId: 'C0153' }, permissions: ['scraper:schedules:update'], status: 403 },
+      { body: { theaterId: 'C0153', movieId: 123 }, permissions: ['scraper:trigger'], status: 200 },
+      { body: { theaterId: 'C0153', movieId: 123 }, permissions: ['scraper:trigger_single'], status: 200 },
+    ])('answers $status to $body with $permissions', async ({ body, permissions, status }) => {
+      const app = await setupApp({ role_name: 'custom', is_system_role: false, permissions });
+
+      const response = await request(app).post('/api/scraper/trigger').send(body);
+
+      expect(response.status).toBe(status);
+      expect(mockTriggerScrape).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    });
+
     it('should allow admin to trigger scrape', async () => {
       const app = await setupApp({ role_name: 'admin', is_system_role: true, permissions: [] });
       

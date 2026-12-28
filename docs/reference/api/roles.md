@@ -61,6 +61,7 @@ Returns all roles with their assigned permissions.
 
 ```bash
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -165,16 +166,17 @@ Creates a new custom role. System roles (`is_system = true`) cannot be created v
 ```
 
 **Errors:**
-- `400 Bad Request`: Missing name or invalid format
+- `400 Bad Request`: Missing name, or name already taken
 - `401 Unauthorized`: Missing or invalid token
 - `403 Forbidden`: Missing `roles:create` permission
-- `409 Conflict`: Role name already exists
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X POST http://localhost:3000/api/roles \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/roles \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"name": "theater_manager", "description": "Manages theater data only"}'
 ```
@@ -223,17 +225,18 @@ Updates a custom role's name or description. System roles (`is_system = true`) c
 ```
 
 **Errors:**
-- `400 Bad Request`: Invalid field values
+- `400 Bad Request`: Invalid role ID, or name already taken
 - `401 Unauthorized`: Missing or invalid token
 - `403 Forbidden`: Missing `roles:update` permission or attempting to modify a system role
 - `404 Not Found`: Role does not exist
-- `409 Conflict`: Name already taken by another role
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X PUT http://localhost:3000/api/roles/3 \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/roles/3 \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"name": "theater_editor", "description": "Edits theater data only"}'
 ```
@@ -272,9 +275,11 @@ Deletes a custom role. System roles and roles with assigned users cannot be dele
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X DELETE http://localhost:3000/api/roles/3 \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X DELETE http://localhost:3000/api/roles/3 \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -338,9 +343,11 @@ Replaces the full permission set for a role. The provided array becomes the new 
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X PUT http://localhost:3000/api/roles/3/permissions \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/roles/3/permissions \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{
     "permissions": [
@@ -450,10 +457,11 @@ Standard error format for all endpoints:
 
 | HTTP Status | Cause |
 |-------------|-------|
+| `400 Bad Request` | Invalid field, or role name already taken |
 | `401 Unauthorized` | Missing or invalid JWT token |
 | `403 Forbidden` | Valid token but missing required permission |
 | `404 Not Found` | Role with specified ID does not exist |
-| `409 Conflict` | Role name already exists / role has assigned users |
+| `409 Conflict` | Role has assigned users |
 | `429 Too Many Requests` | Rate limit exceeded |
 
 ---

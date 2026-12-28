@@ -335,7 +335,7 @@ Each job in the queue is a JSON object:
 **Job Fields:**
 - `reportId`: Reference to scrape_reports table (tracks progress)
 - `type`: "scrape" or "add_theater"
-- `triggerType`: "manual", "cron", "api"
+- `triggerType`: "manual" (API) or "cron" (schedules)
 - `options`: Scraper configuration (mode, days, etc.)
 
 ### Queue Depth Monitoring
@@ -579,21 +579,19 @@ Full theater scraping with configurable options:
 interface ScrapeJob {
   reportId: number;
   type: 'scrape';
-  triggerType: 'manual' | 'cron' | 'api';
+  triggerType: 'manual' | 'cron';
   options: {
-    mode: 'from_today_limited' | 'all';
+    mode?: 'weekly' | 'from_today' | 'from_today_limited';
     days?: number;
   };
 }
 ```
 
-**Enqueue from API:**
+**Enqueue from API** (log in first: see [curl setup](../../reference/api/auth.md#curl-setup) for `cookies.txt` and `$CSRF`):
 
 ```bash
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $JWT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"triggerType":"manual"}'
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 #### Add Theater Jobs
@@ -604,22 +602,21 @@ Add new theater to system and scrape immediately:
 interface ScrapeJobAddTheater {
   reportId: number;
   type: 'add_theater';
-  triggerType: 'api';
+  triggerType: 'manual';
   url: string;  // Theater URL (e.g., allocine.fr theater page)
 }
 ```
 
-**Enqueue from API:**
+**Enqueue from API** (same login). Send only the URL: with an `id` and a `name`, the theater is added without a scrape.
 
 ```bash
-curl -X POST http://localhost:3000/api/theaters/add-and-scrape \
-  -H "Authorization: Bearer $JWT_TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://www.allocine.fr/seance/salle_gen_csalle=C1234.html",
-    "name": "My Theater"
-  }'
+  -d '{"url":"https://www.allocine.fr/seance/salle_gen_csalle=C1234.html"}'
 ```
+
+If the theater already exists, the answer is a `409` and no job is queued.
 
 ### Job Lifecycle
 
@@ -636,24 +633,26 @@ Created → Queued → Processing → Completed/Failed
 3. **Processing** (`running`): Scraper pops job from queue and starts work
 4. **Completed** (`success`/`partial_success`/`failed`): Report updated with results
 
-**Track Job Progress:**
+**Track Job Progress** (same login; see [Get Scrape Report](../../reference/api/reports.md#get-scrape-report)):
 
 ```bash
 # Get report status
-curl http://localhost:3000/api/scraper/reports/42 \
-  -H "Authorization: Bearer $JWT_TOKEN"
+curl -b cookies.txt http://localhost:3000/api/reports/42
 
-# Response
+# Response (main fields)
 {
-  "id": 42,
-  "status": "running",
-  "triggerType": "manual",
-  "created_at": "2025-03-18T10:30:00Z",
-  "completed_at": null,
-  "total_theaters": 50,
-  "successful_theaters": 45,
-  "failed_theaters": 5,
-  "errors": [...]
+  "success": true,
+  "data": {
+    "id": 42,
+    "status": "running",
+    "trigger_type": "manual",
+    "started_at": "2025-03-18T10:30:00.000Z",
+    "completed_at": null,
+    "total_theaters": 50,
+    "successful_theaters": 45,
+    "failed_theaters": 5,
+    "errors": [...]
+  }
 }
 ```
 
@@ -661,12 +660,12 @@ curl http://localhost:3000/api/scraper/reports/42 \
 
 Jobs that fail are NOT automatically retried. Failed jobs remain in `scrape_reports` with status `failed` and error details.
 
-**Manual Retry:**
+**Manual Retry** (same login):
 
 ```bash
 # Trigger a new scrape (creates new job)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $JWT_TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 **Automatic Retry (Custom Implementation):**

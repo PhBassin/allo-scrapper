@@ -1,6 +1,6 @@
 # Health Check API
 
-Public endpoint for load balancers, Docker health checks and uptime monitors. It has its own rate limiter (`healthCheckLimiter`, see [Rate Limiting](./rate-limiting.md)).
+Public endpoint for load balancers, Docker health checks and uptime monitors. It has its own rate limiter (`healthCheckLimiter`, 10 requests per minute per IP by default, see [Rate Limiting](./rate-limiting.md)) and does not count toward the general limit.
 
 Source: `server/src/app.ts`.
 

@@ -75,56 +75,85 @@ https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/phbassin/
 
 ## API Structure
 
-The API is organized into **8 main resource groups**:
+The API is organized into **11 main resource groups**:
 
 ### 1. **Authentication** (`/auth`)
-- `POST /auth/login` – User login
-- `POST /auth/change-password` – Change password
+- `POST /auth/login` – User Login
+- `POST /auth/refresh` – Refresh Session
+- `POST /auth/logout` – Logout
+- `GET /auth/me` – Get Current User
+- `POST /auth/change-password` – Change Own Password
 
 ### 2. **Theaters** (`/theaters`)
-- `GET /theaters` – List theaters
-- `POST /theaters` – Create theater
-- `GET /theaters/{id}` – Get theater details
-- `PUT /theaters/{id}` – Update theater
-- `DELETE /theaters/{id}` – Delete theater
+- `GET /theaters` – List All Theaters
+- `POST /theaters` – Create Theater
+- `GET /theaters/{id}` – Get Theater Showtimes
+- `PUT /theaters/{id}` – Update Theater
+- `DELETE /theaters/{id}` – Delete Theater
 
 ### 3. **Movies** (`/movies`)
-- `GET /movies` – List movies
-- `GET /movies/search?q=...` – Search movies
-- `GET /movies/{id}` – Get movie details
+- `GET /movies` – List Movies
+- `GET /movies/search?q=...` – Search Movies
+- `GET /movies/{id}` – Get Movie Details
 
 ### 4. **Scraper** (`/scraper`)
-- `POST /scraper/trigger` – Trigger scraping job
-- `GET /scraper/status` – Get scraper status
-- `GET /scraper/reports` – List scrape reports
-- `GET /scraper/reports/{id}` – Get report details
+- `POST /scraper/trigger` – Trigger Scraping
+- `POST /scraper/resume/{reportId}` – Resume a Scrape
+- `GET /scraper/status` – Get Scraper Status
+- `GET /scraper/progress` – Watch Scrape Progress
 
-### 5. **Settings** (`/settings`)
-- `GET /settings` – Get public settings
-- `GET /settings/admin` – Get full settings (admin only)
-- `PUT /settings` – Update settings
-- `POST /settings/reset` – Reset to defaults
-- `POST /settings/export` – Export as JSON
-- `POST /settings/import` – Import from JSON
+### 5. **Schedules** (`/scraper/schedules`)
+- `GET /scraper/schedules` – List Schedules
+- `POST /scraper/schedules` – Create Schedule
+- `GET /scraper/schedules/{id}` – Get Schedule
+- `PUT /scraper/schedules/{id}` – Update Schedule
+- `DELETE /scraper/schedules/{id}` – Delete Schedule
+- `POST /scraper/schedules/{id}/trigger` – Run Schedule Now
 
-### 6. **System** (`/system`)
-- `GET /system/health` – Check system health
-- `GET /system/info` – Get system information
-- `GET /system/migrations` – View database migrations
+### 6. **Reports** (`/reports`)
+- `GET /reports` – List Scrape Reports
+- `GET /reports/{id}` – Get Scrape Report
+- `GET /reports/{id}/details` – Get Scrape Report Details
 
-### 7. **Roles** (`/roles`)
-- `GET /roles` – List all roles
-- `POST /roles` – Create role
-- `GET /roles/{id}` – Get role details
-- `PUT /roles/{id}` – Update role
-- `DELETE /roles/{id}` – Delete role
+### 7. **Settings** (`/settings`)
+- `GET /settings` – Get Public Settings
+- `PUT /settings` – Update Settings
+- `GET /settings/admin` – Get Full Settings
+- `POST /settings/reset` – Reset Settings to Defaults
+- `POST /settings/export` – Export Settings
+- `POST /settings/import` – Import Settings
+- `GET /theme.css` – Theme Stylesheet
 
-### 8. **Users** (`/users`)
-- `GET /users` – List users
-- `POST /users` – Create user
-- `GET /users/{id}` – Get user details
-- `PUT /users/{id}` – Update user role
-- `DELETE /users/{id}` – Delete user
+### 8. **System** (`/system`)
+- `GET /system/health` – System Health
+- `GET /system/info` – System Information
+- `GET /system/migrations` – List Database Migrations
+- `GET /health` – Health Check
+
+### 9. **Roles** (`/roles`)
+- `GET /roles` – List All Roles
+- `POST /roles` – Create Role
+- `GET /roles/permissions` – List Permissions
+- `GET /roles/permission-categories` – List Permission Categories
+- `GET /roles/{id}` – Get Role Details
+- `PUT /roles/{id}` – Update Role
+- `DELETE /roles/{id}` – Delete Role
+- `PUT /roles/{id}/permissions` – Replace Role Permissions
+
+### 10. **Users** (`/users`)
+- `GET /users` – List Users
+- `POST /users` – Create User
+- `GET /users/{id}` – Get User Details
+- `DELETE /users/{id}` – Delete User
+- `PUT /users/{id}/role` – Update User Role
+- `POST /users/{id}/reset-password` – Reset User Password
+
+### 11. **Rate Limits** (`/admin/rate-limits`)
+- `GET /admin/rate-limits` – Get Rate Limits
+- `PUT /admin/rate-limits` – Update Rate Limits
+- `POST /admin/rate-limits/reset` – Reset Rate Limits
+- `GET /admin/rate-limits/audit` – List Rate Limit Changes
+- `GET /admin/rate-limits/constraints` – Get Rate Limit Ranges
 
 ---
 
@@ -135,8 +164,9 @@ The API is organized into **8 main resource groups**:
 All protected endpoints require a JWT token:
 
 ```bash
-# Login
+# Login (the Origin must be in ALLOWED_ORIGINS)
 curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{
     "username": "admin",
@@ -145,14 +175,19 @@ curl -X POST http://localhost:3000/api/auth/login \
 
 # Response:
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "role_name": "admin"
+  "success": true,
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": 1,
+      "username": "admin",
+      "role_name": "admin"
+    }
   }
 }
 ```
+
+The login also sets a `csrf_token` cookie. Every write request (POST, PUT, DELETE) except login, refresh and logout must send it back, as a cookie and in the `X-CSRF-Token` header, even with a Bearer token: see [Authentication API](./api/auth.md).
 
 ### 2. Use Token in Requests
 
@@ -176,28 +211,35 @@ curl http://localhost:3000/api/theaters \
 ### JavaScript/Node.js
 
 ```typescript
-import fetch from 'node-fetch';
-
 const API_URL = 'http://localhost:3000/api';
 
 // 1. Login
 const loginRes = await fetch(`${API_URL}/auth/login`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    // Must be in ALLOWED_ORIGINS. A browser sets this header by itself
+    'Origin': 'http://localhost:3000'
+  },
   body: JSON.stringify({
     username: 'admin',
     password: 'password123'
   })
 });
 
-const { token } = await loginRes.json();
+const { data: { token } } = await loginRes.json();
+
+// Write requests must send back the CSRF token of the login
+const csrf = loginRes.headers.getSetCookie()
+  .find((cookie) => cookie.startsWith('csrf_token='))
+  .split(';')[0].slice('csrf_token='.length);
 
 // 2. List theaters
 const theatersRes = await fetch(`${API_URL}/theaters`, {
   headers: { 'Authorization': `Bearer ${token}` }
 });
 
-const { theaters } = await theatersRes.json();
+const { data: theaters } = await theatersRes.json();
 console.log(theaters);
 
 // 3. Trigger scraping
@@ -205,12 +247,12 @@ const scrapeRes = await fetch(`${API_URL}/scraper/trigger`, {
   method: 'POST',
   headers: {
     'Authorization': `Bearer ${token}`,
-    'Content-Type': 'application/json'
-  },
-  body: JSON.stringify({ triggerType: 'manual' })
+    'Cookie': `csrf_token=${csrf}`,
+    'X-CSRF-Token': csrf
+  }
 });
 
-const { reportId } = await scrapeRes.json();
+const { data: { reportId } } = await scrapeRes.json();
 ```
 
 ### Python
@@ -220,45 +262,44 @@ import requests
 
 API_URL = 'http://localhost:3000/api'
 
-# Login
-response = requests.post(f'{API_URL}/auth/login', json={
-    'username': 'admin',
-    'password': 'password123'
-})
-token = response.json()['token']
+# Login (the Origin must be in ALLOWED_ORIGINS)
+response = requests.post(
+    f'{API_URL}/auth/login',
+    headers={'Origin': 'http://localhost:3000'},
+    json={'username': 'admin', 'password': 'password123'}
+)
+token = response.json()['data']['token']
+csrf = response.cookies['csrf_token']
 
 # List theaters
 headers = {'Authorization': f'Bearer {token}'}
 response = requests.get(f'{API_URL}/theaters', headers=headers)
-theaters = response.json()['theaters']
+theaters = response.json()['data']
 
-# Trigger scraping
+# Trigger scraping: write requests must send back the CSRF token of the login
 response = requests.post(
     f'{API_URL}/scraper/trigger',
-    headers=headers,
-    json={'triggerType': 'manual'}
+    headers={**headers, 'Cookie': f'csrf_token={csrf}', 'X-CSRF-Token': csrf}
 )
-report_id = response.json()['reportId']
+report_id = response.json()['data']['reportId']
 ```
 
 ### cURL
 
 ```bash
-# Login
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+# Login: keep the session cookies and read the CSRF token (the Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"password123"}' \
-  | jq -r '.token')
+  -d '{"username":"admin","password":"password123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
-# Use token in requests
-curl http://localhost:3000/api/theaters \
-  -H "Authorization: Bearer $TOKEN"
+# Use the cookies in requests
+curl -b cookies.txt http://localhost:3000/api/theaters
 
-# Trigger scraping
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"triggerType":"manual"}'
+# Trigger scraping (write requests also need the CSRF token)
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -286,9 +327,8 @@ All endpoints return standard HTTP error codes and descriptive error messages:
 
 ```json
 {
-  "error": "Forbidden",
-  "message": "You do not have permission to access this resource",
-  "statusCode": 403
+  "success": false,
+  "error": "Permission denied"
 }
 ```
 
@@ -312,24 +352,24 @@ The API enforces rate limits per endpoint group:
 
 | Endpoint Group | Limit | Window |
 |---|---|---|
-| Public endpoints | 100 requests | 1 minute |
-| Protected endpoints | 60 requests | 1 minute |
-| Scraper endpoints | 10 requests | 1 minute |
+| All endpoints together | 100 requests per IP | 15 minutes |
+| Public endpoints | 100 requests per IP | 15 minutes |
+| Protected endpoints | 60 requests per user | 15 minutes |
+| Scraper endpoints | 10 requests per user | 15 minutes |
 
-**Rate limit info in response headers:**
+These are the default values. The other limits (login, user creation, health check) are in [Rate Limiting](./api/rate-limiting.md).
+
+**Rate limit info in response headers** (`RateLimit-Reset` is in seconds):
 ```
-X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 87
-X-RateLimit-Reset: 1710768300
+RateLimit-Policy: 100;w=900
+RateLimit-Limit: 100
+RateLimit-Remaining: 87
+RateLimit-Reset: 600
 ```
 
-When rate limited, the API returns `429 Too Many Requests`:
-```json
-{
-  "error": "Too Many Requests",
-  "message": "Rate limit exceeded. Try again in 45 seconds.",
-  "statusCode": 429
-}
+When rate limited, the API returns `429 Too Many Requests`, usually with a plain text body:
+```
+Too many requests, please try again later.
 ```
 
 ---
@@ -348,26 +388,33 @@ All new development targets v3.0.0. Legacy v2.x endpoints are no longer supporte
 
 ## Pagination
 
-Endpoints that return lists support pagination:
+Three endpoints support pagination, each with its own parameters:
+
+| Endpoint | Parameters | Default | Maximum |
+|---|---|---|---|
+| `GET /reports` | `page`, `pageSize` | page 1, 20 per page | 100 per page |
+| `GET /users` | `limit`, `offset` | 100 users, from 0 | 100 users |
+| `GET /admin/rate-limits/audit` | `limit`, `offset` | 50 changes, from 0 | 200 changes |
 
 ```bash
-# Get page 2 with 25 items per page
-curl http://localhost:3000/api/theaters?page=2&limit=25 \
+# Get page 2 with 25 reports per page
+curl "http://localhost:3000/api/reports?page=2&pageSize=25" \
   -H "Authorization: Bearer $TOKEN"
 
 # Response includes pagination info:
 {
-  "theaters": [...],
-  "total": 150,
-  "page": 2,
-  "limit": 25
+  "success": true,
+  "data": {
+    "items": [...],
+    "total": 150,
+    "page": 2,
+    "pageSize": 25,
+    "totalPages": 6
+  }
 }
 ```
 
-**Default Pagination:**
-- Default `limit`: 50
-- Max `limit`: 100
-- Default `page`: 1
+`GET /theaters` returns all the theaters, and `GET /movies` all the movies of the week.
 
 ---
 
@@ -376,18 +423,18 @@ curl http://localhost:3000/api/theaters?page=2&limit=25 \
 Some endpoints support filtering:
 
 ```bash
-# Filter movies by theater
-curl http://localhost:3000/api/movies?theater_id=c12345 \
-  -H "Authorization: Bearer $TOKEN"
+# Movies of one day of the current week
+curl "http://localhost:3000/api/movies?date=2026-03-18"
 
-# Search movies
-curl "http://localhost:3000/api/movies/search?q=dune" \
-  -H "Authorization: Bearer $TOKEN"
+# Search movies (2 to 100 characters, 10 results at most)
+curl "http://localhost:3000/api/movies/search?q=dune"
 
-# Search theaters
-curl "http://localhost:3000/api/theaters?search=paris" \
+# Filter reports by status and trigger
+curl "http://localhost:3000/api/reports?status=failed&triggerType=cron" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+The rate limit audit log can also be filtered by user, with `userId`.
 
 ---
 
@@ -449,7 +496,7 @@ All endpoints will be pre-configured in Postman.
 **Problem**: Rate limit exceeded
 
 **Solutions:**
-1. Wait for reset time (see `X-RateLimit-Reset` header)
+1. Wait for reset time (see the `Retry-After` header, when present)
 2. Reduce request frequency
 3. Contact admin to increase rate limits if needed
 
@@ -470,44 +517,46 @@ All endpoints will be pre-configured in Postman.
 
 ```bash
 #!/bin/bash
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+curl -s -o /dev/null -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"operator","password":"pass123"}' | jq -r '.token')
+  -d '{"username":"operator","password":"pass123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
 # Add theater
-THEATER_ID=$(curl -s -X POST http://localhost:3000/api/theaters \
-  -H "Authorization: Bearer $TOKEN" \
+THEATER_ID=$(curl -s -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{"name":"My Theater","url":"https://...","source":"allocine"}' | jq -r '.id')
+  -d '{"id":"C0099","name":"My Theater","url":"https://www.allocine.fr/seance/salle_gen_csalle=C0099.html"}' | jq -r '.data.id')
 
-# Trigger scraping
-REPORT_ID=$(curl -s -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+# Trigger scraping of this theater
+REPORT_ID=$(curl -s -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{}' | jq -r '.reportId')
+  -d "{\"theaterId\":\"$THEATER_ID\"}" | jq -r '.data.reportId')
 
 # Check scraping result
 sleep 10
-curl http://localhost:3000/api/scraper/reports/$REPORT_ID \
-  -H "Authorization: Bearer $TOKEN" | jq '.'
+curl -b cookies.txt http://localhost:3000/api/reports/$REPORT_ID | jq '.'
 ```
 
 ### Example 2: Export Settings Backup
 
 ```bash
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+curl -s -o /dev/null -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"pass123"}' | jq -r '.token')
+  -d '{"username":"admin","password":"pass123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
-# Export settings
-curl -X POST http://localhost:3000/api/settings/export \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  > settings-backup-$(date +%Y%m%d).json
+# Export settings. Keep only "data": this is the format that the import expects
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/export \
+  -H "X-CSRF-Token: $CSRF" \
+  | jq '.data' > settings-backup-$(date +%Y%m%d).json
 
 # Restore settings later
-curl -X POST http://localhost:3000/api/settings/import \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/import \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d @settings-backup-20250318.json
 ```

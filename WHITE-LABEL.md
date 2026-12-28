@@ -72,7 +72,7 @@ Frontend (CSS variables applied)
   - `GET /api/settings/admin` - Full settings (admin only)
   - `PUT /api/settings` - Update settings (admin only)
   - `POST /api/settings/reset` - Reset to defaults (admin only)
-  - `GET /api/settings/export` - Export JSON (admin only)
+  - `POST /api/settings/export` - Export JSON (admin only)
   - `POST /api/settings/import` - Import JSON (admin only)
   - **Tests**: `settings.test.ts`
 
@@ -330,9 +330,10 @@ npm run test:coverage
 1. Check admin authentication:
    ```bash
    curl -X POST http://localhost:3000/api/auth/login \
+     -H "Origin: http://localhost:3000" \
      -H "Content-Type: application/json" \
      -d '{"username":"admin","password":"<your-password>"}'
-   # Response should include: "role": "admin"
+   # Response should include: "role_name":"admin"
    ```
 
 2. Check database:
