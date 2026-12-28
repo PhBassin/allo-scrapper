@@ -2,11 +2,12 @@ import { createHash } from 'crypto';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { getRedisClient } from './redis-client.js';
 import { TooManyRequestsError } from '../utils/errors.js';
+import { parseStrictInt } from '../utils/number.js';
 
 export const LOGIN_THROTTLED_MESSAGE = 'Too many failed login attempts, please try again later.';
 
-/** Failures of one account from one IP before the first delay. */
-const IP_MAX = 5;
+/** Failures of one account from one IP before the first delay (`LOGIN_THROTTLE_IP_MAX`). */
+const DEFAULT_IP_MAX = 5;
 /** First delay; it doubles with each new failure, up to the maximum. */
 const BASE_DELAY_MS = 60 * 1_000;
 const MAX_DELAY_MS = 15 * 60 * 1_000;
@@ -14,10 +15,10 @@ const MAX_DELAY_MS = 15 * 60 * 1_000;
 const IP_MEMORY_MS = 60 * 60 * 1_000;
 
 /**
- * Failures of one account from all IPs in one window. Much looser: whoever
- * reaches it locks the real user out too, until the window ends.
+ * Failures of one account from all IPs in one window (`LOGIN_THROTTLE_ACCOUNT_MAX`).
+ * Much looser: whoever reaches it locks the real user out too, until the window ends.
  */
-const ACCOUNT_MAX = 50;
+const DEFAULT_ACCOUNT_MAX = 50;
 const ACCOUNT_WINDOW_MS = 60 * 60 * 1_000;
 
 /**
@@ -73,6 +74,12 @@ export interface LoginAttempt {
   succeeded(): Promise<void>;
 }
 
+/** A threshold below 1 would refuse every login, so it counts as invalid. */
+function thresholdFromEnv(name: string, defaultValue: number): number {
+  const value = parseStrictInt(process.env[name]);
+  return value >= 1 ? value : defaultValue;
+}
+
 function throttleKeys(username: string, ip: string): string[] {
   // Hashed: the username is whatever the request carries, of any length
   const account = createHash('sha256').update(username.trim().toLowerCase()).digest('hex');
@@ -95,11 +102,11 @@ export async function reserveLoginAttempt(username: string, ip: string): Promise
   const keys = throttleKeys(username, ip);
   const waitMs = Number(
     await redis.runScript(RESERVE_SCRIPT, keys, [
-      IP_MAX,
+      thresholdFromEnv('LOGIN_THROTTLE_IP_MAX', DEFAULT_IP_MAX),
       BASE_DELAY_MS,
       MAX_DELAY_MS,
       IP_MEMORY_MS,
-      ACCOUNT_MAX,
+      thresholdFromEnv('LOGIN_THROTTLE_ACCOUNT_MAX', DEFAULT_ACCOUNT_MAX),
       ACCOUNT_WINDOW_MS,
     ]),
   );
