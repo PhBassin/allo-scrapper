@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { getRedisClient } from './redis-client.js';
 import { TooManyRequestsError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
 import { parseStrictInt } from '../utils/number.js';
 
 export const LOGIN_THROTTLED_MESSAGE = 'Too many failed login attempts, please try again later.';
@@ -20,6 +21,9 @@ const IP_MEMORY_MS = 60 * 60 * 1_000;
  */
 const DEFAULT_ACCOUNT_MAX = 50;
 const ACCOUNT_WINDOW_MS = 60 * 60 * 1_000;
+
+/** How long a login waits for Redis before going on without the throttle. */
+const REDIS_TIMEOUT_MS = 1_000;
 
 /**
  * Counts one login attempt, before its password is checked: counting only once
@@ -92,29 +96,67 @@ function throttleKeys(username: string, ip: string): string[] {
   ];
 }
 
+/** `answer`, or a rejection once Redis has been silent for too long. */
+async function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('Redis did not answer in time')), REDIS_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([answer, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function warnUnavailable(message: string, error: unknown): void {
+  logger.warn(message, { error: error instanceof Error ? error.message : String(error) });
+}
+
 /**
  * Count a login attempt on `username` from `ip`, or throw a
  * `TooManyRequestsError` when it must wait. Call it before checking the
  * password, for unknown usernames too: the answer must not tell them apart.
+ *
+ * Without a working Redis the attempt is let through: an outage must not lock
+ * everyone out, and `authLimiter` (per IP, in memory) still applies.
  */
 export async function reserveLoginAttempt(username: string, ip: string): Promise<LoginAttempt> {
   const redis = getRedisClient();
   const keys = throttleKeys(username, ip);
-  const waitMs = Number(
-    await redis.runScript(RESERVE_SCRIPT, keys, [
+  const release = () => redis.runScript(RELEASE_SCRIPT, keys, []);
+  const reservation = redis
+    .runScript(RESERVE_SCRIPT, keys, [
       thresholdFromEnv('LOGIN_THROTTLE_IP_MAX', DEFAULT_IP_MAX),
       BASE_DELAY_MS,
       MAX_DELAY_MS,
       IP_MEMORY_MS,
       thresholdFromEnv('LOGIN_THROTTLE_ACCOUNT_MAX', DEFAULT_ACCOUNT_MAX),
       ACCOUNT_WINDOW_MS,
-    ]),
-  );
+    ])
+    .then(Number);
+
+  let waitMs: number;
+  try {
+    waitMs = await inTime(reservation);
+  } catch (error) {
+    warnUnavailable('Login throttle unavailable, login attempt not counted', error);
+    return {
+      // Redis may still count the attempt later: take it back then, without holding the login
+      async succeeded() {
+        reservation.then((lateWaitMs) => (lateWaitMs > 0 ? undefined : release())).catch(() => {});
+      },
+    };
+  }
   if (waitMs > 0) throw new TooManyRequestsError(LOGIN_THROTTLED_MESSAGE, Math.ceil(waitMs / 1_000));
 
   return {
     async succeeded() {
-      await redis.runScript(RELEASE_SCRIPT, keys, []);
+      try {
+        await inTime(release());
+      } catch (error) {
+        warnUnavailable('Login throttle unavailable, login failures not reset', error);
+      }
     },
   };
 }
