@@ -36,10 +36,20 @@ export class FakeThrottleRedis {
     return entry && entry.expiresAt > this.now ? entry : undefined;
   }
 
-  private reserve([failures, block]: string[], [ipMax, baseDelay, maxDelay, memory]: number[]): number {
-    const blocked = this.get(block);
-    if (blocked) return blocked.expiresAt - this.now;
+  private reserve(
+    [failures, block, account]: string[],
+    [ipMax, baseDelay, maxDelay, memory, accountMax, accountWindow]: number[],
+  ): number {
+    const blocks = [this.get(block)];
+    const accountEntry = this.get(account);
+    if (accountEntry && accountEntry.value >= accountMax) blocks.push(accountEntry);
+    const wait = Math.max(0, ...blocks.map((entry) => (entry ? entry.expiresAt - this.now : 0)));
+    if (wait > 0) return wait;
 
+    this.entries.set(account, {
+      value: (accountEntry?.value ?? 0) + 1,
+      expiresAt: accountEntry?.expiresAt ?? this.now + accountWindow,
+    });
     const count = (this.get(failures)?.value ?? 0) + 1;
     this.entries.set(failures, { value: count, expiresAt: this.now + memory });
     if (count >= ipMax) {

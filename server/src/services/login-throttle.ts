@@ -13,17 +13,32 @@ const MAX_DELAY_MS = 15 * 60 * 1_000;
 const IP_MEMORY_MS = 60 * 60 * 1_000;
 
 /**
+ * Failures of one account from all IPs in one window. Much looser: whoever
+ * reaches it locks the real user out too, until the window ends.
+ */
+const ACCOUNT_MAX = 50;
+const ACCOUNT_WINDOW_MS = 60 * 60 * 1_000;
+
+/**
  * Counts one login attempt, before its password is checked: counting only once
  * it has failed would let any number of parallel guesses through. Returns 0,
  * or the milliseconds to wait when the attempt is refused (it is then not
  * counted, so retrying while blocked does not extend the delay).
  *
- * KEYS: failures and block of the account + IP.
- * ARGV: IP max, first delay, maximum delay, memory of the IP's failures (ms).
+ * KEYS: failures and block of the account + IP, failures of the account.
+ * ARGV: IP max, first delay, maximum delay, memory of the IP's failures,
+ *       account max, account window (durations in ms).
  */
 export const RESERVE_SCRIPT = `
-local blocked = redis.call('PTTL', KEYS[2])
-if blocked >= 0 then return math.max(blocked, 1) end
+local wait = redis.call('PTTL', KEYS[2])
+if tonumber(redis.call('GET', KEYS[3]) or '0') >= tonumber(ARGV[5]) then
+  wait = math.max(wait, redis.call('PTTL', KEYS[3]))
+end
+if wait >= 0 then return math.max(wait, 1) end
+
+redis.call('INCR', KEYS[3])
+-- Fixed window: only the first failure sets its end
+if redis.call('PTTL', KEYS[3]) < 0 then redis.call('PEXPIRE', KEYS[3], ARGV[6]) end
 
 local failures = redis.call('INCR', KEYS[1])
 redis.call('PEXPIRE', KEYS[1], ARGV[4])
@@ -38,7 +53,11 @@ return 0
 function throttleKeys(username: string, ip: string): string[] {
   // Hashed: the username is whatever the request carries, of any length
   const account = createHash('sha256').update(username).digest('hex');
-  return [`login-throttle:ip:${account}:${ip}`, `login-throttle:block:${account}:${ip}`];
+  return [
+    `login-throttle:ip:${account}:${ip}`,
+    `login-throttle:block:${account}:${ip}`,
+    `login-throttle:account:${account}`,
+  ];
 }
 
 /**
@@ -53,6 +72,8 @@ export async function reserveLoginAttempt(username: string, ip: string): Promise
       BASE_DELAY_MS,
       MAX_DELAY_MS,
       IP_MEMORY_MS,
+      ACCOUNT_MAX,
+      ACCOUNT_WINDOW_MS,
     ]),
   );
   if (waitMs > 0) throw new TooManyRequestsError(LOGIN_THROTTLED_MESSAGE, Math.ceil(waitMs / 1_000));
