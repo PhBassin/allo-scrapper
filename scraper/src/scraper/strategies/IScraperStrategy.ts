@@ -7,7 +7,11 @@ export interface TheaterDateResult {
   /** Movies saved with their showtimes. */
   moviesCount: number;
   showtimesCount: number;
-  /** Movies listed on the page: `moviesCount` plus the failed ones. */
+  /**
+   * Movies the parser kept from the page: `moviesCount` plus the failed ones.
+   * A movie without a readable id or without any showtime is left out before
+   * this count, so it is not a failed movie either.
+   */
   moviesFound: number;
   failedMovies: FailedMovie[];
 }

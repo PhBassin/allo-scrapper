@@ -229,10 +229,10 @@ GET /api/reports/:id/details
 - `attempts` - The report's scrape attempts, grouped by theater ID and sorted by date
   - `theater_name` - Theater name (`null` if the theater no longer exists)
   - `date` - Scrape date in YYYY-MM-DD format
-  - `status` - Attempt status (`pending`, `success`, `partial`, `failed`, `rate_limited`, `not_attempted`). `partial`: the date's page was fetched but at least one movie failed; `success`: every movie found was saved
+  - `status` - Attempt status (`pending`, `success`, `partial`, `failed`, `rate_limited`, `not_attempted`). `partial`: the date's page was fetched but at least one movie failed; `success`: every movie counted in `movies_found` was saved
   - `error_type`, `error_message`, `http_status_code` - Error details (`null` if none)
   - `movies_scraped`, `showtimes_scraped` - What the attempt collected
-  - `movies_found` - Movies found on the date's page (`null` if it was not fetched, or for attempts recorded before this field existed)
+  - `movies_found` - Movies the parser kept from the date's page (`null` if the page was not fetched, or for attempts recorded before this field existed). A movie without a readable ID or without any showtime is left out: it is neither counted here nor listed in `failed_movies`
   - `failed_movies` - For a `partial` attempt, the movies that failed, as `{ movie_id, title, error }`; `null` otherwise
   - `attempted_at` - When the attempt was recorded
 - `summary` - Number of attempts by status

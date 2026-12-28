@@ -91,7 +91,7 @@ One per-`(theater, date)` outcome inside a ScrapeReport. A ScrapeAttempt is the 
 A ScrapeAttempt has a **status** drawn from a small finite state machine. Three creation paths exist; once created, the row is terminal (a Resume creates a NEW ScrapeAttempt on a fresh `report_id`, it does not re-open an old one). A run only writes attempts when it carries its report id (`options.reportId`); every run started by a ScrapeJob, the cron or a direct run does:
 
 - **Created as `pending`** at the moment a date is about to be scraped. Transitions:
-  - `pending → success` — the date's page was fetched and **every movie found on it was processed** (a page without any movie included); `movies_found`, `movies_scraped` and `showtimes_scraped` are stamped, `failed_movies` is null.
+  - `pending → success` — the date's page was fetched and **every movie found on it was processed** (a page without any movie included; see `movies_found` below for what counts as found); `movies_found`, `movies_scraped` and `showtimes_scraped` are stamped, `failed_movies` is null.
   - `pending → partial` — the date's page was fetched but at least one movie failed, even if all of them did; the same counts are stamped, and `failed_movies` lists each failed movie as `{ movie_id, title, error }` (`FailedMovie`). The other movies are saved. A movie whose *detail page* alone cannot be loaded is not a failed movie: it is saved with its showtimes.
   - `pending → failed` — a non-rate-limit error (parse, 5xx, network, timeout); `error_type`, `error_message`, `http_status_code` are stamped.
   - `pending → rate_limited` — a `RateLimitError` (HTTP 429 from the source); the cascade described below fires.
@@ -104,7 +104,7 @@ The planned dates of a theater are the run's dates or, in a Resume, only those s
 
 `error_type` takes the values of `classifyError` (`scraper/src/utils/error-classifier.ts`): `http_429`, `http_5xx`, `http_4xx`, `network`, `parse`, `timeout`.
 
-`movies_found` and `failed_movies` are null on every other status, and on attempts recorded before migration 028.
+`movies_found` counts the movies the parser kept, not everything the page lists: `parseShowtimeEntry` (`scraper/src/scraper/theater-json-parser.ts`) leaves out a movie without a readable id and a movie without any showtime. Such a movie is in neither `movies_found` nor `failed_movies`, and does not make the attempt `partial`; only the missing id is logged. `movies_found` and `failed_movies` are null on every other status, and on attempts recorded before migration 028.
 
 Terminal states: `success`, `partial`, `failed`, `rate_limited`, `not_attempted`. There is no `pending → not_attempted` and no transitions out of any terminal state.
 

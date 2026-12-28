@@ -26,7 +26,7 @@ export interface ScrapeAttempt {
   http_status_code?: number | null;
   movies_scraped: number;
   showtimes_scraped: number;
-  /** Movies found on the date's page; `null` when it was not fetched or not recorded. */
+  /** Movies the parser kept from the date's page (see CONTEXT.md); `null` when it was not fetched or not recorded. */
   movies_found?: number | null;
   /** The movies that failed, on a `partial` attempt; `null` otherwise. */
   failed_movies?: FailedMovie[] | null;
