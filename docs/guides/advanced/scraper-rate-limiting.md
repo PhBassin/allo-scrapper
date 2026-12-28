@@ -298,8 +298,9 @@ curl http://localhost:3000/api/reports/123/details \
 }
 
 # Resume scrape (retries only non-successful attempts)
-curl -X POST http://localhost:3000/api/scraper/resume/123 \
-  -H "Authorization: Bearer $TOKEN"
+# Log in first: see "curl setup" in docs/reference/api/auth.md for cookies.txt and $CSRF
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/resume/123 \
+  -H "X-CSRF-Token: $CSRF"
 
 # Response:
 {

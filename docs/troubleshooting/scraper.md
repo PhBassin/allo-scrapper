@@ -102,8 +102,9 @@ docker compose exec ics-db psql -U postgres -d ics -c \
   "SELECT theater_id, name, url FROM theaters WHERE theater_id='C0072';"
 
 # Remove invalid theater
-curl -X DELETE http://localhost:3000/api/theaters/C0072 \
-  -H "Authorization: Bearer <token>"
+# Log in first: see "curl setup" in docs/reference/api/auth.md for cookies.txt and $CSRF
+curl -b cookies.txt -X DELETE http://localhost:3000/api/theaters/C0072 \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -285,8 +286,9 @@ Invalid theater ID format: C12345
 # Theater ID is C0072
 
 # Or use API to add theater by URL (auto-extracts ID)
-curl -X POST http://localhost:3000/api/theaters \
-  -H "Authorization: Bearer <token>" \
+# Log in first: see "curl setup" in docs/reference/api/auth.md for cookies.txt and $CSRF
+curl -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://www.allocine.fr/seance/salle_gen_csalle=C0072.html"}'
 ```

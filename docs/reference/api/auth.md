@@ -47,7 +47,7 @@ curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
 CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 ```
 
-Use `-b cookies.txt` on later requests, and add `-H "X-CSRF-Token: $CSRF"` to every write request. If you run over plain HTTP, set `COOKIE_SECURE=false`, otherwise curl will not send the `Secure` cookies back.
+Use `-b cookies.txt` on later requests, and add `-H "X-CSRF-Token: $CSRF"` to every write request. Write requests under `/api/auth/` also need the `Origin` header. If you run over plain HTTP, set `COOKIE_SECURE=false`, otherwise curl will not send the `Secure` cookies back.
 
 **First admin password.** On a fresh database the server creates the `admin` user with a **random password** and prints it once in the server logs. There is no `admin`/`admin` default. Change it after the first login.
 
@@ -107,7 +107,8 @@ The web client calls this automatically when a request returns `401`, then retri
 **Lost race (401, `code: "REFRESH_RACE"`):** a concurrent request rotated the same refresh token less than 30 s ago. The cookies are **not** cleared: the winner's response carries the fresh ones, and the client retries with them. Presenting a rotated token later is treated as a replay: its unused successor is revoked, or every refresh token of the user if that successor was already used. The web client serializes refreshes across tabs with the Web Locks API (lock `auth-refresh`).
 
 ```bash
-curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/refresh
+curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/refresh \
+  -H "Origin: http://localhost:3000"
 ```
 
 ---
@@ -123,7 +124,8 @@ Revokes the refresh token (if present) and clears all three cookies. Always succ
 **Success (200 OK):** `{ "success": true, "data": { "message": "Logged out successfully" } }`
 
 ```bash
-curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/logout
+curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/logout \
+  -H "Origin: http://localhost:3000"
 ```
 
 ---
@@ -166,6 +168,7 @@ The new password must meet the [password requirements](./users.md#password-requi
 
 ```bash
 curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/change-password \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -H "X-CSRF-Token: $CSRF" \
   -d '{"currentPassword":"<your-password>","newPassword":"NewSecurePass123!"}'

@@ -61,6 +61,7 @@ Returns all roles with their assigned permissions.
 
 ```bash
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -172,9 +173,11 @@ Creates a new custom role. System roles (`is_system = true`) cannot be created v
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X POST http://localhost:3000/api/roles \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/roles \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"name": "theater_manager", "description": "Manages theater data only"}'
 ```
@@ -231,9 +234,11 @@ Updates a custom role's name or description. System roles (`is_system = true`) c
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X PUT http://localhost:3000/api/roles/3 \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/roles/3 \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"name": "theater_editor", "description": "Edits theater data only"}'
 ```
@@ -272,9 +277,11 @@ Deletes a custom role. System roles and roles with assigned users cannot be dele
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X DELETE http://localhost:3000/api/roles/3 \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X DELETE http://localhost:3000/api/roles/3 \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -338,9 +345,11 @@ Replaces the full permission set for a role. The provided array becomes the new 
 
 ### Example
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X PUT http://localhost:3000/api/roles/3/permissions \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/roles/3/permissions \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{
     "permissions": [

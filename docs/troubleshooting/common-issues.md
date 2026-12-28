@@ -83,8 +83,9 @@ docker compose exec ics-db psql -U postgres -d ics -c "\d users"
 # Restart application
 docker compose restart ics-web
 
-# Test authentication
+# Test authentication (the Origin must be in ALLOWED_ORIGINS)
 curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq
 ```

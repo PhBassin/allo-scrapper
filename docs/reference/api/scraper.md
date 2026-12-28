@@ -67,37 +67,35 @@ POST /api/scraper/trigger
 ```
 
 **Examples:**
-```bash
-# Get auth token first
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Full scrape (all theaters, all movies)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 
 # Theater-specific scrape (C-prefix)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "C0153"}'
 
 # Theater-specific scrape (W-prefix)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "W7515"}'
 
 # Movie-specific scrape
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"movieId": 12345}'
 
 # Combined: scrape specific movie at specific theater
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"theaterId": "C0153", "movieId": 12345}'
 ```
@@ -359,19 +357,17 @@ POST /api/scraper/resume/:reportId
 If Redis fails after that check, while the job is being queued, the request ends with a 500 and the child report is removed, so the parent can still be resumed. The child is kept if its run has already started.
 
 **Examples:**
-```bash
-# Get auth token
-TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
+```bash
 # Resume a scrape
-curl -X POST http://localhost:3000/api/scraper/resume/123 \
-  -H "Authorization: Bearer $TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/resume/123 \
+  -H "X-CSRF-Token: $CSRF"
 
 # Check new report status
 curl http://localhost:3000/api/reports/124 \
-  -H "Authorization: Bearer $TOKEN"
+  -b cookies.txt
 ```
 
 ---

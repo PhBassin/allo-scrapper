@@ -146,18 +146,24 @@ Provide all theater details manually:
 - `409` — Theater with this ID already exists
 
 **Example (Smart Add):**
+
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X POST http://localhost:3000/api/theaters \
+curl -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
   -d '{"url":"https://www.allocine.fr/seance/salle_gen_csalle=C0072.html"}'
 ```
 
 **Example (Manual Add):**
+
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X POST http://localhost:3000/api/theaters \
+curl -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
   -d '{"id":"C0099","name":"New Theater","url":"https://www.allocine.fr/seance/salle_gen_csalle=C0099.html"}'
 ```
 
@@ -206,10 +212,13 @@ PUT /api/theaters/:id
 - `404` — Theater not found
 
 **Example:**
+
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X PUT http://localhost:3000/api/theaters/W7504 \
+curl -b cookies.txt -X PUT http://localhost:3000/api/theaters/W7504 \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
   -d '{"name":"Épée de Bois (updated)"}'
 ```
 
@@ -237,9 +246,12 @@ Deletes the theater and cascades to all its showtimes and weekly programs.
 - `404` — Theater not found
 
 **Example:**
+
+Log in first: see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`.
+
 ```bash
-curl -X DELETE http://localhost:3000/api/theaters/C0099 \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl -b cookies.txt -X DELETE http://localhost:3000/api/theaters/C0099 \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---

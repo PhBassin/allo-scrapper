@@ -213,7 +213,7 @@ curl -I http://localhost:3000/api/movies
 | [Settings](./settings.md) | `/api/settings/admin` | GET | `settings:read` |
 | [Settings](./settings.md) | `/api/settings` | PUT | `settings:update` |
 | [Settings](./settings.md) | `/api/settings/reset` | POST | `settings:reset` |
-| [Settings](./settings.md) | `/api/settings/export` | GET | `settings:export` |
+| [Settings](./settings.md) | `/api/settings/export` | POST | `settings:export` |
 | [Settings](./settings.md) | `/api/settings/import` | POST | `settings:import` |
 | [Settings](./settings.md) | `/api/theme.css` | GET | No |
 | [Users](./users.md) | `/api/users` | GET | `users:list` |

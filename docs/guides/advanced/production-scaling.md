@@ -587,11 +587,11 @@ interface ScrapeJob {
 }
 ```
 
-**Enqueue from API:**
+**Enqueue from API** (log in first: see [curl setup](../../reference/api/auth.md#curl-setup) for `cookies.txt` and `$CSRF`):
 
 ```bash
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $JWT_TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d '{"triggerType":"manual"}'
 ```
@@ -661,12 +661,12 @@ curl http://localhost:3000/api/scraper/reports/42 \
 
 Jobs that fail are NOT automatically retried. Failed jobs remain in `scrape_reports` with status `failed` and error details.
 
-**Manual Retry:**
+**Manual Retry** (same login):
 
 ```bash
 # Trigger a new scrape (creates new job)
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $JWT_TOKEN"
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 **Automatic Retry (Custom Implementation):**

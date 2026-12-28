@@ -458,6 +458,7 @@ paths:
           summary: Example cURL request
           value: |
             curl -X POST http://localhost:3000/api/auth/login \
+              -H "Origin: http://localhost:3000" \
               -H "Content-Type: application/json" \
               -d '{
                 "username": "admin",
@@ -468,13 +469,17 @@ paths:
           value: |
             const response = await fetch('http://localhost:3000/api/auth/login', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                // Must be in ALLOWED_ORIGINS. A browser sets this header by itself
+                'Origin': 'http://localhost:3000'
+              },
               body: JSON.stringify({
                 username: 'admin',
                 password: 'password123'
               })
             });
-            const { token, user } = await response.json();
+            const { data: { token, user } } = await response.json();
 
   /theaters:
     get:

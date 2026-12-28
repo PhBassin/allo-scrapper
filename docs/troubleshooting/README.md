@@ -137,16 +137,18 @@ SELECT * FROM pg_stat_activity;
 # Health check
 curl http://localhost:3000/api/health
 
-# Check authentication
+# Check authentication (the Origin must be in ALLOWED_ORIGINS)
 curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}'
 ```
 
 ### Scraper Debugging
 ```bash
-# Login to get token
+# Login to get token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 

@@ -26,8 +26,9 @@ Source: `server/src/routes/users.ts`, `server/src/services/user-service.ts`.
 Authentication is cookie-based. `POST /api/auth/login` sets an `access_token` cookie (a `Authorization: Bearer <token>` header is also accepted) and a `csrf_token` cookie. Every non-GET request must echo that CSRF token in an `X-CSRF-Token` header (double-submit cookie pattern), otherwise it is rejected with `403`.
 
 ```bash
-# Log in and keep the session cookies
+# Log in and keep the session cookies (the Origin must be in ALLOWED_ORIGINS)
 curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}'
 

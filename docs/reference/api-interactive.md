@@ -135,8 +135,9 @@ The API is organized into **8 main resource groups**:
 All protected endpoints require a JWT token:
 
 ```bash
-# Login
+# Login (the Origin must be in ALLOWED_ORIGINS)
 curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{
     "username": "admin",
@@ -145,14 +146,19 @@ curl -X POST http://localhost:3000/api/auth/login \
 
 # Response:
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "role_name": "admin"
+  "success": true,
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": 1,
+      "username": "admin",
+      "role_name": "admin"
+    }
   }
 }
 ```
+
+The login also sets a `csrf_token` cookie. Every write request (POST, PUT, DELETE) must send it back, as a cookie and in the `X-CSRF-Token` header, even with a Bearer token: see [Authentication API](./api/auth.md).
 
 ### 2. Use Token in Requests
 
@@ -176,28 +182,35 @@ curl http://localhost:3000/api/theaters \
 ### JavaScript/Node.js
 
 ```typescript
-import fetch from 'node-fetch';
-
 const API_URL = 'http://localhost:3000/api';
 
 // 1. Login
 const loginRes = await fetch(`${API_URL}/auth/login`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    // Must be in ALLOWED_ORIGINS. A browser sets this header by itself
+    'Origin': 'http://localhost:3000'
+  },
   body: JSON.stringify({
     username: 'admin',
     password: 'password123'
   })
 });
 
-const { token } = await loginRes.json();
+const { data: { token } } = await loginRes.json();
+
+// Write requests must send back the CSRF token of the login
+const csrf = loginRes.headers.getSetCookie()
+  .find((cookie) => cookie.startsWith('csrf_token='))
+  .split(';')[0].slice('csrf_token='.length);
 
 // 2. List theaters
 const theatersRes = await fetch(`${API_URL}/theaters`, {
   headers: { 'Authorization': `Bearer ${token}` }
 });
 
-const { theaters } = await theatersRes.json();
+const { data: theaters } = await theatersRes.json();
 console.log(theaters);
 
 // 3. Trigger scraping
@@ -205,12 +218,12 @@ const scrapeRes = await fetch(`${API_URL}/scraper/trigger`, {
   method: 'POST',
   headers: {
     'Authorization': `Bearer ${token}`,
-    'Content-Type': 'application/json'
-  },
-  body: JSON.stringify({ triggerType: 'manual' })
+    'Cookie': `csrf_token=${csrf}`,
+    'X-CSRF-Token': csrf
+  }
 });
 
-const { reportId } = await scrapeRes.json();
+const { data: { reportId } } = await scrapeRes.json();
 ```
 
 ### Python
@@ -220,45 +233,44 @@ import requests
 
 API_URL = 'http://localhost:3000/api'
 
-# Login
-response = requests.post(f'{API_URL}/auth/login', json={
-    'username': 'admin',
-    'password': 'password123'
-})
-token = response.json()['token']
+# Login (the Origin must be in ALLOWED_ORIGINS)
+response = requests.post(
+    f'{API_URL}/auth/login',
+    headers={'Origin': 'http://localhost:3000'},
+    json={'username': 'admin', 'password': 'password123'}
+)
+token = response.json()['data']['token']
+csrf = response.cookies['csrf_token']
 
 # List theaters
 headers = {'Authorization': f'Bearer {token}'}
 response = requests.get(f'{API_URL}/theaters', headers=headers)
-theaters = response.json()['theaters']
+theaters = response.json()['data']
 
-# Trigger scraping
+# Trigger scraping: write requests must send back the CSRF token of the login
 response = requests.post(
     f'{API_URL}/scraper/trigger',
-    headers=headers,
-    json={'triggerType': 'manual'}
+    headers={**headers, 'Cookie': f'csrf_token={csrf}', 'X-CSRF-Token': csrf}
 )
-report_id = response.json()['reportId']
+report_id = response.json()['data']['reportId']
 ```
 
 ### cURL
 
 ```bash
-# Login
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+# Login: keep the session cookies and read the CSRF token (the Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"password123"}' \
-  | jq -r '.token')
+  -d '{"username":"admin","password":"password123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
-# Use token in requests
-curl http://localhost:3000/api/theaters \
-  -H "Authorization: Bearer $TOKEN"
+# Use the cookies in requests
+curl -b cookies.txt http://localhost:3000/api/theaters
 
-# Trigger scraping
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"triggerType":"manual"}'
+# Trigger scraping (write requests also need the CSRF token)
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 ---
@@ -470,44 +482,46 @@ All endpoints will be pre-configured in Postman.
 
 ```bash
 #!/bin/bash
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+curl -s -o /dev/null -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"operator","password":"pass123"}' | jq -r '.token')
+  -d '{"username":"operator","password":"pass123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
 # Add theater
-THEATER_ID=$(curl -s -X POST http://localhost:3000/api/theaters \
-  -H "Authorization: Bearer $TOKEN" \
+THEATER_ID=$(curl -s -b cookies.txt -X POST http://localhost:3000/api/theaters \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{"name":"My Theater","url":"https://...","source":"allocine"}' | jq -r '.id')
+  -d '{"id":"C0099","name":"My Theater","url":"https://www.allocine.fr/seance/salle_gen_csalle=C0099.html"}' | jq -r '.data.id')
 
-# Trigger scraping
-REPORT_ID=$(curl -s -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer $TOKEN" \
+# Trigger scraping of this theater
+REPORT_ID=$(curl -s -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{}' | jq -r '.reportId')
+  -d "{\"theaterId\":\"$THEATER_ID\"}" | jq -r '.data.reportId')
 
 # Check scraping result
 sleep 10
-curl http://localhost:3000/api/scraper/reports/$REPORT_ID \
-  -H "Authorization: Bearer $TOKEN" | jq '.'
+curl -b cookies.txt http://localhost:3000/api/reports/$REPORT_ID | jq '.'
 ```
 
 ### Example 2: Export Settings Backup
 
 ```bash
-TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+curl -s -o /dev/null -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"pass123"}' | jq -r '.token')
+  -d '{"username":"admin","password":"pass123"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
 
-# Export settings
-curl -X POST http://localhost:3000/api/settings/export \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  > settings-backup-$(date +%Y%m%d).json
+# Export settings. Keep only "data": this is the format that the import expects
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/export \
+  -H "X-CSRF-Token: $CSRF" \
+  | jq '.data' > settings-backup-$(date +%Y%m%d).json
 
 # Restore settings later
-curl -X POST http://localhost:3000/api/settings/import \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X POST http://localhost:3000/api/settings/import \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
   -d @settings-backup-20250318.json
 ```

@@ -357,12 +357,13 @@ docker compose logs ics-web | grep "Failed to fetch"
 **Rate limit headers:**
 
 ```bash
-curl -I http://localhost:3000/api/auth/login
+curl -I http://localhost:3000/api/movies
 
 # Response headers:
-# X-RateLimit-Limit: 100
-# X-RateLimit-Remaining: 99
-# X-RateLimit-Reset: 1234567890
+# RateLimit-Policy: 100;w=900
+# RateLimit-Limit: 100
+# RateLimit-Remaining: 99
+# RateLimit-Reset: 900  (seconds until reset)
 ```
 
 **If rate limited:**

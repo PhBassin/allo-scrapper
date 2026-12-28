@@ -86,8 +86,9 @@ If such a run turns out to be alive, its report goes back to `running` and the e
 
 **Example:**
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -126,8 +127,9 @@ GET /api/reports/:id
 
 **Example:**
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
@@ -261,8 +263,9 @@ GET /api/reports/:id/details
 
 **Example:**
 ```bash
-# Get auth token
+# Get auth token (the Origin must be in ALLOWED_ORIGINS)
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" \
   -H "Content-Type: application/json" \
   -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
