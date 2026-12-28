@@ -1,0 +1,67 @@
+# End-to-end test stack: docker-compose.yaml, built from the working tree.
+#
+# Not meant to be used by hand: `npm run e2e:stack:up` generates its secrets and
+# seeds it, `npm run e2e:stack:down` removes it with its data. See
+# "E2E tests" in CONTRIBUTING.md. Needs Docker Compose 2.24.4 or later (!override).
+
+services:
+  ics-db:
+    restart: "no"
+    environment:
+      # The seed only accepts a database whose name ends with "_e2e"
+      POSTGRES_DB: ics_e2e
+    ports:
+      # For the seed, which runs on the host. Docker picks a free port
+      - "127.0.0.1::5432"
+    networks:
+      - e2e-published
+
+  ics-redis:
+    restart: "no"
+
+  ics-web:
+    image: allo-scrapper-e2e-web
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${E2E_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      # The stack is served over plain HTTP
+      COOKIE_SECURE: "false"
+      POSTGRES_DB: ics_e2e
+      ALLOWED_ORIGINS: http://localhost:${E2E_PORT:-3000}
+      # The specs submit wrong passwords for the admin on purpose
+      LOGIN_THROTTLE_IP_MAX: "1000000"
+      LOGIN_THROTTLE_ACCOUNT_MAX: "1000000"
+    networks:
+      - e2e-published
+    healthcheck:
+      interval: 3s
+      retries: 20
+      start_period: 60s
+
+  # Takes the scrape jobs of the specs, but has no way out to the source site:
+  # each of its runs fails fast, always the same way.
+  ics-scraper:
+    image: allo-scrapper-e2e-scraper
+    build:
+      context: .
+      dockerfile: Dockerfile.scraper
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      POSTGRES_DB: ics_e2e
+
+  # No scheduled scrape while the specs run
+  ics-scraper-cron: !reset null
+
+networks:
+  ics-network:
+    name: allo-scrapper-e2e
+    internal: true
+  # Docker cannot publish the ports of a container that is only on an internal network
+  e2e-published:
+    driver: bridge
