@@ -122,9 +122,9 @@ router.get('/audit', protectedLimiter, requireAuth, requirePermission('ratelimit
   try {
     const db: DB = req.app.get('db');
     const parsedLimit = parseStrictInt(req.query.limit);
-    const limit = Math.min(isNaN(parsedLimit) ? 50 : parsedLimit, 200);
+    const limit = Math.min(Math.max(isNaN(parsedLimit) ? 50 : parsedLimit, 1), 200);
     const parsedOffset = parseStrictInt(req.query.offset);
-    const offset = isNaN(parsedOffset) ? 0 : parsedOffset;
+    const offset = Math.max(isNaN(parsedOffset) ? 0 : parsedOffset, 0);
     const parsedUserId = parseStrictInt(req.query.userId);
     const userId = isNaN(parsedUserId) ? undefined : parsedUserId;
 

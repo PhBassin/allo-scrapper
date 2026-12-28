@@ -783,8 +783,8 @@ Returns a paginated history of all rate limit changes, newest first. An update o
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `limit` | integer | `50` | Max entries to return (200 at most) |
-| `offset` | integer | `0` | Number of entries to skip |
+| `limit` | integer | `50` | Max entries to return, from 1 to 200. A value outside this range is brought back to the nearest bound |
+| `offset` | integer | `0` | Number of entries to skip. A negative value counts as 0 |
 | `userId` | integer | — | Only the changes made by this user |
 
 **Response (200 OK):**

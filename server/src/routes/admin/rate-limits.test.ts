@@ -316,6 +316,24 @@ describe('Routes - Admin - Rate Limits', () => {
       });
     });
 
+    // PostgreSQL rejects a negative LIMIT or OFFSET
+    it.each([
+      ['limit=-5', { limit: 1, offset: 0 }],
+      ['limit=0', { limit: 1, offset: 0 }],
+      ['offset=-1', { limit: 50, offset: 0 }],
+      ['limit=-5&offset=-1', { limit: 1, offset: 0 }],
+      ['limit=1&offset=3', { limit: 1, offset: 3 }],
+    ])('should keep pagination within bounds: %s', async (query, expected) => {
+      vi.mocked(rateLimitQueries.getRateLimitAuditLog).mockResolvedValue({ logs: [], total: 0, ...expected });
+
+      await request(app)
+        .get(`/api/admin/rate-limits/audit?${query}`)
+        .set('Authorization', 'Bearer valid-token')
+        .expect(200);
+
+      expect(rateLimitQueries.getRateLimitAuditLog).toHaveBeenCalledWith(mockDb, { ...expected, userId: undefined });
+    });
+
     it('should require authentication', async () => {
       const response = await request(app)
         .get('/api/admin/rate-limits/audit')
