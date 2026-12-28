@@ -31,6 +31,7 @@ services:
       - /app/client/node_modules
       - /app/server/node_modules
       - /app/scraper/node_modules
+      - /app/packages/scraper-protocol/node_modules
     ports:
       - "${SERVER_PORT:-3000}:3000"
     environment:
@@ -64,6 +65,7 @@ services:
       - /app/client/node_modules
       - /app/server/node_modules
       - /app/scraper/node_modules
+      - /app/packages/scraper-protocol/node_modules
     ports:
       - "${CLIENT_PORT:-5173}:5173"
     environment:

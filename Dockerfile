@@ -73,7 +73,8 @@ RUN npm run build --workspace=allo-scrapper-server && \
 
 # Cleanup build artifacts in builder stage
 RUN find ./server/dist -name "*.map" -delete && \
-    find ./server/dist -name "*.d.ts.map" -delete
+    find ./server/dist -name "*.d.ts.map" -delete && \
+    find ./packages/scraper-protocol/dist \( -name "*.map" -o -name "*.d.ts" \) -delete
 
 # ----------------------------------------------------------------------------
 # Stage 4: Production Runtime
@@ -110,6 +111,8 @@ RUN rm -f package-lock.json && \
 
 # Copy built backend from builder
 COPY --from=backend-builder --chown=nodejs:nodejs /app/server/dist ./server/dist
+# The server imports this workspace package at runtime: its package.json alone is not enough
+COPY --from=backend-builder --chown=nodejs:nodejs /app/packages/scraper-protocol/dist ./packages/scraper-protocol/dist
 # Copy only the JSON config file, not the entire directory (to preserve compiled JS files)
 COPY --from=backend-builder --chown=nodejs:nodejs /app/server/src/config/theaters.json ./server/dist/config/theaters.json
 
