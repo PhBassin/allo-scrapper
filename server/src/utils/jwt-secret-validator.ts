@@ -41,7 +41,7 @@ export function validateJWTSecret(): string {
     logger.error('❌ JWT_SECRET environment variable is not set');
     throw new Error(
       'FATAL: JWT_SECRET environment variable is not set. ' +
-      'Generate a secure secret with: openssl rand -base64 64'
+      'Generate a secure secret with: openssl rand -hex 64'
     );
   }
 
@@ -50,7 +50,7 @@ export function validateJWTSecret(): string {
     logger.error('❌ JWT_SECRET is too short (minimum 32 characters required)');
     throw new Error(
       'FATAL: JWT_SECRET is too short. Minimum 32 characters required. ' +
-      'Generate a secure secret with: openssl rand -base64 64'
+      'Generate a secure secret with: openssl rand -hex 64'
     );
   }
 
@@ -61,7 +61,7 @@ export function validateJWTSecret(): string {
       logger.error(`❌ JWT_SECRET contains forbidden value: ${forbidden}`);
       throw new Error(
         'FATAL: JWT_SECRET is set to a default/forbidden value. ' +
-        'Generate a secure secret with: openssl rand -base64 64'
+        'Generate a secure secret with: openssl rand -hex 64'
       );
     }
   }
