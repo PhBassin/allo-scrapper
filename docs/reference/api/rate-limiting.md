@@ -2,7 +2,7 @@
 
 API rate limiting policies, headers, and configuration for Allo-Scrapper.
 
-**Last updated:** March 6, 2026
+**Last updated:** December 28, 2026
 
 **Related Documentation:**
 - [API Reference](./README.md) - All API endpoints
@@ -32,8 +32,8 @@ Allo-Scrapper uses **`express-rate-limit`** middleware to protect the API from a
 - **Per-IP rate limiting**: Limits are tracked by client IP address (IPv6 addresses are grouped by subnet)
 - **Per-user rate limiting**: The protected and scraper limiters track authenticated requests by user instead
 - **Sliding window**: Requests counted within a rolling time window
-- **Standard headers**: `X-RateLimit-*` headers included in all responses
-- **Configurable**: All limits adjustable via environment variables
+- **Standard headers**: `RateLimit-*` headers included in all `/api/*` responses
+- **Configurable**: All limits adjustable in **Admin → Rate Limits** (see [Configuration](#configuration))
 - **Tiered limits**: Different limits for different endpoint types
 - **Per-account login throttle**: Failed logins are also counted per account, in Redis
 
@@ -68,13 +68,13 @@ Different endpoint types have different rate limits to balance security and usab
 | Tier | Endpoint Pattern | Window | Max Requests | Env Variable |
 |------|-----------------|--------|--------------|--------------|
 | **General** | `/api/*` (all endpoints) | 15 min | 100 | `RATE_LIMIT_GENERAL_MAX` |
-| **Authentication** | `/api/auth/login` | 15 min | 5 failed attempts¹ | `RATE_LIMIT_AUTH_MAX` |
+| **Authentication** | `POST /api/auth/login`, `/api/auth/refresh`, `/api/auth/change-password` | 15 min | 5 failed requests, all three together¹ | `RATE_LIMIT_AUTH_MAX` |
 | **User creation** | `POST /api/users` | 1 hour | 3 | `RATE_LIMIT_REGISTER_MAX` |
 | **Protected** | `/api/reports/*` | 15 min | 60 | `RATE_LIMIT_PROTECTED_MAX` |
 | **Scraper** | `/api/scraper/trigger` | 15 min | 10 | `RATE_LIMIT_SCRAPER_MAX` |
 | **Public** | `/api/movies/*`, `/api/theaters/*` | 15 min | 100 | `RATE_LIMIT_PUBLIC_MAX` |
 
-**¹ Note**: Authentication endpoint only counts **failed login attempts**. Successful logins don't count toward the limit (`skipSuccessfulRequests: true`).
+**¹ Note**: The authentication limiter only counts **failed requests** (status 400 or above). Successful ones don't count toward the limit (`skipSuccessfulRequests: true`).
 
 ---
 
@@ -93,39 +93,40 @@ export const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,  // 15 minutes
   max: 100,                   // 100 requests
   standardHeaders: true,
-  message: {
-    success: false,
-    error: 'Too many requests, please try again later.',
-  },
 });
 ```
 
+This is simplified: the real limiter is built from the `limiterSpecs` table and the current configuration.
+
 ---
 
-### Authentication Limiter (Login)
+### Authentication Limiter
 
-**Applies to**: `/api/auth/login`
+**Applies to**: `POST /api/auth/login`, `POST /api/auth/refresh` and `POST /api/auth/change-password`
 
-**Default**: 5 failed attempts per 15 minutes
+**Default**: 5 failed requests per 15 minutes, per IP, **shared by the three endpoints**
 
-**Purpose**: Prevent brute-force password attacks
+**Purpose**: Prevent brute-force attacks on passwords and refresh tokens
 
 **Special behavior**: 
-- ✅ Successful logins **don't count** toward the limit
-- ❌ Failed logins **do count**
+- ✅ Successful requests **don't count** toward the limit
+- ❌ Failed requests **do count**: wrong password, missing field, missing or expired refresh token…
+- Requests rejected earlier with a `403`, by the CORS or CSRF check, never reach the limiter and **don't count**
+- Once the limit is reached, **every** request to the three endpoints is refused, even with the right password
+- The `429` has no `Retry-After` header: see [Handling 429 Responses](#handling-429-responses)
 
 **Example scenario**:
 ```
-1. Failed login  (count: 1/5)
-2. Failed login  (count: 2/5)
-3. Successful login (count: 2/5 - not incremented)
-4. Failed login  (count: 3/5)
-5. Failed login  (count: 4/5)
-6. Failed login  (count: 5/5)
-7. Failed login  (BLOCKED - 429 response)
+1. Failed login             (count: 1/5)
+2. Failed session refresh   (count: 2/5)
+3. Successful login         (count: 2/5 - not incremented)
+4. Failed password change   (count: 3/5)
+5. Failed login             (count: 4/5)
+6. Failed login             (count: 5/5)
+7. Any of the three         (BLOCKED - 429 response)
 ```
 
-**Why this matters**: Legitimate users who forget their password aren't locked out after 5 total attempts, only after 5 consecutive failures.
+**Why this matters**: Normal use (logins, session refreshes) never uses up the limit. A success does not reset the count either: the failures don't have to be consecutive.
 
 ---
 
@@ -236,19 +237,24 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # 1 hour in milliseconds
 
 ## Rate Limit Headers
 
-All API responses include **standard rate limit headers** (`RateLimit-*` format, not `X-RateLimit-*`).
+Every `/api/*` response that reaches the rate limiters includes **standard rate limit headers** (`RateLimit-*` format, not `X-RateLimit-*`).
 
 ### Response Headers
 
-Every response includes these headers:
-
 | Header | Description | Example |
 |--------|-------------|---------|
+| `RateLimit-Policy` | Limit and window length in seconds | `100;w=900` |
 | `RateLimit-Limit` | Maximum requests allowed in window | `100` |
 | `RateLimit-Remaining` | Requests remaining in current window | `73` |
-| `RateLimit-Reset` | Unix timestamp when limit resets | `1709739600` |
+| `RateLimit-Reset` | **Seconds** until the window resets (not a timestamp) | `600` |
 
 **Legacy headers** (`X-RateLimit-*`) are **disabled** (`legacyHeaders: false`).
+
+### Which Limiter the Headers Describe
+
+Only the general, protected and health check limiters send these headers (`standardHeaders: true`). The general limiter runs first on every `/api/*` route; the protected and health check limiters then replace its values with their own.
+
+The authentication, user creation, scraper and public limiters send **no headers of their own**. On their endpoints, the headers describe the general limiter, or the protected one for `POST /api/users`. So `RateLimit-Remaining` can be well above 0 on a `429`.
 
 ---
 
@@ -261,9 +267,10 @@ GET /api/movies HTTP/1.1
 Host: localhost:3000
 
 HTTP/1.1 200 OK
+RateLimit-Policy: 100;w=900
 RateLimit-Limit: 100
 RateLimit-Remaining: 73
-RateLimit-Reset: 1709739600
+RateLimit-Reset: 600
 Content-Type: application/json
 
 {
@@ -274,23 +281,38 @@ Content-Type: application/json
 
 ---
 
-**Rate-limited request** (exceeded limit):
+**Rate-limited request** (general limit exceeded):
+
+```http
+GET /api/movies HTTP/1.1
+Host: localhost:3000
+
+HTTP/1.1 429 Too Many Requests
+RateLimit-Policy: 100;w=900
+RateLimit-Limit: 100
+RateLimit-Remaining: 0
+RateLimit-Reset: 600
+Retry-After: 600
+Content-Type: text/html; charset=utf-8
+
+Too many requests, please try again later.
+```
+
+**Rate-limited login** (authentication limit exceeded): there is no `Retry-After`, and the `RateLimit-*` headers are those of the general limiter.
 
 ```http
 POST /api/auth/login HTTP/1.1
 Host: localhost:3000
+Origin: http://localhost:3000
 
 HTTP/1.1 429 Too Many Requests
-RateLimit-Limit: 5
-RateLimit-Remaining: 0
-RateLimit-Reset: 1709739600
-Retry-After: 600
-Content-Type: application/json
+RateLimit-Policy: 100;w=900
+RateLimit-Limit: 100
+RateLimit-Remaining: 94
+RateLimit-Reset: 600
+Content-Type: text/html; charset=utf-8
 
-{
-  "success": false,
-  "error": "Too many login attempts, please try again after 15 minutes."
-}
+Too many requests, please try again later.
 ```
 
 ---
@@ -301,40 +323,46 @@ When you exceed a rate limit, the API returns a **`429 Too Many Requests`** resp
 
 ### Response Format
 
-```json
-{
-  "success": false,
-  "error": "Too many requests, please try again later."
-}
+Most limiters answer with the default message of `express-rate-limit`, as **plain text, not JSON**:
+
+```
+Too many requests, please try again later.
 ```
 
-### Error Messages by Endpoint
+Only the health check limiter and the [login throttle](#login-throttle-per-account) answer with JSON. Check the status code before parsing the body.
 
-| Endpoint | Error Message |
-|----------|---------------|
-| General API | "Too many requests, please try again later." |
-| `/api/auth/login` | "Too many login attempts, please try again after 15 minutes." |
-| `/api/auth/login`, [login throttle](#login-throttle-per-account) | "Too many failed login attempts, please try again later." |
-| `POST /api/users` | "Too many requests, please try again later." |
-| `/api/scraper/trigger` | "Too many scrape requests, please try again later." |
-| Protected endpoints | "Too many requests to this resource, please try again later." |
+### Response by Limiter
+
+| Limiter | Body | `Retry-After` |
+|---------|------|---------------|
+| General | Text: `Too many requests, please try again later.` | Yes |
+| Authentication | Text: `Too many requests, please try again later.` | **No** |
+| User creation | Text: `Too many requests, please try again later.` | **No** |
+| Protected | Text: `Too many requests, please try again later.` | Yes |
+| Scraper | Text: `Too many requests, please try again later.` | **No** |
+| Public | Text: `Too many requests, please try again later.` | **No** |
+| Health check | JSON: `{"success":false,"error":"Too many health check requests"}` | Yes |
+| [Login throttle](#login-throttle-per-account) | JSON: `{"success":false,"error":"Too many failed login attempts, please try again later."}` | Yes |
+
+Without `Retry-After`, the exact delay is unknown: it is at most the limiter's window (15 minutes by default, 1 hour for user creation).
 
 ---
 
 ### Client-Side Handling
 
-**Check headers before retrying**:
+**Check the status and `Retry-After` before retrying**:
 
 ```javascript
 async function apiRequest(url) {
   const response = await fetch(url);
   
   if (response.status === 429) {
-    const resetTime = parseInt(response.headers.get('RateLimit-Reset'));
-    const now = Math.floor(Date.now() / 1000);
-    const waitSeconds = resetTime - now;
+    // Seconds; null when the limiter does not send it
+    const retryAfter = response.headers.get('Retry-After');
     
-    console.error(`Rate limited. Retry in ${waitSeconds} seconds.`);
+    console.error(retryAfter
+      ? `Rate limited. Retry in ${retryAfter} seconds.`
+      : 'Rate limited. Retry later.');
     throw new Error('Rate limit exceeded');
   }
   
@@ -375,11 +403,13 @@ async function fetchWithRetry(url, maxRetries = 3) {
 
 ## Configuration
 
-All rate limits are configurable via environment variables.
+Change the limits in **Admin → Rate Limits** or with the [Admin Rate Limit API](#admin-rate-limit-api). They are stored in the `rate_limit_configs` table.
 
 ### Environment Variables
 
-**Window duration** (applies to all limits except user creation):
+**The database wins over the `RATE_LIMIT_*` variables.** A migration creates the `rate_limit_configs` row with the default limits, so these variables only apply if that row is missing or cannot be read, which does not happen in a normal installation. `docker-compose.yaml` does not pass them to the `ics-web` container either.
+
+**Window duration** (applies to all limits except user creation and health check):
 ```bash
 RATE_LIMIT_WINDOW_MS=900000  # 15 minutes (default)
 ```
@@ -387,7 +417,7 @@ RATE_LIMIT_WINDOW_MS=900000  # 15 minutes (default)
 **Per-tier limits**:
 ```bash
 RATE_LIMIT_GENERAL_MAX=100          # General API
-RATE_LIMIT_AUTH_MAX=5               # Authentication (failed attempts)
+RATE_LIMIT_AUTH_MAX=5               # Authentication (failed requests)
 RATE_LIMIT_REGISTER_MAX=3           # User creation (POST /api/users)
 RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # User creation window (1 hour)
 RATE_LIMIT_PROTECTED_MAX=60         # Protected endpoints
@@ -408,7 +438,7 @@ LOGIN_THROTTLE_ACCOUNT_MAX=50       # Failures per account and hour, all IPs
 **Production (stricter limits)**:
 ```bash
 RATE_LIMIT_GENERAL_MAX=50           # Stricter general limit
-RATE_LIMIT_AUTH_MAX=3               # Only 3 failed login attempts
+RATE_LIMIT_AUTH_MAX=3               # Only 3 failed authentication requests
 RATE_LIMIT_SCRAPER_MAX=5            # Fewer scrape triggers
 ```
 
@@ -454,9 +484,10 @@ done
 
 **Test authentication limit**:
 ```bash
-# Make 6 failed login attempts
+# Make 6 failed login attempts (without an allowed Origin, the answer is 403 and is not counted)
 for i in {1..6}; do
-  curl -X POST http://localhost:3000/api/auth/login \
+  curl -i -X POST http://localhost:3000/api/auth/login \
+    -H "Origin: http://localhost:3000" \
     -H "Content-Type: application/json" \
     -d '{"username":"wrong","password":"wrong"}'
 done
@@ -486,9 +517,10 @@ npm run test -- rate-limit.test.ts
 curl -I http://localhost:3000/api/movies | grep RateLimit
 
 # Output:
+# RateLimit-Policy: 100;w=900
 # RateLimit-Limit: 100
 # RateLimit-Remaining: 95
-# RateLimit-Reset: 1709739600
+# RateLimit-Reset: 600
 ```
 
 ---
@@ -538,7 +570,7 @@ export const generalLimiter = rateLimit({
 2. **Implement backoff**: Use exponential backoff on 429 responses
 3. **Cache responses**: Don't repeatedly request the same data
 4. **Batch requests**: Combine multiple operations when possible
-5. **Respect Retry-After**: Wait the specified time before retrying
+5. **Respect Retry-After**: When the header is present, wait the specified time before retrying
 
 ### For API Operators
 
