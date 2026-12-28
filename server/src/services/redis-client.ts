@@ -71,6 +71,15 @@ export class RedisClient {
     }
   }
 
+  /**
+   * Run a Lua script now, or reject: unlike the other commands, it never waits
+   * in the ioredis offline queue. A Redis that is connected but silent leaves
+   * the promise pending, so callers must bound their wait.
+   */
+  async runScript(script: string, keys: string[], args: (string | number)[]): Promise<unknown> {
+    return this.publisher.eval(script, keys.length, ...keys, ...args);
+  }
+
   /** Return the current depth of the scrape:jobs queue. */
   async getQueueDepth(): Promise<number> {
     return this.publisher.llen('scrape:jobs');

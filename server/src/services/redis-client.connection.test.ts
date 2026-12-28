@@ -1,5 +1,5 @@
 /**
- * `RedisClient.isAvailable` against the real ioredis: a down Redis does not
+ * `RedisClient.isAvailable` and `runScript` against the real ioredis: a down Redis does not
  * make its commands fail, they wait in its offline queue. The server side is a
  * bare TCP server speaking just enough of the protocol to be connected to.
  */
@@ -39,7 +39,7 @@ class FakeRedis {
   }
 }
 
-describe('RedisClient.isAvailable (real ioredis)', () => {
+describe('RedisClient availability (real ioredis)', () => {
   const redis: FakeRedis[] = [];
   const connections: Redis[] = [];
 
@@ -109,5 +109,30 @@ describe('RedisClient.isAvailable (real ioredis)', () => {
 
     expect(await client.isAvailable(200)).toBe(false);
     expect(publisher.status).toBe('ready');
+  });
+
+  it('runs a script on a ready connection', async () => {
+    const server = fakeRedis();
+    const { client, publisher } = connect(await server.start());
+    await ready(publisher);
+
+    expect(await client.runScript('return 1', ['key'], [1])).toBe('PONG');
+    expect(server.commands).toContain('eval');
+  });
+
+  it('refuses a script at once, and never sends it later, when Redis is not ready', async () => {
+    const server = fakeRedis();
+    const port = await server.start();
+    const { client, publisher } = connect(port);
+    expect(publisher.status).toBe('connecting');
+
+    const outcome = client.runScript('return 1', ['key'], [1]).then(
+      () => 'ran',
+      (error: Error) => error.message
+    );
+
+    await ready(publisher);
+    expect(await outcome).toBe('Redis is not ready');
+    expect(server.commands).not.toContain('eval');
   });
 });
