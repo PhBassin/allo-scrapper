@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import type { Express } from 'express';
 import type { DB } from './db/index.js';
 import { createApp } from './app.js';
-import { getCurrentConfig } from './services/rate-limit-source.js';
+import { DEFAULT_CONFIG, getCurrentConfig, loadFromDb, type RateLimitConfig } from './services/rate-limit-source.js';
 import { CORS_REJECTED_MESSAGE } from './utils/cors-config.js';
 import { logger } from './utils/logger.js';
 
@@ -199,10 +199,15 @@ describe('App - Theme Endpoint', () => {
     });
 
     it('should include rate limit headers', async () => {
-      const { mockQuery } = mockHealthyDb(app);
+      // Loopback requests are exempt and get no headers: use a forwarded address
+      vi.stubEnv('TRUST_PROXY', 'loopback');
+      const proxiedApp = createApp();
+      vi.unstubAllEnvs();
+      mockHealthyDb(proxiedApp);
 
-      const res = await request(app)
+      const res = await request(proxiedApp)
         .get('/api/health')
+        .set('X-Forwarded-For', '192.0.2.10')
         .expect(200);
 
       expect(res.headers['ratelimit-limit']).toBeDefined();
@@ -413,6 +418,91 @@ describe('App - rate limiter order', () => {
     const res = await get(firstUserId + generalMax);
     expect(res.status).toBe(429);
     expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
+// Kubernetes probes come from the node's address, which is not loopback: about
+// 6 requests per minute on /api/health, 90 per 15-minute window.
+describe('App - limits of the health check', () => {
+  const originalTrustProxy = process.env.TRUST_PROXY;
+  const originalConfig = getCurrentConfig();
+  let app: Express;
+  let ip: string;
+  let lastByte = 0;
+
+  const useConfig = (config: RateLimitConfig) => {
+    const toColumn = (field: string) => field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    const row = Object.fromEntries(Object.entries(config).map(([field, value]) => [toColumn(field), value]));
+    return loadFromDb({ query: async () => ({ rows: [row] }) } as unknown as DB);
+  };
+
+  beforeEach(async () => {
+    // The production limits: 100 requests per 15 minutes, 10 health checks per minute
+    await useConfig(DEFAULT_CONFIG);
+    // Trust the forwarded address so each test uses an IP of its own
+    process.env.TRUST_PROXY = 'loopback';
+    ip = `203.0.113.${++lastByte}`;
+    // Only the clock is fake: supertest needs the real timers
+    vi.useFakeTimers({ toFake: ['Date'] });
+    app = createApp();
+    mockHealthyDb(app);
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await useConfig(originalConfig);
+    if (originalTrustProxy === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = originalTrustProxy;
+  });
+
+  const get = (path: string) => request(app).get(path).set('X-Forwarded-For', ip);
+
+  it('answers probes for 20 minutes without using the general quota', async () => {
+    const start = Date.now();
+    // 6 probes per minute: 90 within the general window, 120 in all
+    for (let minute = 0; minute < 20; minute++) {
+      vi.setSystemTime(start + minute * 60_000);
+      for (let i = 0; i < 6; i++) expect((await get('/api/health')).status).toBe(200);
+      if (minute === 14) {
+        const general = await get('/api/unknown');
+        expect(general.headers['ratelimit-remaining']).toBe(String(DEFAULT_CONFIG.generalMax - 1));
+      }
+    }
+  });
+
+  it('keeps its own limit, whatever the spelling of the path', async () => {
+    const { healthMax } = getCurrentConfig();
+    const spellings = ['/api/health', '/api/health/', '/API/Health', '/api/health?probe=1'];
+    for (let i = 0; i < healthMax; i++) {
+      const res = await get(spellings[i % spellings.length]);
+      expect(res.status).toBe(200);
+      expect(res.headers['ratelimit-limit']).toBe(String(healthMax));
+    }
+    for (const path of spellings) {
+      const res = await get(path);
+      expect(res.status).toBe(429);
+      expect(res.body.error).toBe('Too many health check requests');
+    }
+  });
+
+  it('leaves the other routes, and other methods on this path, under the general limit', async () => {
+    const { generalMax } = getCurrentConfig();
+    const paths = ['/api/unknown', '/api/health/unknown', '/api//health', '/api/healthy'];
+    for (let i = 0; i < generalMax - 1; i++) {
+      const res = await get(paths[i % paths.length]);
+      expect(res.status).toBe(404);
+    }
+    const post = await request(app).post('/api/health').set('X-Forwarded-For', ip);
+    expect(post.headers['ratelimit-remaining']).toBe('0');
+    for (const path of paths) expect((await get(path)).status).toBe(429);
+    // An exhausted general quota does not fail the probes
+    expect((await get('/api/health')).status).toBe(200);
+  });
+
+  it('still applies the CORS rule of the other public routes', async () => {
+    const res = await get('/api/health').set('Origin', 'http://not-allowed.test');
+    expect(res.status).toBe(500);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
 

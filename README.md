@@ -471,7 +471,7 @@ The application includes comprehensive rate limiting to protect against abuse an
 
 | Endpoint Type | Default Limit | Window | Description |
 |--------------|---------------|--------|-------------|
-| General API | 100 requests | 15 min | All `/api/*` routes |
+| General API | 100 requests | 15 min | All `/api/*` routes except `/api/health` |
 | Authentication | 5 requests | 15 min | Login, session refresh and password change together (failed requests only) |
 | User Creation | 3 requests | 1 hour | `POST /api/users` |
 | Protected Endpoints | 60 requests | 15 min | Authenticated user endpoints |
@@ -510,6 +510,7 @@ The server also reads `RATE_LIMIT_*` environment variables, but **the values in 
 **Health Check Protection:**
 - Aggressive rate limiting (10 req/min) prevents resource exhaustion
 - Requests from inside the container (loopback) are exempt, such as the Docker health check. Other Docker or Kubernetes addresses are limited
+- Health checks don't count toward the general limit, so Kubernetes probes never use it up
 - Response caching (5 seconds) reduces database load
 
 **Smart Skip Logic:**

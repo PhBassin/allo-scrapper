@@ -32,7 +32,7 @@ Allo-Scrapper uses **`express-rate-limit`** middleware to protect the API from a
 - **Per-IP rate limiting**: Limits are tracked by client IP address (IPv6 addresses are grouped by subnet)
 - **Per-user rate limiting**: The protected and scraper limiters track authenticated requests by user instead
 - **Fixed window**: Each window starts at the first request of a client and lasts a fixed time
-- **Standard headers**: `RateLimit-*` headers included in all `/api/*` responses
+- **Standard headers**: `RateLimit-*` headers included in `/api/*` responses (see [Rate Limit Headers](#rate-limit-headers))
 - **Configurable**: All limits adjustable in **Admin → Rate Limits** (see [Configuration](#configuration))
 - **Tiered limits**: Different limits for different endpoint types
 - **Per-account login throttle**: Failed logins are also counted per account, in Redis
@@ -55,7 +55,7 @@ To tell a current access token from a revoked one, the protected and scraper lim
 
 - **Under the quota, the lookup is free**: `requireAuth` needs the same value and reuses it (`resolveAccessToken` in `server/src/utils/access-token.ts` resolves a request's token once).
 - **A request these limiters reject with `429` still pays it**, and so does an authenticated request to `/api/scraper/progress`, which has the scraper limiter but no `requireAuth`. This is a deliberate trade-off: skipping the lookup would let a revoked token spend its user's quota, and caching the version would delay revocations.
-- **The general limiter caps it**: it runs first on every `/api/*` route and is keyed by IP without any database access, so one IP causes at most `RATE_LIMIT_GENERAL_MAX` lookups per window (100 by default), no more than the same requests would cost on a public endpoint. Keep this in mind before raising the general limit far above the protected and scraper ones.
+- **The general limiter caps it**: it runs first on every `/api/*` route except the health check, and is keyed by IP without any database access, so one IP causes at most `RATE_LIMIT_GENERAL_MAX` lookups per window (100 by default), no more than the same requests would cost on a public endpoint. Keep this in mind before raising the general limit far above the protected and scraper ones.
 
 ---
 
@@ -67,7 +67,7 @@ Different endpoint types have different rate limits to balance security and usab
 
 | Tier | Endpoint Pattern | Window | Max Requests | Env Variable |
 |------|-----------------|--------|--------------|--------------|
-| **General** | `/api/*` (all endpoints) | 15 min | 100 | `RATE_LIMIT_GENERAL_MAX` |
+| **General** | `/api/*` (all endpoints except `GET /api/health`) | 15 min | 100 | `RATE_LIMIT_GENERAL_MAX` |
 | **Authentication** | `POST /api/auth/login`, `/api/auth/refresh`, `/api/auth/change-password` | 15 min | 5 failed requests, all three together¹ | `RATE_LIMIT_AUTH_MAX` |
 | **User creation** | `POST /api/users` | 1 hour | 3 | `RATE_LIMIT_REGISTER_MAX` |
 | **Protected** | Most routes that need a login: [full list](#protected-endpoints-limiter) | 15 min | 60 | `RATE_LIMIT_PROTECTED_MAX` |
@@ -77,13 +77,13 @@ Different endpoint types have different rate limits to balance security and usab
 
 **¹ Note**: The authentication limiter only counts **failed requests** (status 400 or above). Successful ones don't count toward the limit (`skipSuccessfulRequests: true`).
 
-**² Note**: Only requests sent from the server's own machine or container (`127.0.0.1`, `::1`) are exempt, such as the Docker health check of `docker-compose.yaml`. Other Docker or Kubernetes addresses are limited, Kubernetes HTTP probes included. The general limiter still counts every request.
+**² Note**: Only requests sent from the server's own machine or container (`127.0.0.1`, `::1`) are exempt, such as the Docker health check of `docker-compose.yaml`. Other Docker or Kubernetes addresses are limited, Kubernetes HTTP probes included. The probes of `deploy/k8s/` send about 6 requests per minute: do not set this limit lower. The general limiter does not count health checks, so probes never use up the quota of the other endpoints.
 
 ---
 
 ### General API Limiter
 
-**Applies to**: All `/api/*` routes (default/baseline limit)
+**Applies to**: All `/api/*` routes (default/baseline limit), except `GET /api/health`, which only has the health check limiter
 
 **Default**: 100 requests per 15 minutes
 
@@ -268,7 +268,7 @@ Every `/api/*` response that reaches the rate limiters includes **standard rate 
 
 ### Which Limiter the Headers Describe
 
-Only the general, protected and health check limiters send these headers (`standardHeaders: true`). The general limiter runs first on every `/api/*` route; the protected and health check limiters then replace its values with their own.
+Only the general, protected and health check limiters send these headers (`standardHeaders: true`). The general limiter runs first on every `/api/*` route except `GET /api/health`; the protected limiter then replaces its values with its own. The headers of `GET /api/health` come from the health check limiter; exempt requests (loopback) get none.
 
 The authentication, user creation, scraper and public limiters send **no headers of their own**. On their endpoints, the headers describe the general limiter, or the protected one for `POST /api/users`. So `RateLimit-Remaining` can be well above 0 on a `429`.
 
@@ -461,7 +461,7 @@ Set these values in **Admin → Rate Limits**. The names below are the fields of
 | Development (relaxed limits) | `generalMax` 1000, `authMax` 50, `scraperMax` 50 |
 | High-traffic public API | `generalMax` 1000, `publicMax` 500, `protectedMax` 200 |
 
-The general limit counts every `/api/*` request of an IP: raise it too, or it is reached before the others.
+The general limit counts every `/api/*` request of an IP, except health checks: raise it too, or it is reached before the others.
 
 ---
 
@@ -604,7 +604,7 @@ export const generalLimiter = rateLimit({
 
 ### Rate limit headers missing
 
-**Cause**: The request did not reach the general limiter: it is outside `/api`, or it was rejected earlier (for example `403 CSRF token missing or invalid.`)
+**Cause**: The request did not reach the general limiter: it is outside `/api`, it was rejected earlier (for example `403 CSRF token missing or invalid.`), or it is a health check sent from the server itself, which is exempt
 
 **Solution**: Check the path and the status code. Every other `/api/*` response carries the headers: see [Which Limiter the Headers Describe](#which-limiter-the-headers-describe).
 

@@ -122,7 +122,7 @@ All API endpoints are protected with rate limiting to prevent abuse and ensure s
 
 | Endpoint Type | Limit | Window | Description |
 |--------------|-------|--------|-------------|
-| **General API** | 100 requests | 15 minutes | Applies to all `/api/*` routes |
+| **General API** | 100 requests | 15 minutes | Applies to all `/api/*` routes except `/api/health` |
 | **Authentication** | 5 failed requests | 15 minutes | Login, session refresh and password change together (successful requests don't count) |
 | **User Creation** | 3 requests | 1 hour | `POST /api/users` |
 | **Protected Endpoints** | 60 requests | 15 minutes | Most routes that need a login ([full list](./rate-limiting.md#protected-endpoints-limiter)), per user |
@@ -134,7 +134,7 @@ Failed logins are also limited per account by the [login throttle](./rate-limiti
 
 ### Rate Limit Headers
 
-Responses of `/api/*` routes include these headers:
+Responses of `/api/*` routes include these headers (except health checks sent from the server itself):
 - `RateLimit-Policy` - Limit and window length in seconds
 - `RateLimit-Limit` - Maximum requests allowed in the window
 - `RateLimit-Remaining` - Requests remaining in current window
