@@ -65,6 +65,11 @@ async function fail(times: number, username: string, ip: string): Promise<void> 
   for (let i = 0; i < times; i++) expect(await attempt(username, ip)).toBe(0);
 }
 
+/** Failures spread over IPs that each stay under their own threshold. */
+async function failFromManyIps(times: number, username: string): Promise<void> {
+  for (let i = 0; i < times; i++) await fail(1, username, `198.51.100.${i}`);
+}
+
 /**
  * The behaviour of the throttle, whatever answers its scripts. `elapse` makes
  * the stored state older by `ms`.
@@ -129,6 +134,40 @@ export function describeLoginThrottle(name: string, elapse: (ms: number) => void
 
       await fail(5, newUsername(), ip);
       await fail(5, username, '203.0.113.8');
+    });
+
+    it('blocks an account from every IP after 50 failures in an hour', async () => {
+      const username = newUsername();
+      await failFromManyIps(50, username);
+
+      const wait = await attempt(username, ip);
+      expect(wait).toBeGreaterThan(3_600 - 5);
+      expect(wait).toBeLessThanOrEqual(3_600);
+      expect(await attempt(newUsername(), ip)).toBe(0);
+    });
+
+    it('counts the hour from the first failure, blocked attempts included', async () => {
+      const username = newUsername();
+      await failFromManyIps(1, username);
+      await elapse(30 * MINUTE);
+      await failFromManyIps(49, username);
+
+      expect(await attempt(username, ip)).toBeLessThanOrEqual(1_800);
+      await elapse(20 * MINUTE);
+      const wait = await attempt(username, ip);
+      expect(wait).toBeGreaterThan(0);
+      expect(wait).toBeLessThanOrEqual(600);
+
+      await elapse(10 * MINUTE);
+      expect(await attempt(username, ip)).toBe(0);
+    });
+
+    it('does not count against the account the attempts its IP block refuses', async () => {
+      const username = newUsername();
+      await fail(5, username, ip);
+      for (let i = 0; i < 50; i++) expect(await attempt(username, ip)).toBeGreaterThan(0);
+
+      expect(await attempt(username, '203.0.113.8')).toBe(0);
     });
   });
 }
