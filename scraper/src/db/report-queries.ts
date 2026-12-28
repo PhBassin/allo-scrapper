@@ -1,4 +1,4 @@
-import { lostReportSql, type ReportStatus } from 'allo-scrapper-scraper-protocol';
+import { resumedNothingSql, type ReportStatus } from 'allo-scrapper-scraper-protocol';
 import { type DB } from './client.js';
 
 export interface ScrapeReport {
@@ -118,7 +118,7 @@ export async function pickUpScrapeReport(db: Pick<DB, 'transaction'>, reportId: 
     const replaced = await tx.query(
       `SELECT other.id FROM scrape_reports own
        JOIN scrape_reports other ON other.parent_report_id = own.parent_report_id AND other.id <> own.id
-       WHERE own.id = $1 AND ${lostReportSql('own')} AND ${lostReportSql('other')} IS NOT TRUE
+       WHERE own.id = $1 AND ${resumedNothingSql('own')} AND ${resumedNothingSql('other')} IS NOT TRUE
        LIMIT 1`,
       [reportId]
     );

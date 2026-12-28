@@ -1,4 +1,4 @@
-import { lostReportSql, type ReportStatus } from 'allo-scrapper-scraper-protocol';
+import { resumedNothingSql, type ReportStatus } from 'allo-scrapper-scraper-protocol';
 import { type DB } from './index.js';
 
 // ============================================================================
@@ -26,8 +26,8 @@ export interface ScrapeReport {
   resumed_by_report_id?: number | null;
 }
 
-/** A child that holds its parent: any but a lost job, which resumed nothing. */
-const IS_RESUME = `parent_report_id IS NOT NULL AND ${lostReportSql('resume')} IS NOT TRUE`;
+/** A child that holds its parent: any but one the sweep closed without any attempt. */
+const IS_RESUME = `parent_report_id IS NOT NULL AND ${resumedNothingSql('resume')} IS NOT TRUE`;
 
 // Reports with their `resumed_by_report_id`. The children are grouped once for
 // the whole page, not looked up per report: parent_report_id has no index.
@@ -75,7 +75,7 @@ export async function lockScrapeReport(
 /**
  * Id of the report that resumed this one, or null. Reports resumed several
  * times before the chain rule have several children: the latest one counts.
- * A lost child does not count: its job never ran.
+ * A child that resumed nothing does not count (see `resumedNothingSql`).
  */
 export async function getResumeReportId(db: Pick<DB, 'query'>, reportId: number): Promise<number | null> {
   const result = await db.query<{ id: number | null }>(

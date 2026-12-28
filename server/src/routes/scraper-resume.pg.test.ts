@@ -142,6 +142,13 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     return id;
   }
 
+  /** A child whose scraper died before it recorded any attempt. */
+  async function insertChildKilledAtOnce(parentReportId: number): Promise<number> {
+    const id = await insertReport('running', parentReportId);
+    await client.query(`UPDATE scrape_reports SET heartbeat_at = NOW() - INTERVAL '6 minutes' WHERE id = $1`, [id]);
+    return id;
+  }
+
   const resume = (reportId: number) => request(app).post(`/api/scraper/resume/${reportId}`);
 
   it('resumes a report into one child holding the parent link', async () => {
@@ -425,10 +432,31 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     }
   );
 
-  describe('with a lost child', () => {
-    it('resumes the parent again, and links it to the new child', async () => {
+  it('still counts a resume that ran to its end without anything to scrape', async () => {
+    const parent = await insertResumableReport();
+    const child = await insertReport('failed', parent);
+    await client.query('UPDATE scrape_reports SET errors = $2 WHERE id = $1', [
+      child, JSON.stringify([{ theater_name: 'System', theater_id: 'system', error: 'Resume recorded no attempt' }]),
+    ]);
+
+    expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+  });
+
+  it('still counts a child interrupted after its first attempt', async () => {
+    const parent = await insertResumableReport();
+    const child = await insertChildKilledAtOnce(parent);
+    await insertAttempt(child, 'C0001', '2026-03-11', 'pending');
+
+    expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+  });
+
+  describe('with a child that resumed nothing', () => {
+    it.each([
+      ['lost', insertStaleQueuedChild],
+      ['interrupted before its first attempt', insertChildKilledAtOnce],
+    ])('resumes the parent again, and links it to the new child: %s', async (_case, insertChild) => {
       const parent = await insertResumableReport();
-      const lost = await insertStaleQueuedChild(parent);
+      const lost = await insertChild(parent);
 
       const response = await resume(parent);
 

@@ -35,13 +35,24 @@ const STALE_REPORT_SQL = `(
 )`;
 
 /**
- * SQL condition: the report of this table alias is a lost job. It reads what
- * only the sweep writes, never a message. NULL (hence not true) when the
- * report has no errors: negate it with `IS NOT TRUE`.
+ * SQL condition: the report of this table alias was closed by the sweep, not by
+ * its own run, whose last write replaces the errors. It reads what only the
+ * sweep writes, never a message. NULL (hence not true) when the report has no
+ * errors: negate it with `IS NOT TRUE`.
  */
-export function lostReportSql(report: string): string {
-  return `(${report}.status = 'failed'
-    AND ${report}.errors @> '[{"error_type": "${LOST_ERROR_TYPE}"}]'::jsonb
+export function sweptReportSql(report: string): string {
+  return `(${report}.errors @> '[{"error_type": "${INTERRUPTED_ERROR_TYPE}"}]'::jsonb
+    OR ${report}.errors @> '[{"error_type": "${LOST_ERROR_TYPE}"}]'::jsonb)`;
+}
+
+/**
+ * SQL condition: the report of this table alias was closed by the sweep without
+ * any attempt (a lost job, or a run that died at once). As a Resume, it took
+ * over none of its parent's pairs, so it does not count as its child. NULL when
+ * the report has no errors: negate it with `IS NOT TRUE`.
+ */
+export function resumedNothingSql(report: string): string {
+  return `(${report}.status = 'failed' AND ${sweptReportSql(report)}
     AND NOT EXISTS (SELECT 1 FROM scrape_attempts WHERE report_id = ${report}.id))`;
 }
 

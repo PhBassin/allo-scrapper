@@ -7,7 +7,7 @@
  * test may create and drop databases (see theater-queries.pg.test.ts).
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { lostReportSql, sweepOrphanReports, type AttemptStatus } from 'allo-scrapper-scraper-protocol';
+import { resumedNothingSql, sweepOrphanReports, type AttemptStatus } from 'allo-scrapper-scraper-protocol';
 import type { DB } from '../../../src/db/client.js';
 import { createMigratedDatabase, type TestDatabase } from '../../_helpers/pg-database.js';
 
@@ -78,11 +78,11 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
     return rows;
   }
 
-  async function isLost(id: number): Promise<boolean> {
+  async function resumedNothing(id: number): Promise<boolean> {
     const { rows } = await database.client.query(
-      `SELECT (${lostReportSql('r')}) IS TRUE AS lost FROM scrape_reports r WHERE id = $1`, [id]
+      `SELECT (${resumedNothingSql('r')}) IS TRUE AS nothing FROM scrape_reports r WHERE id = $1`, [id]
     );
-    return rows[0].lost;
+    return rows[0].nothing;
   }
 
   async function waitForLockWaiters(count: number) {
@@ -113,7 +113,7 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
       expect(await reportRow(id)).toMatchObject({
         status: 'partial_success', ended_at_heartbeat: true, errors: [interruptedEntry],
       });
-      expect(await isLost(id)).toBe(false);
+      expect(await resumedNothing(id)).toBe(false);
     });
 
     it.each<[string, AttemptStatus[]]>([
@@ -129,6 +129,7 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
       await sweepOrphanReports(containerA);
 
       expect(await reportRow(id)).toMatchObject({ status, errors: [interruptedEntry] });
+      expect(await resumedNothing(id)).toBe(attempts.length === 0);
     });
 
     it('keeps the errors it already had', async () => {
@@ -187,7 +188,7 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
         ended_now: true,
         errors: [expect.objectContaining({ theater_name: 'System', error_type: 'lost' })],
       });
-      expect(await isLost(id)).toBe(true);
+      expect(await resumedNothing(id)).toBe(true);
     });
 
     // Its run started, but the scraper could not write `running`.
@@ -198,7 +199,7 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
       expect(await sweepOrphanReports(containerA)).toEqual({ ...NOTHING, interrupted: [id] });
 
       expect(await reportRow(id)).toMatchObject({ status: 'partial_success', errors: [interruptedEntry] });
-      expect(await isLost(id)).toBe(false);
+      expect(await resumedNothing(id)).toBe(false);
     });
   });
 
@@ -212,12 +213,12 @@ describe.skipIf(!databaseUrl)('orphan sweep (PostgreSQL)', () => {
     expect(rows.map((r) => r.status)).toEqual(statuses);
   });
 
-  it('does not take a failed report without a lost entry for a lost one', async () => {
+  it('does not take a report that its own run failed for a swept one', async () => {
     const id = await insertReport({ status: 'failed', startedAgo: '1 hour' });
     const other = await insertReport({ status: 'failed', startedAgo: '1 hour', errors: [{ error: 'Job lost' }] });
 
-    expect(await isLost(id)).toBe(false);
-    expect(await isLost(other)).toBe(false);
+    expect(await resumedNothing(id)).toBe(false);
+    expect(await resumedNothing(other)).toBe(false);
   });
 
   describe('with several containers', () => {

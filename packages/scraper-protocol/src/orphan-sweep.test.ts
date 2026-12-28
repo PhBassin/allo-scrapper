@@ -4,7 +4,7 @@
  * `scraper/tests/unit/db/orphan-sweep.pg.test.ts`.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { lostReportSql, sweepOrphanReports, trySweepOrphanReports, type SqlClient } from './orphan-sweep.js';
+import { resumedNothingSql, sweptReportSql, sweepOrphanReports, trySweepOrphanReports, type SqlClient } from './orphan-sweep.js';
 
 /** A database whose stale reports are `ids`; closing one runs `close`. */
 function fakeDb(ids: number[], close: (tx: SqlClient, id: number) => Promise<{ rows: unknown[] }>) {
@@ -96,9 +96,10 @@ describe('trySweepOrphanReports', () => {
   });
 });
 
-describe('lostReportSql', () => {
-  it('tests the columns of the given table alias', () => {
-    expect(lostReportSql('child')).toContain('child.errors');
-    expect(lostReportSql('child')).toContain('report_id = child.id');
+describe('the SQL conditions', () => {
+  it('test the columns of the given table alias', () => {
+    expect(sweptReportSql('child')).toContain('child.errors');
+    expect(resumedNothingSql('child')).toContain('child.errors');
+    expect(resumedNothingSql('child')).toContain('report_id = child.id');
   });
 });
