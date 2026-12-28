@@ -204,8 +204,8 @@ curl -I http://localhost:3000/api/movies
 | [Movies](./movies.md) | `/api/movies/search` | GET | No |
 | [Auth](./auth.md) | `/api/auth/login` | POST | No |
 | [Auth](./auth.md) | `/api/auth/change-password` | POST | Yes |
-| [Scraper](./scraper.md) | `/api/scraper/trigger` | POST | `scraper:trigger` |
-| [Scraper](./scraper.md) | `/api/scraper/status` | GET | No |
+| [Scraper](./scraper.md) | `/api/scraper/trigger` | POST | `scraper:trigger` (or `scraper:trigger_single` for one theater) |
+| [Scraper](./scraper.md) | `/api/scraper/status` | GET | Yes |
 | [Scraper](./scraper.md) | `/api/scraper/progress` | GET (SSE) | No |
 | [Reports](./reports.md) | `/api/reports` | GET | `reports:list` |
 | [Reports](./reports.md) | `/api/reports/:id` | GET | `reports:view` |

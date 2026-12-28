@@ -14,7 +14,6 @@ Detailed architecture and design of the theater showtimes scraping system.
 ## Table of Contents
 
 - [Overview](#overview)
-- [Scraper Modes](#scraper-modes)
 - [Architecture Components](#architecture-components)
 - [Data Flow](#data-flow)
 - [Parsing Strategy](#parsing-strategy)
@@ -299,7 +298,7 @@ type ProgressEvent =
 ```typescript
 interface ScrapeJob {
   reportId: string;           // Database scrape_sessions.id
-  triggerType: 'manual' | 'cron' | 'api';
+  triggerType: 'manual' | 'cron';
   options: {
     theaterIds?: string[];     // Optional: specific theaters
     startDate?: string;       // Optional: custom start date

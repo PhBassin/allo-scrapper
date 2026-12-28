@@ -581,7 +581,7 @@ interface ScrapeJob {
   type: 'scrape';
   triggerType: 'manual' | 'cron';
   options: {
-    mode: 'from_today_limited' | 'all';
+    mode?: 'weekly' | 'from_today' | 'from_today_limited';
     days?: number;
   };
 }

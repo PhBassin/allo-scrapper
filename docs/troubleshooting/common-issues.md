@@ -228,8 +228,8 @@ docker compose exec ics-db psql -U postgres -d ics -c "SELECT COUNT(*) FROM thea
 
 # Start a scrape: Admin → Theaters → "Scraper tous les cinémas"
 
-# Wait for scrape to complete (check status)
-curl http://localhost:3000/api/scraper/status
+# Wait for scrape to complete (check status); needs a login, see docs/reference/api/auth.md#curl-setup
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 
 # Verify data exists
 curl http://localhost:3000/api/movies | jq '.data.movies | length'

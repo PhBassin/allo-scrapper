@@ -108,7 +108,7 @@ curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
 GET /api/scraper/status
 ```
 
-**Authentication:** Not required (public endpoint)
+**Authentication:** Required (Bearer token), without any specific permission
 
 **Response (200 — success):**
 ```json
@@ -116,7 +116,6 @@ GET /api/scraper/status
   "success": true,
   "data": {
     "isRunning": false,
-    "currentSession": null,
     "latestReport": {
       "id": 42,
       "completed_at": "2024-02-15T10:15:23.000Z",
@@ -128,12 +127,11 @@ GET /api/scraper/status
 
 **Response Fields:**
 - `isRunning` - Whether any report is `queued` or `running`, not only the latest one. Dead runs and lost jobs are closed first (see [Reports API](./reports.md#get-scrape-reports))
-- `currentSession` - Current scrape session details (null when no scrape is running)
-- `latestReport` - Most recent scrape report from database, whatever its status
+- `latestReport` - Most recent scrape report from database, whatever its status (absent before the first scrape)
 
 **Example:**
 ```bash
-curl http://localhost:3000/api/scraper/status
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 ```
 
 ---

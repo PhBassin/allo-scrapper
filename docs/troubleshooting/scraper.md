@@ -442,11 +442,11 @@ data: {"type":"date_completed","theater_name":"UGC Ciné Cité Les Halles","date
 1. **No active scrape:**
 
 ```bash
-# Check scraper status
-curl http://localhost:3000/api/scraper/status
+# Check scraper status; needs a login, see docs/reference/api/auth.md#curl-setup
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 
 # Response if idle:
-# {"active":false,"progress":null}
+# {"success":true,"data":{"isRunning":false,"latestReport":{"id":42,"status":"success",...}}}
 ```
 
 2. **SSE client buffering:**
@@ -672,24 +672,16 @@ docker compose exec ics-web ps aux | grep chromium
 ### Check Scraper Status
 
 ```bash
-# Get current scraper status
-curl http://localhost:3000/api/scraper/status
+# Get current scraper status; needs a login, see docs/reference/api/auth.md#curl-setup
+curl -b cookies.txt http://localhost:3000/api/scraper/status
 
 # Response examples:
 
 # Idle:
-# {"active":false,"progress":null}
+# {"success":true,"data":{"isRunning":false,"latestReport":{"id":42,"status":"success",...}}}
 
-# Active:
-# {
-#   "active": true,
-#   "progress": {
-#     "current_theater": "UGC Ciné Cité Les Halles",
-#     "completed_theaters": 2,
-#     "total_theaters": 5,
-#     "current_date": "2026-03-05"
-#   }
-# }
+# Active (follow the progress with /api/scraper/progress):
+# {"success":true,"data":{"isRunning":true,"latestReport":{"id":43,"status":"running",...}}}
 ```
 
 ---
