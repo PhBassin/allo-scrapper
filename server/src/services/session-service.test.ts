@@ -91,9 +91,9 @@ describe('SessionService', () => {
       const res = buildRes();
       const session = new SessionService(db, res);
 
-      await session.login('alice', 'pw');
+      await session.login('alice', 'pw', '203.0.113.7');
 
-      expect(authMock.login).toHaveBeenCalledWith('alice', 'pw');
+      expect(authMock.login).toHaveBeenCalledWith('alice', 'pw', '203.0.113.7');
       expect(refreshTokenRepo.generateRefreshToken).toHaveBeenCalledWith(db, 7);
       expect(res.json).toHaveBeenCalledWith({ success: true, data: authData });
 
@@ -139,7 +139,7 @@ describe('SessionService', () => {
       vi.mocked(refreshTokenRepo.generateRefreshToken).mockResolvedValue('refresh-raw');
 
       const res = buildRes();
-      await new SessionService(db, res).login('alice', 'pw');
+      await new SessionService(db, res).login('alice', 'pw', '203.0.113.7');
 
       expect(res.cookie).toHaveBeenCalledWith(
         'access_token',

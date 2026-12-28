@@ -9,7 +9,7 @@ const router = express.Router();
 router.post('/login', authLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
         const session = new SessionService(req.app.get('db'), res);
-        await session.login(req.body.username, req.body.password);
+        await session.login(req.body.username, req.body.password, req.ip ?? 'unknown');
     } catch (error) {
         next(error);
     }

@@ -11,6 +11,7 @@ import { getCurrentSecret } from '../utils/jwt-secrets.js';
 import type { AccessTokenPayload } from '../utils/access-token.js';
 import { revokeAllUserTokens } from '../repositories/refresh-token-repository.js';
 import { ValidationError, AuthError, NotFoundError } from '../utils/errors.js';
+import { reserveLoginAttempt } from './login-throttle.js';
 
 // Pre-computed hash for 'dummy' (cost 10) to prevent timing attacks
 const DUMMY_HASH = 'scrypt:16384:8:1:00000000000000000000000000000000:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000';
@@ -94,18 +95,30 @@ export class AuthService {
     return jwt.sign(payload, secret, { algorithm: 'HS256', expiresIn: expiresIn as any });
   }
 
-  async login(username?: string, password?: string): Promise<AuthResponse> {
+  /**
+   * Check credentials and mint an access token. `clientIp` keys the login
+   * throttle, which refuses the attempt with a 429 after too many failures.
+   */
+  async login(username: string | undefined, password: string | undefined, clientIp: string): Promise<AuthResponse> {
     if (!username || !password) {
       throw new ValidationError('Username and password are required');
     }
+    // The request body is untyped: PostgreSQL would coerce a number or an array
+    if (typeof username !== 'string') {
+      throw new ValidationError('Username must be a string');
+    }
 
+    // Looked up before the attempt is counted: a database outage is no failed guess
     const user = await getUserByUsername(this.db, username);
+    const attempt = await reserveLoginAttempt(username, clientIp);
+
     const hashToCompare = user ? user.password_hash : DUMMY_HASH;
     const isMatch = await comparePassword(password, hashToCompare);
 
     if (!user || !isMatch) {
       throw new AuthError('Invalid credentials');
     }
+    await attempt.succeeded();
 
     const token = await this.mintAccessToken(user, this.db);
     const permissions = (await getPermissionNamesByRoleId(

@@ -147,10 +147,10 @@ export class SessionService {
   /**
    * Authenticate, issue access + refresh tokens, plant the cookie surface
    * (refresh + access + CSRF), and write the success response. Returns
-   * nothing — the route is a void shim.
+   * nothing — the route is a void shim. `clientIp` keys the login throttle.
    */
-  async login(username: string, password: string): Promise<void> {
-    const authData = await this.auth.login(username, password);
+  async login(username: string, password: string, clientIp: string): Promise<void> {
+    const authData = await this.auth.login(username, password, clientIp);
 
     const refreshToken = await generateRefreshToken(this.db, authData.user.id);
     this.setRefreshTokenCookie(refreshToken);

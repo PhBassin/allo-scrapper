@@ -48,6 +48,11 @@ vi.mock('../db/internal/client.js', () => ({
 
 vi.mock('../db/user-queries.js');
 
+// The login throttle lets everything through here: see auth-throttle.test.ts
+vi.mock('../services/redis-client.js', () => ({
+    getRedisClient: () => ({ runScript: async () => 0 }),
+}));
+
 vi.mock('../db/role-queries.js', () => ({
     getPermissionNamesByRoleId: vi.fn().mockResolvedValue(['settings:read', 'reports:list']),
 }));
