@@ -102,6 +102,7 @@ describe('getFullTriggerTypeLabel', () => {
 describe('getAttemptStatusColor', () => {
   it('returns the right color for known statuses', () => {
     expect(getAttemptStatusColor('success')).toContain('green');
+    expect(getAttemptStatusColor('partial')).toContain('yellow');
     expect(getAttemptStatusColor('failed')).toContain('red');
     expect(getAttemptStatusColor('pending')).toContain('blue');
   });
@@ -114,6 +115,7 @@ describe('getAttemptStatusColor', () => {
 describe('getAttemptStatusLabel', () => {
   it('translates every attempt status to French', () => {
     expect(getAttemptStatusLabel('success')).toBe('Réussi');
+    expect(getAttemptStatusLabel('partial')).toBe('Partiel');
     expect(getAttemptStatusLabel('failed')).toBe('Échec');
     expect(getAttemptStatusLabel('rate_limited')).toBe('Limite de débit');
     expect(getAttemptStatusLabel('not_attempted')).toBe('Non tenté');

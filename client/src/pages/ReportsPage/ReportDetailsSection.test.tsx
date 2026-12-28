@@ -48,7 +48,7 @@ function report20(): ReportDetails {
   return {
     report: { id: 20, started_at: '2026-03-10T03:00:00Z', status: 'partial_success', trigger_type: 'cron' },
     attempts: byTheater,
-    summary: { total_attempts: 6, successful: 3, failed: 0, rate_limited: 1, not_attempted: 2, pending: 0 },
+    summary: { total_attempts: 6, successful: 3, partial: 0, failed: 0, rate_limited: 1, not_attempted: 2, pending: 0 },
     resumable_count: 3,
   };
 }
@@ -116,6 +116,74 @@ describe('ReportDetailsSection', () => {
     expect(within(champo).getByTestId('attempt-2026-03-10')).toHaveTextContent('http_418');
     expect(within(champo).getByTestId('attempt-2026-03-10')).toHaveTextContent('teapot');
     expect(within(champo).getByTestId('attempt-2026-03-11')).toHaveTextContent('Échec');
+  });
+
+  describe('with a partial date', () => {
+    const FAILED_MOVIES = [
+      { movie_id: 7, title: 'Le Mépris', error: 'value too long' },
+      { movie_id: 8, title: 'Playtime', error: 'connection reset' },
+    ];
+
+    function renderPartial(extra: Partial<ScrapeAttempt> = {}) {
+      const details = report20();
+      details.attempts = {
+        C0001: [
+          attempt('C0001', 'Le Champo', '2026-03-10', 'success'),
+          attempt('C0001', 'Le Champo', '2026-03-11', 'partial', {
+            movies_scraped: 12,
+            movies_found: 14,
+            showtimes_scraped: 40,
+            failed_movies: FAILED_MOVIES,
+            ...extra,
+          }),
+        ],
+      };
+      details.summary = { total_attempts: 2, successful: 1, partial: 1, failed: 0, rate_limited: 0, not_attempted: 0, pending: 0 };
+      render(<ReportDetailsSection details={details} isLoading={false} />);
+      return screen.getByTestId('attempt-2026-03-11');
+    }
+
+    it('shows its label, the movies scraped out of those found and its showtimes', () => {
+      const date = renderPartial();
+
+      expect(date).toHaveTextContent('2026-03-11 · Partiel');
+      expect(date).toHaveTextContent('12/14 films · 40 séances');
+      expect(date.className).toContain('yellow');
+    });
+
+    it('lists each failed movie with its error', () => {
+      const items = within(renderPartial()).getAllByRole('listitem');
+
+      expect(items.map((item) => item.textContent)).toEqual([
+        'Le Mépris : value too long',
+        'Playtime : connection reset',
+      ]);
+    });
+
+    it('names a failed movie without title by its id', () => {
+      const date = renderPartial({ failed_movies: [{ movie_id: 7, title: '', error: 'boom' }] });
+
+      expect(within(date).getByRole('listitem')).toHaveTextContent('Film 7 : boom');
+    });
+
+    it('shows a date whose every movie failed', () => {
+      expect(renderPartial({ movies_scraped: 0, movies_found: 2, showtimes_scraped: 0 }))
+        .toHaveTextContent('0/2 films · 0 séances');
+    });
+
+    it('counts its movies in the theater totals, but not as a successful date', () => {
+      renderPartial();
+
+      expect(screen.getByTestId('theater-summary')).toHaveTextContent('1/2 dates · 18 films · 60 séances');
+      expect(screen.getByTestId('theater-attempts')).toHaveAttribute('open');
+      expect(screen.getByTestId('theater-attempts').className).toContain('orange');
+    });
+
+    it('has its own counter in the summary row', () => {
+      renderPartial();
+
+      expect(screen.getByText('Partiels').nextElementSibling).toHaveTextContent('1');
+    });
   });
 
   it('falls back to the theater id when its name is missing', () => {

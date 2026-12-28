@@ -1,6 +1,13 @@
 import apiClient, { ApiError } from './core';
 import type { ApiResponse, ScrapeReport, PaginatedResponse } from '../types';
 
+/** A movie found on a date's page whose processing failed. */
+export interface FailedMovie {
+  movie_id: number;
+  title: string;
+  error: string;
+}
+
 export interface ScrapeAttempt {
   id: number;
   report_id: number;
@@ -8,12 +15,16 @@ export interface ScrapeAttempt {
   /** `null` when the theater no longer resolves; display the id instead. */
   theater_name?: string | null;
   date: string;
-  status: 'pending' | 'success' | 'failed' | 'rate_limited' | 'not_attempted';
+  status: 'pending' | 'success' | 'partial' | 'failed' | 'rate_limited' | 'not_attempted';
   error_type?: string | null;
   error_message?: string | null;
   http_status_code?: number | null;
   movies_scraped: number;
   showtimes_scraped: number;
+  /** Movies found on the date's page; `null` when it was not fetched or not recorded. */
+  movies_found?: number | null;
+  /** The movies that failed, on a `partial` attempt; `null` otherwise. */
+  failed_movies?: FailedMovie[] | null;
   attempted_at: string;
 }
 
@@ -23,12 +34,13 @@ export interface ReportDetails {
   summary: {
     total_attempts: number;
     successful: number;
+    partial: number;
     failed: number;
     rate_limited: number;
     not_attempted: number;
     pending: number;
   };
-  /** Attempts a Resume would re-scrape (failed | rate_limited | not_attempted). */
+  /** Attempts a Resume would re-scrape (partial | failed | rate_limited | not_attempted). */
   resumable_count: number;
 }
 

@@ -53,7 +53,7 @@ import type { ReportDetails } from '../api/reports.js';
 const emptyDetails = (reportId: number): ReportDetails => ({
   report: { ...mockReportDetail, id: reportId },
   attempts: {},
-  summary: { total_attempts: 0, successful: 0, failed: 0, rate_limited: 0, not_attempted: 0, pending: 0 },
+  summary: { total_attempts: 0, successful: 0, partial: 0, failed: 0, rate_limited: 0, not_attempted: 0, pending: 0 },
   resumable_count: 0,
 });
 
@@ -193,7 +193,7 @@ describe('ReportsPage - resuming a report shaped like #20', () => {
       C0074: [attempt(3, 'C0074', 'Reflet Médicis', '2026-03-10', 'rate_limited'), attempt(4, 'C0074', 'Reflet Médicis', '2026-03-11', 'not_attempted')],
       C0099: [attempt(5, 'C0099', 'Écoles Cinéma Club', '2026-03-10', 'not_attempted'), attempt(6, 'C0099', 'Écoles Cinéma Club', '2026-03-11', 'not_attempted')],
     },
-    summary: { total_attempts: 6, successful: 2, failed: 0, rate_limited: 1, not_attempted: 3, pending: 0 },
+    summary: { total_attempts: 6, successful: 2, partial: 0, failed: 0, rate_limited: 1, not_attempted: 3, pending: 0 },
     resumable_count: 4,
   };
 
