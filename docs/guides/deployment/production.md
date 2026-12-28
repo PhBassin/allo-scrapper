@@ -240,42 +240,48 @@ TZ=Asia/Tokyo
 
 ## Rate Limiting Configuration
 
-Allo-Scrapper implements comprehensive rate limiting to protect against abuse. Configure per-endpoint limits via environment variables:
+Allo-Scrapper implements comprehensive rate limiting to protect against abuse. Change the limits in **Admin → Rate Limits**: they are stored in the database and apply without a restart.
 
 ### Rate Limit Variables
 
-```bash
-# Authentication endpoints (login, register)
-AUTH_RATE_LIMIT_WINDOW_MS=900000        # 15 minutes (default)
-AUTH_RATE_LIMIT_MAX_REQUESTS=5          # Max 5 requests per window (default)
+The server also reads the variables below, but **the values in the database win**. A migration stores the default limits there, so the variables only apply if those values are missing or cannot be read, which does not happen in a normal installation. `docker-compose.yaml` does not pass these variables to `ics-web`: setting them in `.env` has no effect.
 
-# Registration endpoint (stricter)
-REGISTER_RATE_LIMIT_WINDOW_MS=3600000   # 1 hour (default)
-REGISTER_RATE_LIMIT_MAX_REQUESTS=3      # Max 3 requests per window (default)
+```bash
+# Window shared by all limits, except user creation and health check
+RATE_LIMIT_WINDOW_MS=900000             # 15 minutes (default)
+
+# Authentication endpoints (login, session refresh, password change)
+RATE_LIMIT_AUTH_MAX=5                   # Max 5 failed requests per window (default)
+
+# User creation (stricter, with its own window)
+RATE_LIMIT_REGISTER_WINDOW_MS=3600000   # 1 hour (default)
+RATE_LIMIT_REGISTER_MAX=3               # Max 3 requests per window (default)
 
 # Protected endpoints (authenticated users)
-PROTECTED_RATE_LIMIT_WINDOW_MS=900000   # 15 minutes (default)
-PROTECTED_RATE_LIMIT_MAX_REQUESTS=60    # Max 60 requests per window (default)
+RATE_LIMIT_PROTECTED_MAX=60             # Max 60 requests per window (default)
 
 # Public API endpoints
-PUBLIC_RATE_LIMIT_WINDOW_MS=900000      # 15 minutes (default)
-PUBLIC_RATE_LIMIT_MAX_REQUESTS=100      # Max 100 requests per window (default)
+RATE_LIMIT_PUBLIC_MAX=100               # Max 100 requests per window (default)
 
 # Scraper endpoints
-SCRAPER_RATE_LIMIT_WINDOW_MS=900000     # 15 minutes (default)
-SCRAPER_RATE_LIMIT_MAX_REQUESTS=10      # Max 10 requests per window (default)
+RATE_LIMIT_SCRAPER_MAX=10               # Max 10 requests per window (default)
 
-# General fallback
-GENERAL_RATE_LIMIT_WINDOW_MS=900000     # 15 minutes (default)
-GENERAL_RATE_LIMIT_MAX_REQUESTS=100     # Max 100 requests per window (default)
+# All /api/* requests, on top of the limits above
+RATE_LIMIT_GENERAL_MAX=100              # Max 100 requests per window (default)
+
+# Health check endpoint (with its own window)
+RATE_LIMIT_HEALTH_WINDOW_MS=60000       # 1 minute (default)
+RATE_LIMIT_HEALTH_MAX=10                # Max 10 requests per window (default)
 ```
+
+See the [rate limiting reference](../../reference/api/rate-limiting.md) for the endpoints behind each limit.
 
 ### Production Recommendations
 
 - **Keep defaults** for most deployments
 - **Reduce limits** if experiencing abuse
 - **Increase protected limits** for high-traffic authenticated applications
-- **Monitor** rate limit hits via logs (structured JSON logging)
+- **Monitor** rate limit hits: requests answered `429` in the access log of `ics-web`
 - **Check `TRUST_PROXY`**: limits are keyed on the client IP, which comes from `X-Forwarded-For` only when the request arrives from a trusted proxy. See [Reverse Proxies and Client IPs](./networking.md#reverse-proxies-and-client-ips).
 
 All rate limits use the `express-rate-limit` middleware with in-memory storage. For distributed deployments, consider implementing Redis-based rate limiting.

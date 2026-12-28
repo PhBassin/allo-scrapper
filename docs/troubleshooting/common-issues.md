@@ -455,28 +455,24 @@ curl http://localhost:3000/api/reports \
 
 **Symptoms:** 429 Too Many Requests on `/api/auth/login`.
 
+**Cause:** the body of the response tells which limit was reached:
+
+- `Too many requests, please try again later.` (plain text): a rate limit of your IP address, usually the authentication limit. See the solution below.
+- `Too many failed login attempts, please try again later.` (JSON): the account itself is throttled. Neither a restart nor Admin → Rate Limits clears it. Wait for the delay in `Retry-After`, or [delete the counters](../reference/api/rate-limiting.md#login-throttle-per-account).
+
 **Solution:**
 
+Option 1: wait for the window to reset, at most 15 minutes with the default settings. The authentication limit sends no `Retry-After` header, and the `RateLimit-Reset` header of its response describes the general API limit, so neither gives the exact time.
+
+Option 2: restart the server to clear the rate limits (development only):
+
 ```bash
-# Option 1: Wait for rate limit window to reset
-# Check Retry-After header for exact time:
-curl -I http://localhost:3000/api/auth/login \
-  -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"wrong"}'
-
-# Retry-After: 896  (seconds until reset, ~15 minutes)
-
-# Option 2: Restart server to clear rate limit (development only)
 docker compose restart ics-web
-
 ```
 
 Option 3: once logged in, raise the limit in **Admin → Rate Limits**. The value stored there is used instead of the `RATE_LIMIT_*` environment variables.
 
-**Note:** Successful logins do NOT count toward rate limit - only failed attempts.
-
-If the message is `Too many failed login attempts, please try again later.`, the account itself is throttled: neither a restart nor Admin → Rate Limits clears it. Wait for the delay in `Retry-After`, or [delete the counters](../reference/api/rate-limiting.md#login-throttle-per-account).
+**Note:** The authentication limit only counts failed requests, but it counts those of `/api/auth/login`, `/api/auth/refresh` and `/api/auth/change-password` together.
 
 ---
 
