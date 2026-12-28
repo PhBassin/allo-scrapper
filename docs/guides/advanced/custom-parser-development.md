@@ -115,7 +115,7 @@ Create a new file: `scraper/src/scraper/strategies/UGCScraperStrategy.ts`
 ```typescript
 import type { IScraperStrategy, TheaterDateResult } from './IScraperStrategy.js';
 import type { DB } from '../../db/client.js';
-import { upsertMovie } from '../../db/movie-queries.js';
+import { getMovie, upsertMovie } from '../../db/movie-queries.js';
 import { upsertShowtimes } from '../../db/showtime-queries.js';
 import { RateLimitError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
@@ -201,6 +201,13 @@ export class UGCScraperStrategy implements IScraperStrategy {
             if (error instanceof RateLimitError) throw error;
             // Not a failed movie: save it and its showtimes without the details
             logger.warn('Error fetching movie page', { movieId: movie.id, error });
+            // upsertMovie overwrites most columns: keep the stored value of every
+            // field the page did not give (absent, undefined or empty list)
+            const stored = await getMovie(db, movie.id);
+            const given = Object.entries(movie).filter(
+              ([, value]) => value != null && !(Array.isArray(value) && value.length === 0)
+            );
+            Object.assign(movie, stored, Object.fromEntries(given));
           }
         }
 
