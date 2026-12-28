@@ -21,6 +21,7 @@ jobs:
   # ============================================================================
   # Build each image on each native architecture runner (no QEMU)
   # Matrix: 2 images × 2 platforms = 4 parallel jobs
+  # Each job starts its image and checks that it comes up before pushing it
   # Each job pushes by digest only (no tags) to avoid race conditions
   # ============================================================================
   build:
@@ -96,6 +97,29 @@ jobs:
           else
             echo "enabled=false" >> $GITHUB_OUTPUT
           fi
+
+      # Loaded into the local Docker, never pushed. The push step below builds the
+      # same image from the same builder's cache: keep their inputs identical.
+      - name: Build image to test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          load: true
+          # The local Docker image store does not accept attestations
+          provenance: false
+          tags: allo-scrapper-${{ matrix.image }}:smoke-test
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ steps.platform.outputs.tag }}
+          build-args: |
+            VITE_APP_NAME=Allo-Scrapper
+
+      # A failure stops the job here: no digest is pushed, so merge does not tag
+      - name: Check that the image starts
+        timeout-minutes: 10
+        env:
+          IMAGE_KIND: ${{ matrix.image }}
+        run: bash .github/scripts/smoke-test-image.sh "$IMAGE_KIND" "allo-scrapper-$IMAGE_KIND:smoke-test"
 
       - name: Build and push by digest
         id: build
