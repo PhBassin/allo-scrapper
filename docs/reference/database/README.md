@@ -29,7 +29,7 @@ Complete database schema documentation for the Allo-Scrapper PostgreSQL database
 The database uses PostgreSQL 15+ with the following design principles:
 - **Relational data** with foreign key constraints
 - **JSON columns** for flexible array storage (genres, actors, experiences)
-- **Composite primary keys** for showtimes (theater + movie + date + time)
+- **Composite primary keys** for showtimes (theater + movie + date + time + version + format)
 - **Indexes** for optimized query performance
 - **JSONB** for scrape report metadata
 
