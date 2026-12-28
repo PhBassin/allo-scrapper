@@ -22,7 +22,7 @@ Theater showtimes aggregator. npm-workspaces monorepo: **Express API (`server`) 
 - Tests (vitest): `npm run test:run --workspace=allo-scrapper-server` (or `-scraper`, or `client`). Root `npm test` runs all.
   - Single test: `cd server && npx vitest run src/path/file.test.ts -t "name"`
 - Server coverage gate (enforced): `cd server && npm run test:coverage` — pre-push and CI fail if thresholds unmet.
-- E2E (Playwright, from root): `npm run e2e` / `npm run e2e:ui`.
+- E2E (Playwright, from root): `npm run e2e:stack:up`, `npm run e2e`, `npm run e2e:stack:down` (see [CONTRIBUTING.md → E2E tests](./CONTRIBUTING.md#e2e-tests)).
 - DB migrate (usually automatic, see below): `npm run server:db:migrate`.
 
 ## Local verification order

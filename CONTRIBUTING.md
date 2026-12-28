@@ -203,7 +203,31 @@ Where tests live:
 
 - Unit tests sit next to the code they cover, as `*.test.ts`.
 - Parser fixtures go in `scraper/tests/fixtures/`.
-- End-to-end Playwright tests live in `e2e/` at the repository root.
+- End-to-end Playwright tests live in `e2e/` at the repository root (see below).
+
+### E2E tests
+
+The Playwright suite runs against its own Docker stack, built from your working tree. CI does not run it: run it yourself when you change a user workflow.
+
+You need Docker with Compose 2.24.4 or later, the dependencies (`npm install --legacy-peer-deps`) and the browser (`npx playwright install chromium`).
+
+```bash
+npm run e2e:stack:up     # build, start from an empty database, seed
+npm run e2e              # run the suite, as many times as you want
+npm run e2e:stack:down   # remove the containers, the data and the secrets
+```
+
+- **One spec:** `npm run e2e -- e2e/movie-search.spec.ts`. One test: add `-g "part of its name"`. `npm run e2e:headed` and `npm run e2e:ui` show the browser.
+- **Report:** `npx playwright show-report` opens the HTML report, written to `playwright-report/`. Screenshots of the failures are in `test-results/`.
+- **Server logs:** `npm run e2e:stack:logs -- ics-web`.
+- **Port 3000 already in use:** run `export E2E_PORT=3100` first. The stack and the suite both read it.
+- **After a code change:** run `npm run e2e:stack:up` again. It always starts from the same data and drops what the previous run left.
+
+What the stack contains:
+
+- the account `admin` / `admin`, and the highest rate limits the schema accepts. Production keeps its own values;
+- the fixed theaters, movies, showtimes (today and the next 6 days) and scrape reports of `server/scripts/e2e-seed.ts`. A spec that needs other data adds it there. The seed refuses any database whose name does not end with `_e2e`;
+- a scraper with no internet access: it takes the scrape jobs, and they fail without reaching the source site. No scheduled scrape runs.
 
 ## Code style
 

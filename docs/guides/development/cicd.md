@@ -198,9 +198,11 @@ services:
 # Access the application
 open http://localhost:3000
 
-# Run E2E tests against PR image
-docker compose up -d
-npx playwright test
+# Run the E2E tests: they build their own stack from the checked-out branch
+gh pr checkout 141
+npm run e2e:stack:up
+npm run e2e
+npm run e2e:stack:down
 ```
 
 ### Example PR Workflow

@@ -290,7 +290,7 @@ If the update brings migration 028, do not use this script: start `ics-web` befo
 
 ### integration-test.sh
 
-**Purpose:** Run full-stack integration tests with Docker.
+**Purpose:** Run the whole Playwright suite on its own Docker stack, then remove the stack.
 
 **Usage:**
 ```bash
@@ -298,36 +298,13 @@ If the update brings migration 028, do not use this script: start `ics-web` befo
 ```
 
 **What it does:**
-1. Stops any running containers
-2. Builds Docker images from source
-3. Starts all services (web, database, Redis)
-4. Waits for services to be healthy
-5. Runs Playwright E2E tests
-6. Stops containers and cleans up
+1. Builds the web and scraper images from the working tree
+2. Starts the e2e stack (`docker-compose.yaml` + `docker-compose.e2e.yml`) on an empty database, and seeds it
+3. Runs the Playwright suite. Arguments are passed on: `./scripts/integration-test.sh e2e/movie-search.spec.ts`
+4. Prints the last server logs if a test failed
+5. Removes the containers, volumes and secrets of the stack
 
-**Output:**
-```
-🔧 Building Docker images...
-🚀 Starting services...
-⏳ Waiting for services to be ready...
-✅ Services are healthy
-
-🧪 Running Playwright tests...
-
-Running 5 tests using 1 worker
-  ✓ [chromium] › scrape-progress.spec.ts:3:1 › should display scrape progress window (1s)
-  ✓ [chromium] › scrape-progress.spec.ts:15:1 › should show real-time progress updates (2s)
-
-5 passed (3s)
-
-🧹 Cleaning up...
-✅ Integration tests complete!
-```
-
-**Environment:**
-- Uses `docker-compose.yaml` configuration
-- Runs against real database and Redis
-- Cleans up after completion
+Set `E2E_PORT` when port 3000 is already in use. To keep the stack between two runs, use the commands of [CONTRIBUTING.md → E2E tests](../../../CONTRIBUTING.md#e2e-tests) instead.
 
 **See also:** [Testing Guide](../../guides/development/testing.md#integration-tests-e2e)
 
@@ -509,7 +486,7 @@ docker compose up -d
    ./scripts/restore-db.sh backups/backup_20240315.sql
    ```
 
-4. **Test integration tests locally before pushing:**
+4. **Run the E2E tests locally when you change a user workflow:**
    ```bash
    ./scripts/integration-test.sh
    ```
