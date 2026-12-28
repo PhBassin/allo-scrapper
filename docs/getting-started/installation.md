@@ -88,14 +88,20 @@ cd allo-scrapper
 
 #### 3. Configure Environment
 
+Create `.env` for the mode you want. Run **only one** of these two commands: each one overwrites `.env`.
+
+Development mode:
 ```bash
-# Development mode
 cat .env.example .env.dev.example > .env
+```
 
-# Production mode (4 variables)
+Production mode (4 variables):
+```bash
 cp .env.example .env
+```
 
-# Customize: set POSTGRES_PASSWORD and JWT_SECRET
+Then set `POSTGRES_PASSWORD` and `JWT_SECRET`:
+```bash
 nano .env
 ```
 

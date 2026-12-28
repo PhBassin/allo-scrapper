@@ -108,7 +108,7 @@ POSTGRES_PASSWORD=yourpassword
 JWT_SECRET=<output of: openssl rand -base64 48>
 ```
 
-Paste the value itself, on one line. `.env` is not a shell script: `JWT_SECRET=$(openssl ...)` is not run, its text becomes the secret, which anyone can guess.
+Paste the value itself, on one line. `.env` is not a shell script: `JWT_SECRET=$(openssl ...)` is not run, and the server refuses to start with that text as the secret (`JWT_SECRET is too short`).
 
 All other variables (POSTGRES_HOST, PORT, NODE_ENV, TZ, SCRAPE_DAYS, etc.) are already set by `.env.dev.example`. See [.env.dev.example](../../../.env.dev.example) for the full list.
 
