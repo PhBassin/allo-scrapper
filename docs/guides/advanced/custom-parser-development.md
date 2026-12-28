@@ -118,6 +118,7 @@ import type { DB } from '../../db/client.js';
 import { upsertMovie } from '../../db/movie-queries.js';
 import { upsertShowtimes } from '../../db/showtime-queries.js';
 import { RateLimitError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
 import type { FailedMovie, Movie, Showtime, Theater, TheaterConfig } from '../../types/scraper.js';
 import type { ProgressPublisher } from '../index.js';
 
@@ -194,7 +195,13 @@ export class UGCScraperStrategy implements IScraperStrategy {
       try {
         if (!movie.duration_minutes) {
           await this.sleep(movieDelayMs);
-          Object.assign(movie, await this.fetchMovieDetails(movie.id));
+          try {
+            Object.assign(movie, await this.fetchMovieDetails(movie.id));
+          } catch (error) {
+            if (error instanceof RateLimitError) throw error;
+            // Not a failed movie: save it and its showtimes without the details
+            logger.warn('Error fetching movie page', { movieId: movie.id, error });
+          }
         }
 
         const movieShowtimes = showtimes.filter(s => s.movie_id === movie.id);
