@@ -33,6 +33,8 @@ The number of screens in a venue is **not a domain attribute** of a Theater here
 
 One specific scheduled showing of a Movie at a Theater. A Showtime has a date, a start time, a combined `datetime_iso`, a format (e.g. IMAX, 3D), and a list of "experiences" (e.g. Dolby Atmos, 4DX).
 
+**Identity:** a Showtime is identified by its theater, movie, date, start time, version and format. When the Source lists the same combination several times (two rooms, or VOST and VOST for the hard of hearing), it is one Showtime, with the union of their experiences (`mapShowtimes`, `scraper/src/scraper/theater-json-parser.ts`).
+
 **"Showtimes" (plural) is not a separate concept.** It is the plural of Showtime — used for the table name, query results, and UI page names. The domain has one concept: a Showtime.
 
 **What a Showtime is *not*:**

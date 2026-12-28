@@ -1,13 +1,14 @@
 /**
- * Re-scraping a date against a real PostgreSQL, with the ids the parser gives.
+ * Scraping a date against a real PostgreSQL, with the ids the parser gives.
  *
  * It runs only when SCRAPER_TEST_DATABASE_URL points at a server where the
  * test may create and drop databases (see theater-queries.pg.test.ts).
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { upsertMovie } from '../../../src/db/movie-queries.js';
 import { upsertShowtimes } from '../../../src/db/showtime-queries.js';
 import { parseShowtimesJson } from '../../../src/scraper/theater-json-parser.js';
+import { AllocineScraperStrategy } from '../../../src/scraper/strategies/AllocineScraperStrategy.js';
 import { createMigratedDatabase, type TestDatabase } from '../../_helpers/pg-database.js';
 
 const databaseUrl = process.env.SCRAPER_TEST_DATABASE_URL;
@@ -34,7 +35,18 @@ function page(firstInternalId: number, tags: string[]) {
   };
 }
 
-describe.skipIf(!databaseUrl)('re-scraping a date (PostgreSQL)', () => {
+/** A page with one movie and the given showtime groups. */
+function moviePage(showtimes: Record<string, unknown[]>) {
+  return { results: [{ movie: { internalId: 100, title: 'Film' }, showtimes }] };
+}
+
+const at = (time: string) => ({ startsAt: `${DATE}T${time}:00`, projection: ['DIGITAL'] });
+
+// Showtimes the source lists several times with the same time, version and format.
+const TWO_ROOMS = moviePage({ original: [at('14:00'), at('20:00'), at('20:00')] });
+const VOST_TWICE = moviePage({ original_st: [at('20:00')], original_st_sme: [at('20:00')] });
+
+describe.skipIf(!databaseUrl)('scraping a date (PostgreSQL)', () => {
   let database: TestDatabase;
 
   beforeAll(async () => {
@@ -75,5 +87,36 @@ describe.skipIf(!databaseUrl)('re-scraping a date (PostgreSQL)', () => {
     expect(second.map((s) => s.id)).toEqual(first.map((s) => s.id));
     expect(first.map((s) => s.experiences)).toEqual(Array(3).fill('["before"]'));
     expect(second.map((s) => s.experiences)).toEqual(Array(3).fill('["after"]'));
+  });
+
+  it.each([
+    ['two rooms at the same time', TWO_ROOMS, [['14:00', 'VO'], ['20:00', 'VO']]],
+    ['VOST and VOST for the hard of hearing', VOST_TWICE, [['20:00', 'VOST']]],
+  ])('saves every distinct showtime: %s', async (_name, json, expected) => {
+    await scrape(json);
+
+    expect((await stored()).map((s) => [s.time, s.version])).toEqual(expected);
+  });
+
+  it.each([
+    ['two rooms at the same time', TWO_ROOMS, 2],
+    ['VOST and VOST for the hard of hearing', VOST_TWICE, 1],
+  ])('reports no failed movie and counts the saved showtimes, twice in a row: %s', async (_name, json, saved) => {
+    const transport = {
+      fetchPage: async (url: string) => ({ html: url.includes('/_/showtimes/') ? JSON.stringify(json) : '<html></html>' }),
+    };
+    const strategy = new AllocineScraperStrategy(transport, transport, async () => {});
+    const emit = vi.fn();
+    const theater = { id: 'C0072', name: 'Le Grand Rex', url: 'https://www.allocine.fr/seance/salle_gen_csalle=C0072.html' };
+
+    for (let run = 1; run <= 2; run++) {
+      emit.mockClear();
+      const result = await strategy.scrapeTheater(database.db, theater, DATE, 0, { emit });
+
+      // No failed movie: the ScrapeRun ends the attempt `success`, not `partial`.
+      expect(result).toEqual({ moviesCount: 1, showtimesCount: saved, moviesFound: 1, failedMovies: [] });
+      expect(emit).toHaveBeenCalledWith({ type: 'movie_completed', movie_title: 'Film', showtimes_count: saved });
+      expect(await stored()).toHaveLength(saved);
+    }
   });
 });

@@ -130,7 +130,7 @@ Individual screening times linking movies to theaters.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| `id` | `TEXT` | PRIMARY KEY | Composite ID (theater-movie-datetime) |
+| `id` | `TEXT` | PRIMARY KEY | Composite ID (`{theater_id}_{movie_id}_{date}_{time}_{version}_{format}`) |
 | `movie_id` | `INTEGER` | NOT NULL, FK → `movies(id)` | Movie being shown |
 | `theater_id` | `TEXT` | NOT NULL, FK → `theaters(id)` ON DELETE CASCADE | Theater location |
 | `date` | `TEXT` | NOT NULL | Date of screening (ISO 8601: YYYY-MM-DD) |
@@ -158,7 +158,7 @@ Individual screening times linking movies to theaters.
 
 - `experiences` stores JSON like `["IMAX", "3D", "Dolby Atmos"]`
 - `week_start` is always the Monday of the week containing the showtime
-- `id` is typically generated as `${theater_id}-${movie_id}-${datetime_iso}`
+- `id` is `{theater_id}_{movie_id}_{date}_{time}_{version}_{format}` (`format` may be empty). Entries of the source page with the same id are saved as one showtime, with the union of their `experiences`
 - Deleting a theater cascades to showtimes; deleting a movie does NOT
 
 **Sample Queries:**

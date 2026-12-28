@@ -181,4 +181,75 @@ describe('parseShowtimesJson', () => {
     expect(versions).toContain('VOST');
     expect(versions).toContain('VF');
   });
+
+  describe('entries with the same time, version and format', () => {
+    const parse = (showtimes: Record<string, unknown[]>) =>
+      parseShowtimesJson({ results: [{ movie: { internalId: 1, title: 'M' }, showtimes }] }, 'C0001', '2026-02-22')[0]
+        .showtimes;
+    const at = (time: string, fields: Record<string, unknown> = {}) => ({ startsAt: `2026-02-22T${time}:00`, ...fields });
+
+    it('gives one showtime for three identical entries', () => {
+      const showtimes = parse({ original: [at('20:00'), at('20:00'), at('20:00')] });
+
+      expect(showtimes.map((s) => s.id)).toEqual(['C0001_1_2026-02-22_20:00_VO_']);
+    });
+
+    it('keeps the other fields of the first entry', () => {
+      const showtimes = parse({
+        original: [{ startsAt: '2026-02-22T20:00:00' }, { startsAt: '2026-02-22T20:00:30' }],
+      });
+
+      expect(showtimes.map((s) => s.datetime_iso)).toEqual(['2026-02-22T20:00:00']);
+    });
+
+    it('keeps the place of the first entry', () => {
+      const showtimes = parse({ original: [at('20:00'), at('14:00'), at('20:00'), at('22:00')] });
+
+      expect(showtimes.map((s) => s.time)).toEqual(['20:00', '14:00', '22:00']);
+    });
+
+    it('keeps showtimes apart when the time, version or format differs', () => {
+      const showtimes = parse({
+        original: [
+          at('14:00', { projection: ['DIGITAL'] }),
+          at('20:00', { projection: ['DIGITAL'] }),
+          at('20:00', { projection: ['IMAX'] }),
+          at('20:00'),
+        ],
+        multiple: [at('20:00', { projection: ['DIGITAL'] })],
+      });
+
+      expect(showtimes.map((s) => [s.time, s.version, s.format])).toEqual([
+        ['14:00', 'VO', 'DIGITAL'],
+        ['20:00', 'VO', 'DIGITAL'],
+        ['20:00', 'VO', 'IMAX'],
+        ['20:00', 'VO', undefined],
+        ['20:00', 'VF', 'DIGITAL'],
+      ]);
+    });
+
+    it.each([
+      ['different', [['Dolby', '4DX'], ['IMAX', 'Dolby'], ['3D']], ['Dolby', '4DX', 'IMAX', '3D']],
+      ['empty first', [[], ['IMAX']], ['IMAX']],
+      ['absent first', [undefined, ['IMAX']], ['IMAX']],
+      ['empty or absent later', [['IMAX'], [], undefined], ['IMAX']],
+      ['absent everywhere', [undefined, undefined], []],
+    ])('keeps the union of the experiences, in order of appearance: %s', (_name, experiences, expected) => {
+      const showtimes = parse({ original: experiences.map((tags) => at('20:00', { tags })) });
+
+      expect(showtimes.map((s) => s.experiences)).toEqual([expected]);
+    });
+
+    it('merges the experiences of entries listed in different groups', () => {
+      const showtimes = parse({
+        original_st: [at('20:00', { tags: ['Dolby'] }), at('22:00', { tags: ['4DX'] })],
+        original_st_sme: [at('20:00', { tags: ['SME'] })],
+      });
+
+      expect(showtimes.map((s) => [s.time, s.experiences])).toEqual([
+        ['20:00', ['Dolby', 'SME']],
+        ['22:00', ['4DX']],
+      ]);
+    });
+  });
 });

@@ -29,7 +29,7 @@ Complete database schema documentation for the Allo-Scrapper PostgreSQL database
 The database uses PostgreSQL 15+ with the following design principles:
 - **Relational data** with foreign key constraints
 - **JSON columns** for flexible array storage (genres, actors, experiences)
-- **Composite primary keys** for showtimes (theater + movie + date + time)
+- **Composite primary keys** for showtimes (theater + movie + date + time + version + format)
 - **Indexes** for optimized query performance
 - **JSONB** for scrape report metadata
 
@@ -107,7 +107,7 @@ Stores individual screening times.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| `id` | TEXT | PRIMARY KEY | Composite unique ID (`{theater_id}-{movie_id}-{date}-{time}`) |
+| `id` | TEXT | PRIMARY KEY | Composite unique ID (`{theater_id}_{movie_id}_{date}_{time}_{version}_{format}`) |
 | `movie_id` | INTEGER | FOREIGN KEY → `movies.id` | Movie being screened |
 | `theater_id` | TEXT | FOREIGN KEY → `theaters.id` | Theater screening the movie |
 | `date` | TEXT | NOT NULL | Date in `YYYY-MM-DD` format |
