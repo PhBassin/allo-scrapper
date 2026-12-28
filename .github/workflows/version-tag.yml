@@ -3,6 +3,10 @@ name: Version Tag & Release
 # Triggered on push to main — runs BEFORE Docker build so the image is built
 # with the correct bumped version in package.json.
 # The version-bump commit uses [skip ci] to avoid re-triggering this workflow.
+#
+# Two jobs on purpose: the first creates the version, the second publishes it once
+# its Docker images are built. If the images fail, "Re-run failed jobs" runs only
+# the second one, so no extra version is created.
 on:
   push:
     branches:
@@ -42,6 +46,10 @@ jobs:
     needs: check-skip
     if: needs.check-skip.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    outputs:
+      last_tag: ${{ steps.last_tag.outputs.tag }}
+      version: ${{ steps.new_version.outputs.version }}
+      tag: ${{ steps.new_version.outputs.tag }}
 
     steps:
       - name: Checkout repository
@@ -268,21 +276,62 @@ jobs:
           
           echo "Pushed commit and tag ${NEW_TAG}"
 
-      # GITHUB_TOKEN-pushed tags do not trigger other workflows (GitHub security restriction).
-      # We dispatch docker-build-push.yml explicitly via the API, which IS allowed with GITHUB_TOKEN.
-      - name: Trigger Docker build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Summary
         run: |
           NEW_TAG="${{ steps.new_version.outputs.tag }}"
+          LAST_TAG="${{ steps.last_tag.outputs.tag }}"
+          BUMP_TYPE="${{ steps.bump.outputs.type }}"
           
-          gh workflow run docker-build-push.yml --ref "${NEW_TAG}"
-          
-          echo "Triggered Docker build for ${NEW_TAG}"
+          echo "### 🎉 Version Tag Created!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Previous version:** \`${LAST_TAG}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**New version:** \`${NEW_TAG}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Bump type:** \`${BUMP_TYPE}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Updated \`package.json\`" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Updated \`CHANGELOG.md\`" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Created git tag \`${NEW_TAG}\`" >> $GITHUB_STEP_SUMMARY
+
+  publish-release:
+    name: Publish Release
+    needs: create-version-tag
+    runs-on: ubuntu-latest
+    # Longer than the time limit of the wait step, which reports the failure
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout the version
+        uses: actions/checkout@v7
+        with:
+          # Not main, which may have moved since
+          ref: refs/tags/${{ needs.create-version-tag.outputs.tag }}
+          fetch-depth: 0  # Need full history for the release notes
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # GITHUB_TOKEN-pushed tags do not trigger other workflows (GitHub security restriction).
+      # The script dispatches docker-build-push.yml explicitly via the API, which IS allowed
+      # with GITHUB_TOKEN.
+      - name: Build the Docker images and wait for them
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/wait-for-release-images.sh "${{ needs.create-version-tag.outputs.tag }}"
 
       - name: Move stable tag to new release
         run: |
-          NEW_TAG="${{ steps.new_version.outputs.tag }}"
+          NEW_TAG="${{ needs.create-version-tag.outputs.tag }}"
+
+          # Nothing to do if stable is already here (re-run), or on a newer release
+          # that was published while this one was waiting
+          git fetch origin --tags --force
+          if git merge-base --is-ancestor HEAD refs/tags/stable; then
+            echo "stable is already at ${NEW_TAG} or newer"
+            exit 0
+          fi
           
           # Move the stable tag to point to this release commit
           git tag -fa stable -m "Latest stable release: ${NEW_TAG}"
@@ -293,9 +342,13 @@ jobs:
       - name: Generate release notes from template
         id: release_notes
         run: |
-          NEW_TAG="${{ steps.new_version.outputs.tag }}"
-          NEW_VERSION="${{ steps.new_version.outputs.version }}"
-          LAST_TAG="${{ steps.last_tag.outputs.tag }}"
+          NEW_TAG="${{ needs.create-version-tag.outputs.tag }}"
+          NEW_VERSION="${{ needs.create-version-tag.outputs.version }}"
+          LAST_TAG="${{ needs.create-version-tag.outputs.last_tag }}"
+
+          # Same changelog as in CHANGELOG.md: HEAD is the version commit, stop before it
+          CHANGELOG_CONTENT=$(.github/scripts/generate-changelog.sh "$LAST_TAG" "HEAD^")
+          echo "$CHANGELOG_CONTENT" > /tmp/changelog-entry.md
           
           # Parse version components
           IFS='.' read -r MAJOR MINOR PATCH <<< "$NEW_VERSION"
@@ -382,10 +435,22 @@ jobs:
 
       - name: Create GitHub release
         run: |
-          NEW_TAG="${{ steps.new_version.outputs.tag }}"
+          NEW_TAG="${{ needs.create-version-tag.outputs.tag }}"
+
+          # Already created by a previous attempt
+          if gh release view "${NEW_TAG}" > /dev/null 2>&1; then
+            echo "GitHub release ${NEW_TAG} already exists"
+            exit 0
+          fi
+
+          # GitHub marks a new release as "Latest": not if stable is on a newer one
+          LATEST=()
+          if [ "$(git rev-parse 'refs/tags/stable^{commit}')" != "$(git rev-parse HEAD)" ]; then
+            LATEST=(--latest=false)
+          fi
           
           # Use processed release notes from template
-          gh release create "${NEW_TAG}" \
+          gh release create "${NEW_TAG}" "${LATEST[@]}" \
             --title "Release ${NEW_TAG}" \
             --notes-file /tmp/release-notes.md \
             --verify-tag
@@ -396,19 +461,9 @@ jobs:
 
       - name: Summary
         run: |
-          NEW_TAG="${{ steps.new_version.outputs.tag }}"
-          LAST_TAG="${{ steps.last_tag.outputs.tag }}"
-          BUMP_TYPE="${{ steps.bump.outputs.type }}"
+          NEW_TAG="${{ needs.create-version-tag.outputs.tag }}"
           
-          echo "### 🎉 Version Tag Created!" >> $GITHUB_STEP_SUMMARY
+          echo "### 🚀 ${NEW_TAG} released" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Previous version:** \`${LAST_TAG}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**New version:** \`${NEW_TAG}\`" >> $GITHUB_STEP_SUMMARY
-          echo "**Bump type:** \`${BUMP_TYPE}\`" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Updated \`package.json\`" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Updated \`CHANGELOG.md\`" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Created git tag \`${NEW_TAG}\`" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Published Docker images" >> $GITHUB_STEP_SUMMARY
           echo "✅ Created GitHub release" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "🐋 Docker build dispatched for tag \`${NEW_TAG}\`" >> $GITHUB_STEP_SUMMARY

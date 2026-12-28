@@ -156,7 +156,7 @@ Sub-issues that are independent of each other get their own branch and PR off `d
 
 ## Releases and versioning
 
-Releases happen by merging a **release PR** from `develop` into `main`. On that merge, CI bumps the version, tags it, updates `CHANGELOG.md`, publishes the GitHub release and triggers the Docker build. `main` is then merged back into `develop` automatically.
+Releases happen by merging a **release PR** from `develop` into `main`. On that merge, CI bumps the version, tags it, updates `CHANGELOG.md` and builds the Docker images. Once the images are published, it moves the `stable` git tag and publishes the GitHub release. `main` is then merged back into `develop` automatically.
 
 The bump type comes from the release PR only:
 
@@ -171,12 +171,22 @@ A release reaches production as a new image, which Watchtower swaps in while kee
 - the env vars added, removed or whose default changed, and whether production must set them in `.env`;
 - the other changes to `docker-compose.yaml` and `deploy/docker-compose.prod.yml`.
 
-Find them with `git diff <last-tag>..develop -- docker-compose.yaml deploy/ .env.example`. Write "None" when the list is empty.
+Find them with `git diff <last-release>..develop -- docker-compose.yaml deploy/ .env.example`, where `<last-release>` is the last **published** GitHub release, not the last tag: a version whose images failed has a tag but was never released. Write "None" when the list is empty.
 
 The Kubernetes template in [`deploy/k8s/`](./deploy/k8s/README.md) pins its image tag and has no `deploy-update.sh`: operators deploy a release by taking that release's `deploy/k8s/` and re-applying it. So the release PR also:
 
 - sets both `newTag` values in `deploy/k8s/kustomization.yaml` to the version the release will get (the current version bumped by the PR's label, without the `v`: `4.11.0`);
 - checks that every compose change listed under **Deployment changes** is mirrored in `deploy/k8s/` (`allo-scrapper.yaml`, `app.env.example`, `secrets.env.example`); `docker-compose.yaml` stays the source of truth. Run `bash .github/scripts/validate-k8s.sh` after editing.
+
+### When the images of a release fail
+
+The **Version Tag & Release** workflow is red and links to the Docker build. The version commit and its tag exist, but there is no GitHub release and the `stable` git tag has not moved.
+
+- **Outage** (registry, npm, runner, build too long): open the red workflow run and choose **Re-run failed jobs**. It uses a build that succeeded in the meantime, waits for one in progress, or starts a new one, then publishes the release. Never choose **Re-run all jobs**: it creates one more version. Once a newer version is tagged, published or not, no build is started for the failed one: it could move the `stable` image tag back. Finish the newer version instead, and complete its notes as described below.
+- **Real fault** (the code does not build, an image does not start): leave the failed version as it is. Run the **Sync main to develop** workflow by hand, so that `develop` has the failed version's number and changelog, then fix the fault on `develop` and open a new release PR. The new release gets the next version number, but its notes only cover the changes made since the failed version. Edit them by hand once they are published:
+  - add the failed version's section of `CHANGELOG.md`;
+  - correct **Upgrade Notes**: breaking changes and number of new migrations since the last published release (`git diff --name-only <last-release>..<new-tag> -- migrations/`);
+  - make the **Full Changelog** link start from the last published release.
 
 ## Testing expectations
 
