@@ -40,6 +40,15 @@ vi.mock('../../../src/db/scrape-attempt-queries.js', () => ({
     const attempt = store.find(a => a.id === id);
     if (attempt) Object.assign(attempt, data);
   }),
+  createAttemptPlan: vi.fn(async (_db: unknown, report_id: number, pairs: Array<{ theater_id: string; date: string }>) => {
+    for (const pair of pairs) store.push({ id: nextId++, report_id, ...pair, status: 'not_attempted' });
+  }),
+  deleteUnpublishedAttempts: vi.fn(async (_db: unknown, reportId: number, theaterId: string, dates: string[]) => {
+    const kept = store.filter(a => !(
+      a.report_id === reportId && a.theater_id === theaterId && dates.includes(a.date) && a.status === 'not_attempted'
+    ));
+    store.splice(0, store.length, ...kept);
+  }),
   getScrapeAttemptsByReport: vi.fn(async (_db: unknown, reportId: number) =>
     store.filter(a => a.report_id === reportId)
   ),
@@ -47,6 +56,7 @@ vi.mock('../../../src/db/scrape-attempt-queries.js', () => ({
 
 vi.mock('../../../src/db/report-queries.js', () => ({
   updateScrapeReport: (...args: unknown[]) => mockUpdateScrapeReport(...args),
+  touchHeartbeat: vi.fn(),
 }));
 
 vi.mock('../../../src/db/schedule-queries.js', () => ({

@@ -59,3 +59,16 @@ For the attempts to stand as the truth, a run accounts for every pair it plans:
 - The status depends on the attempts being written. A run that writes none (no report id, or the attempts query fails at the end) falls back to the counters, so the two rules must both be kept. A Resume that writes none is `failed` instead (unless the attempts query failed).
 - Reports finished before this change keep their counter-based status; only new runs are derived from attempts.
 - A run that dies before finishing leaves its report `running` with `pending` attempts. This decision does not cover that case.
+
+## Amendment (2026-12-28, #1368): interrupted runs
+
+This covers the last point above: a run that dies before finishing.
+
+- **The plan is written first.** A run inserts all its planned pairs as `not_attempted` before its first date, instead of creating each attempt as it goes. The attempts are then the truth at any moment of the run, not only at its end, and a rate limit no longer has rows to write. A theater's unpublished dates are removed once its page tells which dates it publishes.
+- **A run shows it is alive** through `heartbeat_at`. A `running` report silent for 5 minutes is an orphan: its `pending` attempts become `failed` / `interrupted`, and its status follows the rule above. Without any attempt it is `failed`: its counters are empty, and the counter rule would give `success`.
+- **A report waits as `queued`** until a scraper takes its job. After 1 hour the job is lost: the report is `failed`.
+- **The sweep can be wrong, so it is not final.** The heartbeat of a run that is still alive opens its report again, unless its pairs were handed over to another report. A report closed by its own run stays closed.
+- **A child swept without any attempt does not count** as a Resume of its parent, lost or interrupted: it took over none of the pairs.
+- `deriveReportStatus` now lives in `packages/scraper-protocol/src/report-status.ts`, next to the sweep (`orphan-sweep.ts`), because the server and the scrapers both run it.
+
+Rejected: closing every `running` report when a scraper starts. Two scraper containers run permanently, and each would close the other's live run.

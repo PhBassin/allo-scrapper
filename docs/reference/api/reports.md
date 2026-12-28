@@ -17,7 +17,7 @@ GET /api/reports
 **Query Parameters:**
 - `page` (optional, integer): Page number (default: `1`)
 - `pageSize` (optional, integer): Reports per page (default: `20`)
-- `status` (optional): `running`, `success`, `partial_success`, `failed`, `rate_limited`
+- `status` (optional): `queued`, `running`, `success`, `partial_success`, `failed`, `rate_limited`
 - `triggerType` (optional): `manual` or `cron`
 
 **Response:**
@@ -69,9 +69,20 @@ GET /api/reports
 }
 ```
 
+**Status** (on every report returned by the endpoints of this page):
+- `queued` - The job waits for a scraper
+- `running` - The run is in progress. `heartbeat_at` is its last sign of life, refreshed at least every 30 seconds (`null` while `queued`, and on older reports)
+- `success`, `partial_success`, `failed`, `rate_limited` - The run is over
+
+Before they read, these endpoints close the reports that nothing will finish, with a `System` entry in `errors`:
+- a `running` report without a sign of life for 5 minutes (its scraper died): `error_type` is `interrupted`, the status comes from its attempts, and `completed_at` is its last sign of life. The pairs it recorded and did not finish can be resumed. Without any attempt, it is `failed` and has nothing to resume; if it was itself a resume, its parent can be resumed again
+- a `queued` report no scraper took for 1 hour: it is `failed`, and `error_type` is `lost`
+
+If such a run turns out to be alive, its report goes back to `running` and the entry is removed, unless it has been resumed in the meantime.
+
 **Resume links** (on every report returned by the endpoints of this page):
 - `parent_report_id` - ID of the report this one resumes, `null` if it is not a resume
-- `resumed_by_report_id` - ID of the report that resumed this one, `null` if none. A report is resumed at most once (see [Resume a Scrape](./scraper.md#resume-a-scrape)); for older reports resumed several times, the most recent one
+- `resumed_by_report_id` - ID of the report that resumed this one, `null` if none. A report is resumed at most once (see [Resume a Scrape](./scraper.md#resume-a-scrape)); for older reports resumed several times, the most recent one. A child closed as `lost` or `interrupted` without any attempt does not count
 
 **Example:**
 ```bash
@@ -229,12 +240,12 @@ GET /api/reports/:id/details
 - `attempts` - The report's scrape attempts, grouped by theater ID and sorted by date
   - `theater_name` - Theater name (`null` if the theater no longer exists)
   - `date` - Scrape date in YYYY-MM-DD format
-  - `status` - Attempt status (`pending`, `success`, `partial`, `failed`, `rate_limited`, `not_attempted`). `partial`: the date's page was fetched but at least one movie failed; `success`: every movie counted in `movies_found` was saved
-  - `error_type`, `error_message`, `http_status_code` - Error details (`null` if none)
+  - `status` - Attempt status (`pending`, `success`, `partial`, `failed`, `rate_limited`, `not_attempted`). A run records all its dates as `not_attempted` before it starts; a theater's unpublished dates are removed once its page is loaded. `partial`: the date's page was fetched but at least one movie failed; `success`: every movie counted in `movies_found` was saved
+  - `error_type`, `error_message`, `http_status_code` - Error details (`null` if none). `error_type` is `interrupted` when the run stopped before the end of the date
   - `movies_scraped`, `showtimes_scraped` - What the attempt collected
   - `movies_found` - Movies the parser kept from the date's page (`null` if the page was not fetched, or for attempts recorded before this field existed). A movie without a readable ID or without any showtime is left out: it is neither counted here nor listed in `failed_movies`
   - `failed_movies` - For a `partial` attempt, the movies that failed, as `{ movie_id, title, error }`; `null` otherwise
-  - `attempted_at` - When the attempt was recorded
+  - `attempted_at` - When the scrape of the date started (when the attempt was recorded, if it did not)
 - `summary` - Number of attempts by status
   - `total_attempts` - Total number of theater/date pairs
   - `successful`, `partial`, `failed`, `rate_limited`, `not_attempted`, `pending` - Pairs in each status

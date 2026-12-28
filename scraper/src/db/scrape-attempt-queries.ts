@@ -36,9 +36,10 @@ export interface CreateScrapeAttemptInput {
 
 export interface UpdateScrapeAttemptInput {
   status?: ScrapeAttemptStatus;
-  error_type?: string;
-  error_message?: string;
-  http_status_code?: number;
+  /** `null` clears the column, for the three error fields. */
+  error_type?: string | null;
+  error_message?: string | null;
+  http_status_code?: number | null;
   movies_scraped?: number;
   showtimes_scraped?: number;
   movies_found?: number;
@@ -58,7 +59,43 @@ function serializeFailedMovies(movies: FailedMovie[]): string {
   );
 }
 
-// Create a new scrape attempt
+/**
+ * Records every pair a run plans as `not_attempted`, before it scrapes the
+ * first one: what the run does not reach, even if it dies, stays resumable.
+ */
+export async function createAttemptPlan(
+  db: Pick<DB, 'query'>,
+  reportId: number,
+  pairs: Array<{ theater_id: string; date: string }>
+): Promise<void> {
+  if (pairs.length === 0) return;
+  await db.query(
+    `INSERT INTO scrape_attempts (report_id, theater_id, date, status)
+     SELECT $1, theater_id, date, 'not_attempted'
+     FROM unnest($2::text[], $3::text[]) AS plan(theater_id, date)
+     ON CONFLICT (report_id, theater_id, date) DO NOTHING`,
+    [reportId, pairs.map(p => p.theater_id), pairs.map(p => p.date)]
+  );
+}
+
+/** Takes the dates a theater turns out not to publish out of a run's plan. */
+export async function deleteUnpublishedAttempts(
+  db: Pick<DB, 'query'>,
+  reportId: number,
+  theaterId: string,
+  dates: string[]
+): Promise<void> {
+  await db.query(
+    `DELETE FROM scrape_attempts
+     WHERE report_id = $1 AND theater_id = $2 AND date = ANY($3) AND status = 'not_attempted'`,
+    [reportId, theaterId, dates]
+  );
+}
+
+/**
+ * Starts an attempt (or records one that ends at once). Its row usually comes
+ * from the run's plan; it is created if missing.
+ */
 export async function createScrapeAttempt(
   db: DB,
   input: CreateScrapeAttemptInput
@@ -67,7 +104,8 @@ export async function createScrapeAttempt(
     `INSERT INTO scrape_attempts (report_id, theater_id, date, status)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (report_id, theater_id, date) DO UPDATE
-     SET status = EXCLUDED.status, attempted_at = NOW()
+     SET status = EXCLUDED.status, attempted_at = NOW(),
+         error_type = NULL, error_message = NULL, http_status_code = NULL
      RETURNING id`,
     [input.report_id, input.theater_id, input.date, input.status || 'pending']
   );

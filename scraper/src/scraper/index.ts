@@ -73,7 +73,7 @@ export async function runScraper(
 
     for (let i = 0; i < theaters.length; i++) {
       const { rateLimited } = await run.runTheater(
-        theaters[i], i, theaters, dates, options
+        theaters[i], i, dates, options
       );
       if (rateLimited) break;
       if (i < theaters.length - 1) {

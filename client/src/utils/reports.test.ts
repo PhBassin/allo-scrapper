@@ -58,6 +58,7 @@ describe('getStatusColor', () => {
     expect(getStatusColor('success')).toContain('green');
     expect(getStatusColor('failed')).toContain('red');
     expect(getStatusColor('rate_limited')).toContain('orange');
+    expect(getStatusColor('queued')).toContain('indigo');
   });
 
   it('returns gray for unknown', () => {
@@ -70,6 +71,7 @@ describe('getStatusLabel', () => {
     expect(getStatusLabel('success')).toBe('Succès');
     expect(getStatusLabel('partial_success')).toBe('Succès partiel');
     expect(getStatusLabel('failed')).toBe('Échec');
+    expect(getStatusLabel('queued')).toBe('En attente');
     expect(getStatusLabel('running')).toBe('En cours');
     expect(getStatusLabel('rate_limited')).toBe('Rate limité');
   });
@@ -135,6 +137,8 @@ describe('getErrorTypeLabel', () => {
     expect(getErrorTypeLabel('network')).toBe('Erreur réseau');
     expect(getErrorTypeLabel('parse')).toBe("Erreur d'analyse");
     expect(getErrorTypeLabel('timeout')).toBe('Délai dépassé');
+    expect(getErrorTypeLabel('interrupted')).toBe('Interrompue');
+    expect(getErrorTypeLabel('lost')).toBe('Tâche perdue');
   });
 
   it('falls back to the raw value for an unknown type', () => {

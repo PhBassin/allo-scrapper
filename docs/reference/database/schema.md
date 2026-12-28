@@ -256,7 +256,8 @@ Logs scraping job execution history and statistics.
 |--------|------|-------------|-------------|
 | `id` | `SERIAL` | PRIMARY KEY | Auto-incrementing report ID |
 | `started_at` | `TIMESTAMPTZ` | NOT NULL | Job start time (UTC) |
-| `completed_at` | `TIMESTAMPTZ` | | Job completion time (NULL if running) |
+| `completed_at` | `TIMESTAMPTZ` | | Job completion time (NULL if queued or running); for an interrupted run, its last sign of life |
+| `heartbeat_at` | `TIMESTAMPTZ` | | Last sign of life of the run (NULL if queued, or before migration 029) |
 | `status` | `TEXT` | NOT NULL | Job status (see values below) |
 | `trigger_type` | `TEXT` | NOT NULL | How job was triggered (see values below) |
 | `total_theaters` | `INTEGER` | | Total theaters to scrape |
@@ -269,10 +270,12 @@ Logs scraping job execution history and statistics.
 
 **Status Values:**
 
+- `queued` - Job waiting for a scraper
 - `running` - Job in progress
 - `success` - All theaters scraped successfully
 - `partial_success` - Some theaters failed
-- `failed` - Job failed completely
+- `failed` - Job failed completely, or was lost before a scraper took it
+- `rate_limited` - The source answered HTTP 429
 
 **Trigger Types:**
 
@@ -290,7 +293,7 @@ Logs scraping job execution history and statistics.
 
 - `errors` contains JSON like `[{"theater_id": "C0053", "error": "Timeout", "timestamp": "..."}]`
 - `progress_log` tracks events: `[{"type": "theater_start", "theater_id": "C0053", "timestamp": "..."}]`
-- NULL `completed_at` indicates a running or crashed job
+- NULL `completed_at` indicates a queued or running job. A run without a heartbeat for 5 minutes, or a job queued for 1 hour, is closed by the next sweep, with an `errors` entry whose `error_type` is `interrupted` or `lost`
 
 **Sample Queries:**
 

@@ -1,3 +1,4 @@
+import { resumedNothingSql, type ReportStatus } from 'allo-scrapper-scraper-protocol';
 import { type DB } from './index.js';
 
 // ============================================================================
@@ -8,7 +9,9 @@ export interface ScrapeReport {
   id: number;
   started_at: string;
   completed_at?: string;
-  status: 'running' | 'success' | 'partial_success' | 'failed' | 'rate_limited';
+  status: ReportStatus;
+  /** Last sign of life of the run; `null` while queued, and before migration 029. */
+  heartbeat_at?: string | null;
   trigger_type: 'manual' | 'cron';
   total_theaters?: number;
   successful_theaters?: number;
@@ -23,6 +26,9 @@ export interface ScrapeReport {
   resumed_by_report_id?: number | null;
 }
 
+/** A child that holds its parent: any but one the sweep closed without any attempt. */
+const IS_RESUME = `parent_report_id IS NOT NULL AND ${resumedNothingSql('resume')} IS NOT TRUE`;
+
 // Reports with their `resumed_by_report_id`. The children are grouped once for
 // the whole page, not looked up per report: parent_report_id has no index.
 const SELECT_REPORTS = `
@@ -30,12 +36,12 @@ const SELECT_REPORTS = `
   FROM scrape_reports sr
   LEFT JOIN (
     SELECT parent_report_id, MAX(id) AS resumed_by_report_id
-    FROM scrape_reports
-    WHERE parent_report_id IS NOT NULL
+    FROM scrape_reports resume
+    WHERE ${IS_RESUME}
     GROUP BY parent_report_id
   ) child ON child.parent_report_id = sr.id`;
 
-// Create a new scrape report
+/** Create the report of a job about to go to Redis: `queued` until a scraper takes it. */
 export async function createScrapeReport(
   db: Pick<DB, 'query'>,
   triggerType: 'manual' | 'cron',
@@ -43,7 +49,7 @@ export async function createScrapeReport(
 ): Promise<number> {
   const result = await db.query<{ id: number }>(
     `INSERT INTO scrape_reports (started_at, status, trigger_type, parent_report_id)
-     VALUES (NOW(), 'running', $1, $2)
+     VALUES (NOW(), 'queued', $1, $2)
      RETURNING id`,
     [triggerType, parentReportId || null]
   );
@@ -69,17 +75,18 @@ export async function lockScrapeReport(
 /**
  * Id of the report that resumed this one, or null. Reports resumed several
  * times before the chain rule have several children: the latest one counts.
+ * A child that resumed nothing does not count (see `resumedNothingSql`).
  */
 export async function getResumeReportId(db: Pick<DB, 'query'>, reportId: number): Promise<number | null> {
   const result = await db.query<{ id: number | null }>(
-    'SELECT MAX(id) AS id FROM scrape_reports WHERE parent_report_id = $1',
+    `SELECT MAX(id) AS id FROM scrape_reports resume WHERE parent_report_id = $1 AND ${IS_RESUME}`,
     [reportId]
   );
   return result.rows[0].id;
 }
 
 /**
- * Delete a report no run has touched: still `running`, without any attempt.
+ * Delete a report no run has touched: still `queued`, without any attempt.
  * One statement, to leave a starting run as little room as possible.
  * Returns whether the report was deleted.
  */
@@ -87,7 +94,7 @@ export async function deleteUntouchedScrapeReport(db: Pick<DB, 'query'>, reportI
   const result = await db.query(
     `DELETE FROM scrape_reports
      WHERE id = $1
-       AND status = 'running'
+       AND status = 'queued'
        AND NOT EXISTS (SELECT 1 FROM scrape_attempts WHERE report_id = $1)`,
     [reportId]
   );
@@ -163,6 +170,14 @@ export async function getLastCompletedScrapeAt(db: DB): Promise<Date | null> {
     []
   );
   return result.rows[0]?.last_scrape ?? null;
+}
+
+/** Whether a report is waiting for a scraper or being run, however recent the others are. */
+export async function hasReportInProgress(db: Pick<DB, 'query'>): Promise<boolean> {
+  const result = await db.query<{ in_progress: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM scrape_reports WHERE status IN ('queued', 'running')) AS in_progress`
+  );
+  return result.rows[0].in_progress;
 }
 
 // Get the most recent scrape report

@@ -1,7 +1,7 @@
 {
   "name": "allo-scrapper-scraper-protocol",
   "version": "1.0.0",
-  "description": "Canonical wire-format types and serializers shared between the allo-scrapper server and scraper microservice.",
+  "description": "What the allo-scrapper server and scraper microservice share: the canonical wire-format types and serializers, and the lifecycle rules of a scrape report (derived status, orphan sweep).",
   "type": "module",
   "private": true,
   "main": "./dist/index.js",

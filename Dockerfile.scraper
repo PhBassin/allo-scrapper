@@ -54,7 +54,7 @@ RUN npm run build --workspace=allo-scrapper-scraper && \
     rm -rf node_modules/.cache
 
 # Remove source maps and declaration files from dist (not needed at runtime)
-RUN find ./scraper/dist \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.ts.map" \) -delete 2>/dev/null || true
+RUN find ./scraper/dist ./packages/scraper-protocol/dist \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.ts.map" \) -delete 2>/dev/null || true
 
 # ----------------------------------------------------------------------------
 # Stage 3: Production Runtime
@@ -97,6 +97,8 @@ RUN npm install --omit=dev --workspace=allo-scrapper-scraper --legacy-peer-deps 
 
 # Copy built application
 COPY --from=builder --chown=nodejs:nodejs /app/scraper/dist ./scraper/dist
+# The scraper imports this workspace package at runtime: its package.json alone is not enough
+COPY --from=builder --chown=nodejs:nodejs /app/packages/scraper-protocol/dist ./packages/scraper-protocol/dist
 
 ENV CHROME_PATH=/usr/bin/chromium-headless-shell
 

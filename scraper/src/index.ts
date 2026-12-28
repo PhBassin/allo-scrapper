@@ -2,14 +2,16 @@ import { logger } from './utils/logger.js';
 import { registry, cronActiveTasks, scrapeJobsTotal, scrapeDurationSeconds, moviesScrapedTotal, showtimesScrapedTotal } from './utils/metrics.js';
 import { initTracing } from './utils/tracer.js';
 
-import { runScraper, addTheaterAndScrape } from './scraper/index.js';
+import { trySweepOrphanReports } from 'allo-scrapper-scraper-protocol';
+import { runScraper, addTheaterAndScrape, type ProgressPublisher } from './scraper/index.js';
 import { getRedisPublisher, getRedisConsumer, getRedisSubscriber, disconnectRedis, type ScrapeJob, type ScrapeJobScrape, type ScrapeJobAddTheater } from './redis/client.js';
 import { db } from './db/client.js';
-import { createScrapeReport, updateScrapeReport } from './db/report-queries.js';
+import { createScrapeReport, pickUpScrapeReport, updateScrapeReport } from './db/report-queries.js';
 import { getEnabledSchedules, updateScheduleRunStatus } from './db/schedule-queries.js';
 import type { ScheduleDefinition } from './cron/cron-scheduler.js';
 import { runCronMode } from './cron/cron-mode.js';
-import { completeScrapeReport } from './scraper/report-status.js';
+import { completeScrapeReport, failScrapeReport } from './scraper/report-status.js';
+import { withHeartbeat } from './scraper/heartbeat.js';
 
 // ---------------------------------------------------------------------------
 // Metrics HTTP server (always-on, port 9091)
@@ -64,64 +66,61 @@ export async function executeJob(job: ScrapeJob): Promise<void> {
   // Support legacy jobs that predate the discriminated union (no 'type' field)
   const jobType = ('type' in job) ? job.type : 'scrape';
 
-  // Update report status
+  let mayRun = true;
   try {
-    await updateScrapeReport(db, job.reportId, { status: 'running' });
+    mayRun = await pickUpScrapeReport(db, job.reportId);
   } catch (err) {
     logger.warn(`[scraper] Could not update report ${job.reportId}:`, err);
   }
-
-  // --- add_theater branch ---
-  if (jobType === 'add_theater') {
-    const addTheaterJob = job as ScrapeJobAddTheater;
-    try {
-      await addTheaterAndScrape(db, addTheaterJob.url, publisher);
-      await updateScrapeReport(db, job.reportId, {
-        status: 'success',
-        completed_at: new Date().toISOString(),
-      });
-      logger.info(`[scraper] add_theater job ${job.reportId} completed successfully`);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      logger.error(`[scraper] add_theater job ${job.reportId} failed:`, err);
-      await updateScrapeReport(db, job.reportId, {
-        status: 'failed',
-        completed_at: new Date().toISOString(),
-        errors: [{ theater_name: 'System', error: errorMessage }],
-      }).catch(() => {});
-    }
+  if (!mayRun) {
+    logger.warn(`[scraper] Job ${job.reportId} skipped: it was lost, and its pairs are scraped by another report`);
     return;
   }
 
-  // --- scrape branch ---
+  await withHeartbeat(db, job.reportId, () =>
+    jobType === 'add_theater'
+      ? runAddTheaterJob(job as ScrapeJobAddTheater, publisher)
+      : runScrapeJob(job as ScrapeJobScrape, publisher)
+  );
+}
+
+async function runAddTheaterJob(job: ScrapeJobAddTheater, publisher: ProgressPublisher): Promise<void> {
+  try {
+    await addTheaterAndScrape(db, job.url, publisher);
+    await updateScrapeReport(db, job.reportId, {
+      status: 'success',
+      completed_at: new Date().toISOString(),
+      errors: [],
+    });
+    logger.info(`[scraper] add_theater job ${job.reportId} completed successfully`);
+  } catch (err) {
+    logger.error(`[scraper] add_theater job ${job.reportId} failed:`, err);
+    await failScrapeReport(db, job.reportId, err);
+  }
+}
+
+async function runScrapeJob(job: ScrapeJobScrape, publisher: ProgressPublisher): Promise<void> {
   const durationTimer = scrapeDurationSeconds.startTimer({ theater: 'all' });
 
   try {
-    const scrapeJob = job as ScrapeJobScrape;
     // The report id rides along so every (theater, date) pair is recorded as a
     // ScrapeAttempt of this report — the basis of its status and of Resume.
-    const summary = await runScraper(publisher, { ...scrapeJob.options, reportId: job.reportId });
+    const summary = await runScraper(publisher, { ...job.options, reportId: job.reportId });
 
     durationTimer();
     moviesScrapedTotal.inc({ theater: 'all' }, summary.total_movies);
     showtimesScrapedTotal.inc({ theater: 'all' }, summary.total_showtimes);
 
     const status = await completeScrapeReport(db, job.reportId, summary, {
-      resumeMode: scrapeJob.options?.resumeMode,
+      resumeMode: job.options?.resumeMode,
     });
     scrapeJobsTotal.inc({ status, trigger: job.triggerType });
 
     logger.info(`[scraper] Job ${job.reportId} completed with status: ${status}`);
   } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
     logger.error(`[scraper] Job ${job.reportId} failed:`, err);
     scrapeJobsTotal.inc({ status: 'failed', trigger: job.triggerType });
-
-    await updateScrapeReport(db, job.reportId, {
-      status: 'failed',
-      completed_at: new Date().toISOString(),
-      errors: [{ theater_name: 'System', error: errorMessage }],
-    }).catch(() => {});
+    await failScrapeReport(db, job.reportId, err);
   }
 }
 
@@ -129,7 +128,7 @@ export async function executeJob(job: ScrapeJob): Promise<void> {
 // Oneshot mode: pop one job and exit
 // ---------------------------------------------------------------------------
 
-async function runOneshot(): Promise<void> {
+async function runOneshot(startupSweep: Promise<void>): Promise<void> {
   logger.info('[scraper] Mode: oneshot');
   const consumer = getRedisConsumer();
 
@@ -150,6 +149,7 @@ async function runOneshot(): Promise<void> {
   } finally {
     await redis.quit();
     await disconnectRedis();
+    await startupSweep;
     await db.end();
   }
 }
@@ -205,19 +205,15 @@ async function runCron(): Promise<void> {
     const publisher = getRedisPublisher();
 
     try {
-      const summary = await runScraper(publisher, { reportId });
-      const status = await completeScrapeReport(db, reportId, summary, { scheduleId: schedule.id });
+      const status = await withHeartbeat(db, reportId, async () => {
+        const summary = await runScraper(publisher, { reportId });
+        return completeScrapeReport(db, reportId, summary, { scheduleId: schedule.id });
+      });
 
       logger.info(`[scraper] Cron scrape for "${schedule.name}" completed: ${status}`);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
       logger.error(`[scraper] Cron scrape for "${schedule.name}" failed:`, err);
-      await updateScrapeReport(db, reportId, {
-        status: 'failed',
-        completed_at: new Date().toISOString(),
-        errors: [{ theater_name: 'System', error: errorMessage }],
-      }).catch(() => {});
-
+      await failScrapeReport(db, reportId, err);
       await updateScheduleRunStatus(db, schedule.id, 'failed').catch(() => {});
     }
   }
@@ -240,28 +236,35 @@ async function runCron(): Promise<void> {
 // Direct mode: run once immediately and exit
 // ---------------------------------------------------------------------------
 
-async function runDirect(): Promise<void> {
+async function runDirect(startupSweep: Promise<void>): Promise<void> {
   logger.info('[scraper] Mode: direct (immediate one-time run)');
 
-  let reportId: number;
+  let reportId: number | undefined;
   try {
     reportId = await createScrapeReport(db, 'manual');
   } catch (err) {
     logger.error('[scraper] Failed to create scrape report:', err);
-    reportId = -1;
   }
 
   try {
     const publisher = getRedisPublisher();
-    const summary = await runScraper(publisher, reportId !== -1 ? { reportId } : undefined);
-
-    if (reportId !== -1) {
-      await completeScrapeReport(db, reportId, summary);
+    if (reportId === undefined) {
+      await runScraper(publisher, undefined);
+    } else {
+      const id = reportId;
+      await withHeartbeat(db, id, async () => {
+        const summary = await runScraper(publisher, { reportId: id });
+        await completeScrapeReport(db, id, summary);
+      });
     }
 
     logger.info('[scraper] Direct run completed.');
+  } catch (err) {
+    if (reportId !== undefined) await failScrapeReport(db, reportId, err);
+    throw err;
   } finally {
     await disconnectRedis();
+    await startupSweep;
     await db.end();
   }
 }
@@ -279,9 +282,14 @@ async function main(): Promise<void> {
   // Start metrics HTTP endpoint (non-blocking)
   await startMetricsServer();
 
+  // Close what a previous container left behind. Not awaited here: the database
+  // may not be ready yet. The modes that end wait for it before they close the
+  // database; it never rejects.
+  const startupSweep = trySweepOrphanReports(db, logger);
+
   switch (RUN_MODE) {
     case 'oneshot':
-      await runOneshot();
+      await runOneshot(startupSweep);
       break;
     case 'consumer':
       await runConsumer();
@@ -290,7 +298,7 @@ async function main(): Promise<void> {
       await runCron();
       break;
     case 'direct':
-      await runDirect();
+      await runDirect(startupSweep);
       break;
     default:
       throw new Error(`Unknown RUN_MODE: ${RUN_MODE}`);

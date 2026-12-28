@@ -19,6 +19,8 @@ vi.mock('../../src/scraper/index.js', () => ({
 vi.mock('../../src/db/report-queries.js', () => ({
   createScrapeReport: vi.fn().mockResolvedValue(1),
   updateScrapeReport: (...args: any[]) => mockUpdateScrapeReport(...args),
+  pickUpScrapeReport: vi.fn().mockResolvedValue(true),
+  touchHeartbeat: vi.fn(),
 }));
 
 const mockGetScrapeAttemptsByReport = vi.fn().mockResolvedValue([]);
@@ -33,7 +35,11 @@ vi.mock('../../src/redis/client.js', () => ({
 }));
 
 vi.mock('../../src/db/client.js', () => ({
-  db: { end: vi.fn() },
+  db: {
+    query: vi.fn().mockResolvedValue({ rows: [] }),
+    transaction: (fn: (tx: unknown) => Promise<unknown>) => fn({ query: vi.fn().mockResolvedValue({ rows: [] }) }),
+    end: vi.fn(),
+  },
 }));
 
 vi.mock('../../src/utils/logger.js', () => ({

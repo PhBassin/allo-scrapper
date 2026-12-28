@@ -89,8 +89,8 @@ describe('ReportResumeAction', () => {
     expect(screen.queryByRole('button', { name: /Reprendre/ })).not.toBeInTheDocument();
   });
 
-  it('is hidden while the report is still running', () => {
-    renderAction({ reportStatus: 'running' });
+  it.each(['queued', 'running'] as const)('is hidden while the report is still %s', (reportStatus) => {
+    renderAction({ reportStatus });
 
     expect(screen.queryByRole('button', { name: /Reprendre/ })).not.toBeInTheDocument();
   });

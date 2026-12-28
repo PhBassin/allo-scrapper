@@ -4,10 +4,14 @@ import {
   getTheaters,
 } from '../db/theater-queries.js';
 import {
+  createAttemptPlan,
   createScrapeAttempt,
+  deleteUnpublishedAttempts,
   updateScrapeAttempt,
+  type UpdateScrapeAttemptInput,
 } from '../db/scrape-attempt-queries.js';
 import { closeBrowser } from './http-client.js';
+import { beat } from './heartbeat.js';
 import { getScrapeDates, type ScrapeMode } from '../utils/date.js';
 import { logger } from '../utils/logger.js';
 import { RateLimitError } from '../utils/errors.js';
@@ -42,10 +46,10 @@ export interface AttemptFailure {
   http_status_code?: number;
 }
 
-export interface CascadeContext {
-  allTheaters: TheaterConfig[];
-  theaterIndex: number;
-  datesToScrape: string[];
+/** The attempt of the date being scraped. */
+interface StartedAttempt {
+  id: number;
+  reportId: number;
 }
 
 export interface PrepareResult {
@@ -184,6 +188,7 @@ export class ScrapeRun implements ProgressPublisher {
     });
 
     this.setTotals(theaters.length, dates.length);
+    await this.recordPlan(theaters, dates, options);
 
     await this.emit({
       type: 'started',
@@ -197,16 +202,10 @@ export class ScrapeRun implements ProgressPublisher {
   async runTheater(
     theater: TheaterConfig,
     index: number,
-    theaters: TheaterConfig[],
     dates: string[],
     options?: ScrapeOptions
   ): Promise<{ rateLimited: boolean }> {
     const strategy = getStrategyBySource(theater.source || 'allocine');
-    const cascade: CascadeContext = {
-      allTheaters: theaters,
-      theaterIndex: index,
-      datesToScrape: dates,
-    };
 
     await this.emit({
       type: 'theater_started',
@@ -230,12 +229,14 @@ export class ScrapeRun implements ProgressPublisher {
       return { rateLimited: false };
     }
 
-    const { finalDatesToScrape } = this.filterDates(
+    const { finalDatesToScrape, skippedDates } = this.filterDates(
       theater,
       dates,
       availableDates,
       options ?? {}
     );
+
+    await this.dropUnpublishedDates(theater, skippedDates, options);
 
     let theaterMoviesCount = 0;
     let theaterShowtimesCount = 0;
@@ -245,13 +246,7 @@ export class ScrapeRun implements ProgressPublisher {
 
     for (const date of finalDatesToScrape) {
       logger.info('Attempting date', { theater: theater.name, date });
-      const outcome = await this.runDate(
-        theater,
-        date,
-        finalDatesToScrape,
-        options,
-        cascade
-      );
+      const outcome = await this.runDate(theater, date, options);
       if (outcome.status === 'success' || outcome.status === 'partial') {
         theaterMoviesCount += outcome.moviesCount ?? 0;
         theaterShowtimesCount += outcome.showtimesCount ?? 0;
@@ -275,25 +270,12 @@ export class ScrapeRun implements ProgressPublisher {
   async runDate(
     theater: TheaterConfig,
     date: string,
-    finalDatesToScrape: string[],
-    options?: ScrapeOptions,
-    cascade?: CascadeContext
+    options?: ScrapeOptions
   ): Promise<DateOutcome> {
     const strategy = getStrategyBySource(theater.source || 'allocine');
-
-    let attemptId: number | undefined;
-    if (options?.reportId) {
-      try {
-        attemptId = await createScrapeAttempt(this.db, {
-          report_id: options.reportId,
-          theater_id: theater.id,
-          date,
-          status: 'pending',
-        });
-      } catch (error) {
-        logger.error('Failed to create scrape attempt', { error });
-      }
-    }
+    const attempt = options?.reportId
+      ? await this.startAttempt(options.reportId, theater.id, date)
+      : undefined;
 
     try {
       const { moviesCount, showtimesCount, moviesFound, failedMovies } = await strategy.scrapeTheater(
@@ -307,38 +289,24 @@ export class ScrapeRun implements ProgressPublisher {
       logger.info('Date scraped', {
         date, status, movies: moviesCount, moviesFound, showtimes: showtimesCount,
       });
-      if (attemptId) {
-        try {
-          await updateScrapeAttempt(this.db, attemptId, {
-            status,
-            movies_scraped: moviesCount,
-            showtimes_scraped: showtimesCount,
-            movies_found: moviesFound,
-            failed_movies: failedMovies.length > 0 ? failedMovies : null,
-          });
-        } catch (error) {
-          logger.error('Failed to update scrape attempt', { error });
-        }
-      }
+      await this.endAttempt(attempt, {
+        status,
+        movies_scraped: moviesCount,
+        showtimes_scraped: showtimesCount,
+        movies_found: moviesFound,
+        failed_movies: failedMovies.length > 0 ? failedMovies : null,
+        // A sweep may have taken this run for dead (its database was
+        // unreachable) and marked this attempt interrupted meanwhile.
+        error_type: null,
+        error_message: null,
+        http_status_code: null,
+      });
       return { status, moviesCount, showtimesCount };
     } catch (error) {
       if (error instanceof RateLimitError) {
-        return await this.handleRateLimit({
-          theater,
-          date,
-          finalDatesToScrape,
-          options,
-          cascade,
-          error,
-          attemptId,
-        });
+        return await this.handleRateLimit({ theater, date, error, attempt });
       }
-      return await this.handleDateFailure({
-        theater,
-        date,
-        error,
-        attemptId,
-      });
+      return await this.handleDateFailure({ theater, date, error, attempt });
     }
   }
 
@@ -424,13 +392,10 @@ export class ScrapeRun implements ProgressPublisher {
   private async handleRateLimit(args: {
     theater: TheaterConfig;
     date: string;
-    finalDatesToScrape: string[];
-    options?: ScrapeOptions;
-    cascade?: CascadeContext;
     error: RateLimitError;
-    attemptId: number | undefined;
+    attempt: StartedAttempt | undefined;
   }): Promise<DateOutcome> {
-    const { theater, date, finalDatesToScrape, options, cascade, error, attemptId } = args;
+    const { theater, date, error, attempt } = args;
 
     logger.error('Rate limit detected - stopping all scraping', {
       theater: theater.name,
@@ -448,34 +413,13 @@ export class ScrapeRun implements ProgressPublisher {
       http_status_code: error.statusCode,
     });
 
-    if (attemptId) {
-      try {
-        await updateScrapeAttempt(this.db, attemptId, {
-          status: 'rate_limited',
-          error_type: errorType,
-          error_message: error.message,
-          http_status_code: error.statusCode,
-        });
-      } catch (updateError) {
-        logger.error('Failed to update scrape attempt', { error: updateError });
-      }
-    }
-
-    if (options?.reportId) {
-      const remainingDates = finalDatesToScrape.slice(finalDatesToScrape.indexOf(date) + 1);
-      for (const remainingDate of remainingDates) {
-        await this.markNotAttempted(options.reportId, theater.id, remainingDate);
-      }
-    }
-
-    if (options?.reportId && cascade) {
-      const remainingTheaters = cascade.allTheaters.slice(cascade.theaterIndex + 1);
-      for (const remainingTheater of remainingTheaters) {
-        for (const futureDate of this.plannedDates(remainingTheater, cascade.datesToScrape, options)) {
-          await this.markNotAttempted(options.reportId, remainingTheater.id, futureDate);
-        }
-      }
-    }
+    // The pairs this stops the run from reaching stay `not_attempted`, as planned.
+    await this.endAttempt(attempt, {
+      status: 'rate_limited',
+      error_type: errorType,
+      error_message: error.message,
+      http_status_code: error.statusCode,
+    });
 
     await this.emit({
       type: 'date_failed',
@@ -492,9 +436,9 @@ export class ScrapeRun implements ProgressPublisher {
     theater: TheaterConfig;
     date: string;
     error: unknown;
-    attemptId: number | undefined;
+    attempt: StartedAttempt | undefined;
   }): Promise<DateOutcome> {
-    const { theater, date, error, attemptId } = args;
+    const { theater, date, error, attempt } = args;
 
     const errorMessage = error instanceof Error ? error.message : String(error);
     const errorType = classifyError(error);
@@ -509,18 +453,12 @@ export class ScrapeRun implements ProgressPublisher {
       http_status_code: (error as any).statusCode,
     });
 
-    if (attemptId) {
-      try {
-        await updateScrapeAttempt(this.db, attemptId, {
-          status: 'failed',
-          error_type: errorType,
-          error_message: errorMessage,
-          http_status_code: (error as any).statusCode,
-        });
-      } catch (updateError) {
-        logger.error('Failed to update scrape attempt', { error: updateError });
-      }
-    }
+    await this.endAttempt(attempt, {
+      status: 'failed',
+      error_type: errorType,
+      error_message: errorMessage,
+      http_status_code: (error as any).statusCode,
+    });
 
     await this.emit({
       type: 'date_failed',
@@ -580,6 +518,71 @@ export class ScrapeRun implements ProgressPublisher {
     return dates.filter(d => pending.has(d));
   }
 
+  /**
+   * Records what the run is about to do. Without it (the insert failed), each
+   * date still records its own attempt, but the pairs not reached are lost.
+   */
+  private async recordPlan(theaters: TheaterConfig[], dates: string[], options?: ScrapeOptions): Promise<void> {
+    if (!options?.reportId) return;
+    const pairs = theaters.flatMap(theater =>
+      this.plannedDates(theater, dates, options).map(date => ({ theater_id: theater.id, date }))
+    );
+    try {
+      await createAttemptPlan(this.db, options.reportId, pairs);
+    } catch (error) {
+      logger.error('Failed to record the plan of the run', { reportId: options.reportId, error });
+    }
+  }
+
+  /**
+   * The published dates are only known once the theater's page is loaded. The
+   * others leave the plan: `not_attempted`, they would be offered for a Resume
+   * after every normal run.
+   */
+  private async dropUnpublishedDates(
+    theater: TheaterConfig,
+    unpublishedDates: string[],
+    options?: ScrapeOptions
+  ): Promise<void> {
+    if (!options?.reportId || unpublishedDates.length === 0) return;
+    try {
+      await deleteUnpublishedAttempts(this.db, options.reportId, theater.id, unpublishedDates);
+    } catch (error) {
+      logger.error('Failed to take the unpublished dates out of the plan', { theater: theater.name, error });
+    }
+  }
+
+  private async startAttempt(
+    reportId: number,
+    theaterId: string,
+    date: string
+  ): Promise<StartedAttempt | undefined> {
+    let attempt: StartedAttempt | undefined;
+    try {
+      const id = await createScrapeAttempt(this.db, {
+        report_id: reportId,
+        theater_id: theaterId,
+        date,
+        status: 'pending',
+      });
+      attempt = { id, reportId };
+    } catch (error) {
+      logger.error('Failed to create scrape attempt', { error });
+    }
+    await beat(this.db, reportId);
+    return attempt;
+  }
+
+  private async endAttempt(attempt: StartedAttempt | undefined, data: UpdateScrapeAttemptInput): Promise<void> {
+    if (!attempt) return;
+    try {
+      await updateScrapeAttempt(this.db, attempt.id, data);
+    } catch (error) {
+      logger.error('Failed to update scrape attempt', { error });
+    }
+    await beat(this.db, attempt.reportId);
+  }
+
   private async markFailed(
     reportId: number,
     theaterId: string,
@@ -597,22 +600,6 @@ export class ScrapeRun implements ProgressPublisher {
     } catch (error) {
       logger.error('Failed to mark attempt as failed', { error });
     }
-  }
-
-  private async markNotAttempted(
-    reportId: number,
-    theaterId: string,
-    date: string
-  ): Promise<void> {
-    try {
-      await createScrapeAttempt(this.db, {
-        report_id: reportId,
-        theater_id: theaterId,
-        date,
-        status: 'not_attempted',
-      });
-    } catch (error) {
-      logger.error('Failed to mark attempt as not_attempted', { error });
-    }
+    await beat(this.db, reportId);
   }
 }

@@ -1,3 +1,4 @@
+import { deriveReportStatus, interruptPendingAttempts, type FinalReportStatus } from 'allo-scrapper-scraper-protocol';
 import type { DB } from '../db/client.js';
 import { getScrapeAttemptsByReport, type ScrapeAttempt } from '../db/scrape-attempt-queries.js';
 import { updateScrapeReport } from '../db/report-queries.js';
@@ -5,52 +6,8 @@ import { updateScheduleRunStatus } from '../db/schedule-queries.js';
 import { logger } from '../utils/logger.js';
 import type { ScrapeSummary } from '../types/scraper.js';
 
-/** Terminal status of a ScrapeReport once its run has finished. */
-export type FinalReportStatus = 'success' | 'partial_success' | 'failed' | 'rate_limited';
-
 /** Domain of `scrape_schedules.last_run_status` — it has no `rate_limited`. */
 export type ScheduleRunStatus = 'success' | 'partial_success' | 'failed';
-
-type AttemptStatus = ScrapeAttempt['status'];
-
-/**
- * Attempt statuses meaning "this (theater, date) pair delivered data".
- * A report with none of them is `failed`. A `partial` attempt belongs here: its
- * page was fetched, even if some (or all) of its movies failed.
- */
-const DATA_DELIVERED_STATUSES: ReadonlySet<AttemptStatus> = new Set<AttemptStatus>(['success', 'partial']);
-
-/**
- * Derives a finished report's status. The report's ScrapeAttempts are the
- * source of truth (ADR 0003), in this priority:
- *   1. `rate_limited` if any attempt is `rate_limited`;
- *   2. `success` if every attempt is `success`;
- *   3. `failed` if no attempt is `success` or `partial`;
- *   4. `partial_success` otherwise.
- * A run that recorded no attempt keeps the theater-counter rule, except a
- * Resume: it only plans the parent's pending pairs, so recording none means
- * it scraped nothing, and it is `failed`.
- */
-export function deriveReportStatus(
-  attempts: ReadonlyArray<Pick<ScrapeAttempt, 'status'>>,
-  counters: Pick<ScrapeSummary, 'failed_theaters' | 'successful_theaters'>,
-  options: { resumeMode?: boolean } = {}
-): FinalReportStatus {
-  if (attempts.length === 0) {
-    return options.resumeMode ? 'failed' : deriveFromCounters(counters);
-  }
-  if (attempts.some(a => a.status === 'rate_limited')) return 'rate_limited';
-  if (attempts.every(a => a.status === 'success')) return 'success';
-  if (!attempts.some(a => DATA_DELIVERED_STATUSES.has(a.status))) return 'failed';
-  return 'partial_success';
-}
-
-function deriveFromCounters(
-  counters: Pick<ScrapeSummary, 'failed_theaters' | 'successful_theaters'>
-): FinalReportStatus {
-  if (counters.failed_theaters === 0) return 'success';
-  return counters.successful_theaters > 0 ? 'partial_success' : 'failed';
-}
 
 /** Report error of a Resume that recorded no attempt. */
 export const RESUME_SCRAPED_NOTHING_ERROR =
@@ -115,4 +72,26 @@ export async function completeScrapeReport(
   }
 
   return status;
+}
+
+/**
+ * Closes the report of a run that threw. Its `pending` attempts are ended too:
+ * they could not be resumed. Never throws; if the database cannot be written,
+ * the report stays `running` and the sweep closes it later.
+ */
+export async function failScrapeReport(db: DB, reportId: number, error: unknown): Promise<void> {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  try {
+    await db.transaction(async (tx) => {
+      // The report first, then its attempts: the order of the sweep's locks.
+      await updateScrapeReport(tx, reportId, {
+        status: 'failed',
+        completed_at: new Date().toISOString(),
+        errors: [{ theater_name: 'System', error: errorMessage }],
+      });
+      await interruptPendingAttempts(tx, reportId);
+    });
+  } catch (updateError) {
+    logger.error('Could not close the report of a failed run', { reportId, error: updateError });
+  }
 }

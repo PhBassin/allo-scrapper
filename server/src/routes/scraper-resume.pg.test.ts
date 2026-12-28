@@ -1,6 +1,6 @@
 /**
- * Behaviour tests for the resume chain against a real PostgreSQL: the routes,
- * the service and the queries run for real; only authentication, rate limits
+ * Behaviour tests for the resume chain and the life of a report (queued,
+ * orphan, lost) against a real PostgreSQL: the routes, the service and the queries run for real; only authentication, rate limits
  * and Redis are replaced.
  *
  * They run only when SERVER_TEST_DATABASE_URL points at a server where the
@@ -18,7 +18,8 @@ import type { ScrapeAttempt } from '../db/scrape-attempt-queries.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const publishJob = vi.fn();
-const healthyRedis = { publishJob, isAvailable: async () => true };
+const publishAddTheaterJob = vi.fn();
+const healthyRedis = { publishJob, publishAddTheaterJob, isAvailable: async () => true };
 let redisClient: object = healthyRedis;
 
 vi.mock('../middleware/auth.js', async (importOriginal) => ({
@@ -117,6 +118,37 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     return result.rows.map((r) => r.id);
   }
 
+  async function reportRow(id: number): Promise<ScrapeReport & { heartbeat_at: Date | null }> {
+    return (await client.query('SELECT * FROM scrape_reports WHERE id = $1', [id])).rows[0];
+  }
+
+  /** A `running` report whose scraper died 6 minutes ago, in the middle of its run. */
+  async function insertKilledReport(): Promise<number> {
+    const id = await insertReport('running');
+    await client.query(
+      `UPDATE scrape_reports SET started_at = NOW() - INTERVAL '1 hour', heartbeat_at = NOW() - INTERVAL '6 minutes' WHERE id = $1`,
+      [id]
+    );
+    await insertAttempt(id, 'C0001', '2026-03-10', 'success');
+    await insertAttempt(id, 'C0001', '2026-03-11', 'pending');
+    await insertAttempt(id, 'C0002', '2026-03-10', 'not_attempted');
+    return id;
+  }
+
+  /** A child whose job has waited in the queue for more than 1 hour. */
+  async function insertStaleQueuedChild(parentReportId: number): Promise<number> {
+    const id = await insertReport('queued', parentReportId);
+    await client.query(`UPDATE scrape_reports SET started_at = NOW() - INTERVAL '61 minutes' WHERE id = $1`, [id]);
+    return id;
+  }
+
+  /** A child whose scraper died before it recorded any attempt. */
+  async function insertChildKilledAtOnce(parentReportId: number): Promise<number> {
+    const id = await insertReport('running', parentReportId);
+    await client.query(`UPDATE scrape_reports SET heartbeat_at = NOW() - INTERVAL '6 minutes' WHERE id = $1`, [id]);
+    return id;
+  }
+
   const resume = (reportId: number) => request(app).post(`/api/scraper/resume/${reportId}`);
 
   it('resumes a report into one child holding the parent link', async () => {
@@ -129,7 +161,7 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     expect(await childrenOf(parent)).toEqual([response.body.data.reportId]);
   });
 
-  it.each(['running', 'success', 'partial_success', 'failed', 'rate_limited'] as const)(
+  it.each(['queued', 'running', 'success', 'partial_success', 'failed', 'rate_limited'] as const)(
     'answers 409 with the child id when the child is %s',
     async (childStatus) => {
       const parent = await insertResumableReport();
@@ -167,6 +199,16 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
 
     expect(response.status).toBe(409);
     expect(response.body).toEqual({ success: false, error: 'Report is still running' });
+    expect(await childrenOf(parent)).toEqual([]);
+  });
+
+  it('answers 409 without a child id while the report is still queued', async () => {
+    const parent = await insertReport('queued');
+
+    const response = await resume(parent);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ success: false, error: 'Report is still queued' });
     expect(await childrenOf(parent)).toEqual([]);
   });
 
@@ -277,7 +319,8 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
 
   it.each([
     ['has an attempt', (id: number) => insertAttempt(id, 'C0001', '2026-03-11', 'success')],
-    ['is no longer running', (id: number) => client.query(`UPDATE scrape_reports SET status = 'failed' WHERE id = $1`, [id])],
+    ['is already running', (id: number) => client.query(`UPDATE scrape_reports SET status = 'running' WHERE id = $1`, [id])],
+    ['is already finished', (id: number) => client.query(`UPDATE scrape_reports SET status = 'failed' WHERE id = $1`, [id])],
   ])('keeps a child whose publish failed but which %s', async (_label, startRun) => {
     const parent = await insertResumableReport();
     // Redis took the job, the scraper started on it, then the reply was lost.
@@ -308,6 +351,177 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
 
     expect(publishJob).not.toHaveBeenCalled();
     expect((await resume(parent)).status).toBe(200);
+  });
+
+  describe('a report whose job goes to Redis', () => {
+    it.each([
+      ['a trigger', async () => (await request(app).post('/api/scraper/trigger')).body.data.reportId],
+      ['a resume', async () => (await resume(await insertResumableReport())).body.data.reportId],
+      ['an added theater', async () => {
+        const { TheaterService } = await import('../services/theater-service.js');
+        await new TheaterService(db).addTheaterViaUrl('https://www.allocine.fr/seance/salle_gen_csalle=C0072.html');
+        return publishAddTheaterJob.mock.lastCall![0];
+      }],
+    ])('is created queued, without heartbeat, by %s', async (_case, create) => {
+      const id = await create();
+
+      expect(await reportRow(id)).toMatchObject({ status: 'queued', heartbeat_at: null, completed_at: null });
+    });
+  });
+
+  describe('a run killed in the middle', () => {
+    it('is resumable, for its unfinished pairs only', async () => {
+      const killed = await insertKilledReport();
+
+      const response = await resume(killed);
+
+      expect(response.status).toBe(200);
+      expect(publishJob.mock.calls[0][0].options.pendingAttempts).toEqual([
+        { theater_id: 'C0001', date: '2026-03-11' },
+        { theater_id: 'C0002', date: '2026-03-10' },
+      ]);
+      expect(await childrenOf(killed)).toEqual([response.body.data.reportId]);
+    });
+
+    it.each<[string, (id: number) => string, (data: any, id: number) => unknown]>([
+      ['the list', () => '/api/reports', (data, id) => data.items.find((r: ScrapeReport) => r.id === id).status],
+      ['the report', (id) => `/api/reports/${id}`, (data) => data.status],
+      ['the details', (id) => `/api/reports/${id}/details`, (data) => data.report.status],
+      ['the scraper status', () => '/api/scraper/status', (data) => data.latestReport.status],
+    ])('is closed before %s is read', async (_case, path, status) => {
+      const killed = await insertKilledReport();
+
+      const response = await request(app).get(path(killed));
+
+      expect(response.status).toBe(200);
+      expect(status(response.body.data, killed)).toBe('partial_success');
+    });
+
+    it('shows its interrupted date and its resumable dates in the details', async () => {
+      const killed = await insertKilledReport();
+
+      const { data } = (await request(app).get(`/api/reports/${killed}/details`)).body;
+
+      expect(data.resumable_count).toBe(2);
+      expect(data.summary).toMatchObject({ successful: 1, failed: 1, not_attempted: 1, pending: 0 });
+      expect(data.attempts.C0001[1]).toMatchObject({ status: 'failed', error_type: 'interrupted' });
+    });
+
+    it('is still readable when it cannot be closed', async () => {
+      const killed = await insertKilledReport();
+      await client.query(`ALTER TABLE scrape_reports ADD CONSTRAINT no_end CHECK (completed_at IS NULL)`);
+      try {
+        const response = await request(app).get(`/api/reports/${killed}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.data.status).toBe('running');
+      } finally {
+        await client.query('ALTER TABLE scrape_reports DROP CONSTRAINT no_end');
+      }
+    });
+  });
+
+  it.each([['queued', true], ['running', true], ['success', false]] as const)(
+    'says whether a scrape is running when the latest report is %s',
+    async (status, isRunning) => {
+      await insertReport(status);
+
+      const response = await request(app).get('/api/scraper/status');
+
+      expect(response.body.data).toMatchObject({ isRunning, latestReport: { status } });
+    }
+  );
+
+  it.each([
+    [true, 'a report runs behind a more recent, finished one', ['running', 'success']],
+    [true, 'a report waits behind a more recent, finished one', ['queued', 'success']],
+    [false, 'every report is finished', ['partial_success', 'success']],
+    [false, 'there is no report', []],
+  ] as const)('answers isRunning %s when %s', async (isRunning, _case, statuses) => {
+    for (const status of statuses) await insertReport(status);
+
+    const { data } = (await request(app).get('/api/scraper/status')).body;
+
+    expect(data.isRunning).toBe(isRunning);
+    expect(data.latestReport?.status).toBe(statuses.at(-1));
+  });
+
+  it('still counts a resume that ran to its end without anything to scrape', async () => {
+    const parent = await insertResumableReport();
+    const child = await insertReport('failed', parent);
+    await client.query('UPDATE scrape_reports SET errors = $2 WHERE id = $1', [
+      child, JSON.stringify([{ theater_name: 'System', theater_id: 'system', error: 'Resume recorded no attempt' }]),
+    ]);
+
+    expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+  });
+
+  it('still counts a child interrupted after its first attempt', async () => {
+    const parent = await insertResumableReport();
+    const child = await insertChildKilledAtOnce(parent);
+    await insertAttempt(child, 'C0001', '2026-03-11', 'pending');
+
+    expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+  });
+
+  describe('with a child that resumed nothing', () => {
+    it.each([
+      ['lost', insertStaleQueuedChild],
+      ['interrupted before its first attempt', insertChildKilledAtOnce],
+    ])('resumes the parent again, and links it to the new child: %s', async (_case, insertChild) => {
+      const parent = await insertResumableReport();
+      const lost = await insertChild(parent);
+
+      const response = await resume(parent);
+
+      expect(response.status).toBe(200);
+      const child = response.body.data.reportId;
+      expect(await childrenOf(parent)).toEqual([lost, child]);
+      expect(await reportRow(lost)).toMatchObject({ status: 'failed' });
+      expect((await request(app).get(`/api/reports/${parent}`)).body.data.resumed_by_report_id).toBe(child);
+      expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: child }]);
+    });
+
+    it('names the other child when it is the older one', async () => {
+      const parent = await insertResumableReport();
+      const finished = await insertReport('success', parent);
+      await insertStaleQueuedChild(parent);
+
+      expect((await resume(parent)).body.details).toEqual([{ resumedByReportId: finished }]);
+      expect((await request(app).get(`/api/reports/${parent}`)).body.data.resumed_by_report_id).toBe(finished);
+    });
+
+    it('refuses the resume when the scraper takes the lost job meanwhile', async () => {
+      const parent = await insertResumableReport();
+      const child = await insertStaleQueuedChild(parent);
+      await request(app).get('/api/reports');
+      expect(await reportRow(child)).toMatchObject({ status: 'failed' });
+
+      // What a pickup does: it locks the parent, then its own report.
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM scrape_reports WHERE id = $1 FOR UPDATE', [parent]);
+      const inFlight = resume(parent).then((response) => response);
+      try {
+        await vi.waitFor(async () => {
+          const waiting = await admin.query(
+            `SELECT pid FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`,
+            [databaseName]
+          );
+          expect(waiting.rowCount).toBe(1);
+        }, 5_000);
+        await client.query(
+          `UPDATE scrape_reports SET status = 'running', heartbeat_at = NOW(), completed_at = NULL, errors = NULL WHERE id = $1`,
+          [child]
+        );
+      } finally {
+        await client.query('COMMIT');
+      }
+
+      const response = await inFlight;
+      expect(response.status).toBe(409);
+      expect(response.body.details).toEqual([{ resumedByReportId: child }]);
+      expect(await childrenOf(parent)).toEqual([child]);
+    });
   });
 
   describe('parent and child links in the report API', () => {
@@ -351,6 +565,14 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
       const list = await request(app).get('/api/reports');
       expect(list.body.data.items).toHaveLength(3);
       expect(list.body.data.total).toBe(3);
+    });
+
+    it('ignores a lost child', async () => {
+      const root = await insertReport('failed');
+      const lost = await insertStaleQueuedChild(root);
+
+      expect(await linksOf(root)).toEqual(everywhere(null, null));
+      expect(await linksOf(lost)).toEqual(everywhere(root, null));
     });
 
     it('finds the child even when the filters or the page leave it out of the list', async () => {

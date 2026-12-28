@@ -631,8 +631,8 @@ Created → Queued → Processing → Completed/Failed
 
 **State Transitions:**
 
-1. **Created** (`pending`): API creates scrape_report and enqueues job
-2. **Queued**: Job waits in Redis list for scraper to process
+1. **Created** (`queued`): API creates scrape_report and enqueues job
+2. **Queued** (`queued`): Job waits in Redis list for scraper to process (`failed` after 1 hour)
 3. **Processing** (`running`): Scraper pops job from queue and starts work
 4. **Completed** (`success`/`partial_success`/`failed`): Report updated with results
 

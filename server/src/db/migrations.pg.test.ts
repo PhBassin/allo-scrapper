@@ -249,6 +249,89 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     });
   });
 
+  describe('029: queued reports and heartbeat', () => {
+    const MIGRATION = '029_queued_reports_and_heartbeat.sql';
+
+    async function insertReport(client: pg.Client, status: string) {
+      await client.query(
+        `INSERT INTO scrape_reports (started_at, status, trigger_type, errors) VALUES (NOW(), $1, 'manual', '[]')`,
+        [status]
+      );
+    }
+
+    async function statusChecks(client: pg.Client): Promise<string[]> {
+      const result = await client.query(`
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'scrape_reports'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%status%'`);
+      return result.rows.map((r) => r.conname);
+    }
+
+    async function heartbeatColumn(client: pg.Client) {
+      const result = await client.query(`
+        SELECT data_type, is_nullable, column_default FROM information_schema.columns
+        WHERE table_name = 'scrape_reports' AND column_name = 'heartbeat_at'`);
+      return result.rows;
+    }
+
+    async function expectQueuedSchema(client: pg.Client) {
+      expect(await heartbeatColumn(client)).toEqual([
+        { data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null },
+      ]);
+      expect(await statusChecks(client)).toEqual(['scrape_reports_status_check']);
+      for (const status of ['queued', 'running', 'success', 'partial_success', 'failed', 'rate_limited']) {
+        await insertReport(client, status);
+      }
+      await expect(insertReport(client, 'mystery')).rejects.toThrow(/check constraint/);
+    }
+
+    /** A database at migration 028, with one finished and one running report. */
+    async function databaseAt028() {
+      const { client, db } = await emptyDatabase();
+      await createSchemaTable(db);
+      for (const file of (await migrationFiles()).filter((f) => f < '029')) {
+        await applyMigration(db, file);
+      }
+      await insertReport(client, 'success');
+      await insertReport(client, 'running');
+      return { client, db };
+    }
+
+    it('accepts queued reports on a fresh database', async () => {
+      const { client, db } = await emptyDatabase();
+
+      await runMigrations(db);
+
+      await expectQueuedSchema(client);
+    });
+
+    it('keeps the reports of a database at 028 and lets them be queued', async () => {
+      const { client, db } = await databaseAt028();
+      const before = await client.query('SELECT * FROM scrape_reports ORDER BY id');
+
+      await runMigrations(db);
+
+      const after = await client.query('SELECT * FROM scrape_reports ORDER BY id');
+      expect(after.rows).toEqual(before.rows.map((r) => ({ ...r, heartbeat_at: null })));
+      await expectQueuedSchema(client);
+    });
+
+    it('re-applies as a no-op, queued reports and heartbeats included', async () => {
+      const { client, db } = await databaseAt028();
+      await runMigrations(db);
+      await insertReport(client, 'queued');
+      await client.query(`UPDATE scrape_reports SET heartbeat_at = NOW() WHERE status = 'running'`);
+      const schemaBefore = await schemaSnapshot(client);
+      const dataBefore = await client.query('SELECT * FROM scrape_reports ORDER BY id');
+
+      await client.query(await fs.readFile(path.join(migrationsDir, MIGRATION), 'utf8'));
+
+      expect(await schemaSnapshot(client)).toEqual(schemaBefore);
+      const dataAfter = await client.query('SELECT * FROM scrape_reports ORDER BY id');
+      expect(dataAfter.rows).toEqual(dataBefore.rows);
+    });
+  });
+
   describe('server startup path (db.withSession on the real pool)', () => {
     // The pool reads its connection settings when internal/client.js loads:
     // load a fresh copy pointed at the throwaway database.
