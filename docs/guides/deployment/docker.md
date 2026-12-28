@@ -148,6 +148,9 @@ docker compose up -d
 docker images | grep allo-scrapper
 ```
 
+If the update brings migration 028, start `ics-web` before the scrapers: see
+[Update that brings migration 028](./production.md#update-that-brings-migration-028).
+
 ### Using Specific Versions
 
 Edit your `.env` file or `docker-compose.yaml` to specify a version:

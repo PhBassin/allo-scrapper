@@ -48,6 +48,14 @@ All strategies implement this contract:
 ```typescript
 // File: scraper/src/scraper/strategies/IScraperStrategy.ts
 
+// What scraping one theater's date gave, once its page was fetched
+export interface TheaterDateResult {
+  moviesCount: number;          // Movies saved with their showtimes
+  showtimesCount: number;
+  moviesFound: number;          // Movies kept by the parser: moviesCount + failed ones
+  failedMovies: FailedMovie[];  // { movie_id, title, error }, from types/scraper.ts
+}
+
 export interface IScraperStrategy {
   // Identification
   readonly sourceName: string;  // e.g., 'allocine', 'ugc', 'pathé'
@@ -73,12 +81,11 @@ export interface IScraperStrategy {
     date: string, 
     movieDelayMs: number, 
     progress?: ProgressPublisher
-  ): Promise<{ 
-    moviesCount: number; 
-    showtimesCount: number 
-  }>;
+  ): Promise<TheaterDateResult>;
 }
 ```
+
+**Movie failures:** when one movie fails, add it to `failedMovies` and go on with the next one. The date's attempt then ends `partial`, the report lists the failed movies, and a Resume scrapes the date again. Throw only when the date as a whole fails (page not fetched or not readable, rate limit).
 
 ### How Strategy Selection Works
 
@@ -106,10 +113,14 @@ User adds theater via API:
 Create a new file: `scraper/src/scraper/strategies/UGCScraperStrategy.ts`
 
 ```typescript
-import { IScraperStrategy } from './IScraperStrategy.js';
+import type { IScraperStrategy, TheaterDateResult } from './IScraperStrategy.js';
 import type { DB } from '../../db/client.js';
-import type { Theater, TheaterConfig } from '../../types/scraper.js';
-import type { ProgressPublisher } from '../../redis/client.js';
+import { getMovie, upsertMovie } from '../../db/movie-queries.js';
+import { upsertShowtimes } from '../../db/showtime-queries.js';
+import { RateLimitError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
+import type { FailedMovie, Movie, Showtime, Theater, TheaterConfig } from '../../types/scraper.js';
+import type { ProgressPublisher } from '../index.js';
 
 export class UGCScraperStrategy implements IScraperStrategy {
   readonly sourceName = 'ugc';
@@ -168,31 +179,60 @@ export class UGCScraperStrategy implements IScraperStrategy {
     date: string,
     movieDelayMs: number,
     progress?: ProgressPublisher
-  ): Promise<{ moviesCount: number; showtimesCount: number }> {
+  ): Promise<TheaterDateResult> {
     // 1. Fetch showtimes for date
     const html = await this.fetchShowtimesPage(theater.url, date);
 
     // 2. Parse movies and showtimes
     const { movies, showtimes } = this.parseShowtimes(html, theater.id, date);
 
-    // 3. Fetch movie details for unknown movies
+    let moviesCount = 0;
+    let showtimesCount = 0;
+    const failedMovies: FailedMovie[] = [];
+
+    // 3. Save each movie on its own: one that fails does not stop the others
     for (const movie of movies) {
-      if (!movie.duration_minutes) {
-        await this.sleep(movieDelayMs);
-        const movieDetails = await this.fetchMovieDetails(movie.id);
-        Object.assign(movie, movieDetails);
+      try {
+        if (!movie.duration_minutes) {
+          await this.sleep(movieDelayMs);
+          try {
+            Object.assign(movie, await this.fetchMovieDetails(movie.id));
+          } catch (error) {
+            if (error instanceof RateLimitError) throw error;
+            // Not a failed movie: save it and its showtimes without the details
+            logger.warn('Error fetching movie page', { movieId: movie.id, error });
+            // upsertMovie overwrites most columns: keep the stored value of every
+            // field the page did not give (absent, undefined or empty list)
+            const stored = await getMovie(db, movie.id);
+            const given = Object.entries(movie).filter(
+              ([, value]) => value != null && !(Array.isArray(value) && value.length === 0)
+            );
+            Object.assign(movie, stored, Object.fromEntries(given));
+          }
+        }
+
+        const movieShowtimes = showtimes.filter(s => s.movie_id === movie.id);
+        await upsertMovie(db, movie);
+        await upsertShowtimes(db, movieShowtimes);
+        // ... more upserts (e.g. upsertWeeklyPrograms) ...
+
+        await progress?.emit({
+          type: 'movie_completed',
+          movie_title: movie.title,
+          showtimes_count: movieShowtimes.length,
+        });
+        moviesCount++;
+        showtimesCount += movieShowtimes.length;
+      } catch (error) {
+        if (error instanceof RateLimitError) throw error;  // stops the whole run
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        failedMovies.push({ movie_id: movie.id, title: movie.title, error: errorMessage });
+        await progress?.emit({ type: 'movie_failed', movie_title: movie.title, error: errorMessage });
       }
     }
 
-    // 4. Upsert to database
-    await db.query('INSERT INTO movies (id, title, duration_minutes) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET duration_minutes=$3', 
-      [movies[0].id, movies[0].title, movies[0].duration_minutes]);
-    // ... more upserts ...
-
-    // 5. Report progress
-    progress?.emit({ type: 'showtimes_saved', count: showtimes.length });
-
-    return { moviesCount: movies.length, showtimesCount: showtimes.length };
+    // 4. Report what was found, saved and missed
+    return { moviesCount, showtimesCount, moviesFound: movies.length, failedMovies };
   }
 
   // ===== PRIVATE HELPER METHODS =====
@@ -214,11 +254,15 @@ export class UGCScraperStrategy implements IScraperStrategy {
     // Fetch showtimes for specific date
   }
 
-  private parseShowtimes(html: string, theaterId: string, date: string) {
+  private parseShowtimes(
+    html: string,
+    theaterId: string,
+    date: string
+  ): { movies: Movie[]; showtimes: Showtime[] } {
     // Parse movies and showtimes from HTML/JSON
   }
 
-  private async fetchMovieDetails(movieId: string) {
+  private async fetchMovieDetails(movieId: number): Promise<Partial<Movie>> {
     // Fetch movie metadata (duration, director, synopsis)
   }
 

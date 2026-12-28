@@ -647,6 +647,56 @@ Migrations run automatically on startup. Monitor logs:
 docker compose logs ics-web | grep migration
 ```
 
+#### Update that brings migration 028
+
+This applies once, when the update brings
+`migrations/028_partial_scrape_attempts.sql` to a database that does not have
+it yet.
+
+The new scrapers write two columns that this migration adds, and they do not
+wait for `ics-web` to apply it. A scrape that runs in between saves its movies
+and showtimes, but its attempts cannot be updated: they stay `pending`, which
+a Resume does not pick up, and the report can end `failed` with nothing to
+resume. If that happens, start a new scrape once `ics-web` is healthy.
+
+So migrate before the new scrapers start. Wait until the « Docker Build & Push »
+workflow of the release tag has finished: the images are published after the
+tag, and `pull` would bring the old ones until then. Do it when no report is « En cours »
+in the admin: stopping a scraper cuts its run. Replace step 2 of the
+[update procedure](#update-procedure) by:
+
+```bash
+docker compose stop ics-scraper ics-scraper-cron
+docker compose pull
+docker compose up -d --wait ics-web   # returns once ics-web is healthy
+docker compose exec ics-db psql -U postgres -d ics -tAc "SELECT version FROM schema_migrations WHERE version LIKE '028%'"
+```
+
+The last command must print `028_partial_scrape_attempts.sql`. If it prints
+nothing, the new image was not there yet: start again from `pull`. If `--wait`
+fails, read `docker compose logs ics-web`. In both cases, leave the scrapers
+stopped. Once the migration is there, start them:
+
+```bash
+docker compose up -d
+```
+
+If `.env` pins `IMAGE_TAG` to a version, change it after step 1, not before:
+step 1 would otherwise recreate the scrapers with the new image.
+
+**With Watchtower**, which replaces all the images on its own, stop it **before
+the release is published**, and again right after step 1 (which starts it again
+if its config changed):
+
+```bash
+docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml --env-file .env stop watchtower
+```
+
+Then run the commands above with the same `-f` and `--env-file` options; the
+last one starts Watchtower again. If Watchtower has already replaced the images,
+nothing is broken: check that `ics-web` is healthy, and start a new scrape if a
+report was affected.
+
 ### Rollback if Needed
 
 ```bash
@@ -771,6 +821,7 @@ sudo ufw status
 sudo apt update && sudo apt upgrade -y
 
 # Update Docker images
+# For the release with migration 028, see "Update that brings migration 028" above
 docker pull ghcr.io/phbassin/allo-scrapper:stable
 docker compose down && docker compose up -d
 
@@ -938,6 +989,7 @@ docker compose exec ics-db psql -U postgres -d ics
 ./scripts/backup-production.sh --host localhost --user postgres
 
 # Update application (compose file, then images)
+# For the release with migration 028, see "Update that brings migration 028" above
 ./scripts/deploy-update.sh <vX.Y.Z> && docker compose pull && docker compose up -d
 ```
 

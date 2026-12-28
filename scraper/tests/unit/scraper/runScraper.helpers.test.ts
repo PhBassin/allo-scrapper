@@ -180,6 +180,8 @@ describe('ScrapeRun.runTheater', () => {
     mockStrategy.scrapeTheater.mockResolvedValue({
       moviesCount: 2,
       showtimesCount: 4,
+      moviesFound: 2,
+      failedMovies: [],
     });
     mockCreateScrapeAttempt.mockResolvedValue(99);
   });
@@ -196,6 +198,27 @@ describe('ScrapeRun.runTheater', () => {
     expect(run.summary.successful_theaters).toBe(1);
     expect(run.summary.total_movies).toBe(4);
     expect(run.summary.total_showtimes).toBe(8);
+  });
+
+  it('counts a partial date like a successful one in the theater totals', async () => {
+    mockStrategy.scrapeTheater
+      .mockResolvedValueOnce({
+        moviesCount: 1,
+        showtimesCount: 3,
+        moviesFound: 2,
+        failedMovies: [{ movie_id: 7, title: 'Film', error: 'boom' }],
+      })
+      .mockRejectedValueOnce(new Error('HTTP 500'));
+    const run = createRun();
+
+    await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10', '2026-03-11']);
+
+    expect(run.summary).toMatchObject({
+      successful_theaters: 1,
+      failed_theaters: 0,
+      total_movies: 1,
+      total_showtimes: 3,
+    });
   });
 
   it('increments summary.failed_theaters when metadata loading fails', async () => {
@@ -511,6 +534,8 @@ describe('ScrapeRun.runDate', () => {
     mockStrategy.scrapeTheater.mockResolvedValueOnce({
       moviesCount: 3,
       showtimesCount: 7,
+      moviesFound: 3,
+      failedMovies: [],
     });
     const run = createRun();
 
@@ -519,6 +544,72 @@ describe('ScrapeRun.runDate', () => {
     expect(result.status).toBe('success');
     expect(result.moviesCount).toBe(3);
     expect(result.showtimesCount).toBe(7);
+  });
+
+  describe('attempt recorded once the page is fetched', () => {
+    const FAILED = [
+      { movie_id: 7, title: 'Film', error: 'boom' },
+      { movie_id: 8, title: 'Autre film', error: 'boom again' },
+    ];
+
+    beforeEach(() => {
+      mockUpdateScrapeAttempt.mockReset();
+      mockCreateScrapeAttempt.mockResolvedValue(55);
+    });
+
+    it.each([
+      ['some movies failed', { moviesCount: 12, showtimesCount: 40, moviesFound: 14 }],
+      ['every movie failed', { moviesCount: 0, showtimesCount: 0, moviesFound: 2 }],
+    ])('is partial when %s', async (_case, counts) => {
+      mockStrategy.scrapeTheater.mockResolvedValueOnce({ ...counts, failedMovies: FAILED });
+      const run = createRun();
+
+      const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+
+      expect(result).toEqual({
+        status: 'partial',
+        moviesCount: counts.moviesCount,
+        showtimesCount: counts.showtimesCount,
+      });
+      expect(mockUpdateScrapeAttempt.mock.calls).toEqual([[MOCK_DB, 55, {
+        status: 'partial',
+        movies_scraped: counts.moviesCount,
+        showtimes_scraped: counts.showtimesCount,
+        movies_found: counts.moviesFound,
+        failed_movies: FAILED,
+      }]]);
+    });
+
+    it.each([
+      ['every movie was saved', { moviesCount: 3, showtimesCount: 7, moviesFound: 3 }],
+      ['the page lists no movie', { moviesCount: 0, showtimesCount: 0, moviesFound: 0 }],
+    ])('is success, without failed movies, when %s', async (_case, counts) => {
+      mockStrategy.scrapeTheater.mockResolvedValueOnce({ ...counts, failedMovies: [] });
+      const run = createRun();
+
+      const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+
+      expect(result.status).toBe('success');
+      expect(mockUpdateScrapeAttempt.mock.calls).toEqual([[MOCK_DB, 55, {
+        status: 'success',
+        movies_scraped: counts.moviesCount,
+        showtimes_scraped: counts.showtimesCount,
+        movies_found: counts.moviesFound,
+        failed_movies: null,
+      }]]);
+    });
+
+    it('is failed, as before, when the page could not be fetched', async () => {
+      mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 503'));
+      const run = createRun();
+
+      await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+
+      expect(mockUpdateScrapeAttempt).toHaveBeenCalledTimes(1);
+      const [, , update] = mockUpdateScrapeAttempt.mock.calls[0];
+      expect(update).toMatchObject({ status: 'failed', error_message: 'HTTP 503' });
+      expect(update).not.toHaveProperty('failed_movies');
+    });
   });
 
   it('returns "error" on a non-rate-limit failure and pushes the error to summary', async () => {

@@ -15,17 +15,17 @@ type AttemptStatus = ScrapeAttempt['status'];
 
 /**
  * Attempt statuses meaning "this (theater, date) pair delivered data".
- * A report with none of them is `failed`. Extend this set when an attempt
- * can deliver data without being a full `success`.
+ * A report with none of them is `failed`. A `partial` attempt belongs here: its
+ * page was fetched, even if some (or all) of its movies failed.
  */
-const DATA_DELIVERED_STATUSES: ReadonlySet<AttemptStatus> = new Set<AttemptStatus>(['success']);
+const DATA_DELIVERED_STATUSES: ReadonlySet<AttemptStatus> = new Set<AttemptStatus>(['success', 'partial']);
 
 /**
  * Derives a finished report's status. The report's ScrapeAttempts are the
  * source of truth (ADR 0003), in this priority:
  *   1. `rate_limited` if any attempt is `rate_limited`;
  *   2. `success` if every attempt is `success`;
- *   3. `failed` if no attempt delivered data;
+ *   3. `failed` if no attempt is `success` or `partial`;
  *   4. `partial_success` otherwise.
  * A run that recorded no attempt keeps the theater-counter rule, except a
  * Resume: it only plans the parent's pending pairs, so recording none means

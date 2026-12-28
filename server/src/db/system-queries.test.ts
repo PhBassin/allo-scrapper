@@ -110,6 +110,7 @@ describe('System Queries', () => {
             { version: '025_drop_screen_count.sql' },
             { version: '026_add_refresh_token_successor.sql' },
             { version: '027_add_user_token_version.sql' },
+            { version: '028_partial_scrape_attempts.sql' },
           ],
         }),
       } as unknown as DB;

@@ -56,7 +56,8 @@ export interface PrepareResult {
 }
 
 export interface DateOutcome {
-  status: 'success' | 'rate_limited' | 'error';
+  /** `partial`: the page was fetched but at least one movie failed. */
+  status: 'success' | 'partial' | 'rate_limited' | 'error';
   moviesCount?: number;
   showtimesCount?: number;
 }
@@ -238,7 +239,8 @@ export class ScrapeRun implements ProgressPublisher {
 
     let theaterMoviesCount = 0;
     let theaterShowtimesCount = 0;
-    let successfulDates = 0;
+    /** Dates whose page was fetched: `success` or `partial`. */
+    let scrapedDates = 0;
     let rateLimited = false;
 
     for (const date of finalDatesToScrape) {
@@ -250,10 +252,10 @@ export class ScrapeRun implements ProgressPublisher {
         options,
         cascade
       );
-      if (outcome.status === 'success') {
+      if (outcome.status === 'success' || outcome.status === 'partial') {
         theaterMoviesCount += outcome.moviesCount ?? 0;
         theaterShowtimesCount += outcome.showtimesCount ?? 0;
-        successfulDates++;
+        scrapedDates++;
       } else if (outcome.status === 'rate_limited') {
         rateLimited = true;
         break;
@@ -261,7 +263,7 @@ export class ScrapeRun implements ProgressPublisher {
     }
 
     await this.summarizeTheater(theater, {
-      successfulDates,
+      scrapedDates,
       totalDates: finalDatesToScrape.length,
       moviesCount: theaterMoviesCount,
       showtimesCount: theaterShowtimesCount,
@@ -294,26 +296,31 @@ export class ScrapeRun implements ProgressPublisher {
     }
 
     try {
-      const { moviesCount, showtimesCount } = await strategy.scrapeTheater(
+      const { moviesCount, showtimesCount, moviesFound, failedMovies } = await strategy.scrapeTheater(
         this.db,
         theater,
         date,
         this.config.movieDelayMs,
         this
       );
-      logger.info('Date scraped successfully', { date, movies: moviesCount, showtimes: showtimesCount });
+      const status = failedMovies.length > 0 ? 'partial' : 'success';
+      logger.info('Date scraped', {
+        date, status, movies: moviesCount, moviesFound, showtimes: showtimesCount,
+      });
       if (attemptId) {
         try {
           await updateScrapeAttempt(this.db, attemptId, {
-            status: 'success',
+            status,
             movies_scraped: moviesCount,
             showtimes_scraped: showtimesCount,
+            movies_found: moviesFound,
+            failed_movies: failedMovies.length > 0 ? failedMovies : null,
           });
         } catch (error) {
           logger.error('Failed to update scrape attempt', { error });
         }
       }
-      return { status: 'success', moviesCount, showtimesCount };
+      return { status, moviesCount, showtimesCount };
     } catch (error) {
       if (error instanceof RateLimitError) {
         return await this.handleRateLimit({
@@ -528,16 +535,16 @@ export class ScrapeRun implements ProgressPublisher {
   private async summarizeTheater(
     theater: TheaterConfig,
     counts: {
-      successfulDates: number;
+      scrapedDates: number;
       totalDates: number;
       moviesCount: number;
       showtimesCount: number;
     }
   ): Promise<void> {
-    const theaterFailed = counts.successfulDates === 0 && counts.totalDates > 0;
+    const theaterFailed = counts.scrapedDates === 0 && counts.totalDates > 0;
     logger.info('Theater summary', {
       theater: theater.name,
-      successfulDates: counts.successfulDates,
+      scrapedDates: counts.scrapedDates,
       totalDates: counts.totalDates,
       movies: counts.moviesCount,
       showtimes: counts.showtimesCount,

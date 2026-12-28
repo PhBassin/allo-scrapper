@@ -224,6 +224,19 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
     });
   });
 
+  it('resumes a report whose only problem is a partial date', async () => {
+    const parent = await insertReport('partial_success');
+    await insertAttempt(parent, 'C0001', '2026-03-10', 'success');
+    await insertAttempt(parent, 'C0001', '2026-03-11', 'partial');
+
+    const response = await resume(parent);
+
+    expect(response.status).toBe(200);
+    expect(publishJob.mock.calls[0][0].options.pendingAttempts).toEqual([
+      { theater_id: 'C0001', date: '2026-03-11' },
+    ]);
+  });
+
   it('leaves the report resumable when the job cannot be published', async () => {
     const parent = await insertResumableReport();
     publishJob.mockRejectedValueOnce(new Error('Redis down'));

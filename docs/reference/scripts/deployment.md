@@ -159,6 +159,9 @@ Pulling an image, by hand or with Watchtower, keeps each container's existing co
 
 **Purpose**: Pull latest Docker image and restart containers with zero-downtime deployment.
 
+If the update brings migration 028, do not use this script: start `ics-web` before the scrapers, see
+[Update that brings migration 028](../../guides/deployment/production.md#update-that-brings-migration-028).
+
 ### Usage
 
 ```bash

@@ -70,7 +70,7 @@ describe('deriveReportStatus', () => {
       expect(deriveReportStatus(attempts('success', 'success'), counters(1, 0))).toBe('success');
     });
 
-    it('is failed when no attempt is success', () => {
+    it('is failed when no attempt is success or partial', () => {
       expect(deriveReportStatus(attempts('failed', 'not_attempted', 'pending'), counters(0, 3)))
         .toBe('failed');
     });
@@ -82,6 +82,18 @@ describe('deriveReportStatus', () => {
     it('is partial_success when a success sits next to a not_attempted or pending pair', () => {
       expect(deriveReportStatus(attempts('success', 'not_attempted'), counters(0, 1))).toBe('partial_success');
       expect(deriveReportStatus(attempts('success', 'pending'), counters(0, 1))).toBe('partial_success');
+    });
+
+    it.each([
+      ['success next to a partial', ['success', 'partial']],
+      ['only partial attempts', ['partial', 'partial']],
+      ['partial next to a failed', ['partial', 'failed']],
+    ] as const)('is partial_success with %s', (_case, statuses) => {
+      expect(deriveReportStatus(attempts(...statuses), counters(0, 1))).toBe('partial_success');
+    });
+
+    it('is rate_limited even next to a partial attempt', () => {
+      expect(deriveReportStatus(attempts('partial', 'rate_limited'), counters(0, 1))).toBe('rate_limited');
     });
 
     it('ignores the theater counters whenever attempts exist', () => {

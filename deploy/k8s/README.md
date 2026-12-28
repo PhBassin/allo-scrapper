@@ -188,6 +188,34 @@ kubectl -n allo-scrapper rollout status deploy/ics-web
 spec changed are rolled; a changed `app.env` or `secrets.env` rolls every pod
 that reads it (the generated names change).
 
+### Update that brings migration 028
+
+This applies once, when the update brings
+`migrations/028_partial_scrape_attempts.sql` to a database that does not have
+it yet.
+
+The new scrapers write two columns that this migration adds, and they do not
+wait for `ics-web` to apply it. A scrape that runs in between saves its movies
+and showtimes, but its attempts cannot be updated: they stay `pending`, which
+a Resume does not pick up, and the report can end `failed` with nothing to
+resume. If that happens, start a new scrape once `ics-web` is healthy.
+
+So migrate before the new scrapers start. Do it when no report is « En cours »
+in the admin: stopping a scraper cuts its run. In step 3, before
+`kubectl apply -k`, stop both scrapers and update `ics-web` alone, with the
+`newTag` of `kustomization.yaml` as `X.Y.Z`:
+
+```bash
+kubectl -n allo-scrapper scale --replicas=0 deploy/ics-scraper deploy/ics-scraper-cron
+kubectl -n allo-scrapper set image deploy/ics-web web=ghcr.io/phbassin/allo-scrapper:X.Y.Z
+kubectl -n allo-scrapper rollout status deploy/ics-web   # Ready = migrations applied
+```
+
+If `rollout status` fails, stop there and read the `ics-web` logs. Otherwise
+run `kubectl apply -k deploy/k8s` as usual: it starts both scrapers again
+(the manifests say `replicas: 1`). For the same reason, scaling them down is not
+enough without updating `ics-web` first.
+
 ## Daily operations
 
 ```bash

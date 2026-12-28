@@ -113,6 +113,7 @@ router.get('/:id/details', protectedLimiter, requireAuth, requirePermission('rep
     const attemptsByTheater: Record<string, ScrapeAttemptWithTheater[]> = {};
     let resumable_count = 0;
     let successful = 0;
+    let partial = 0;
     let failed = 0;
     let rate_limited = 0;
     let not_attempted = 0;
@@ -131,6 +132,8 @@ router.get('/:id/details', protectedLimiter, requireAuth, requirePermission('rep
       }
       if (status === 'success') {
         successful++;
+      } else if (status === 'partial') {
+        partial++;
       } else if (status === 'failed') {
         failed++;
       } else if (status === 'rate_limited') {
@@ -145,6 +148,7 @@ router.get('/:id/details', protectedLimiter, requireAuth, requirePermission('rep
     const summary = {
       total_attempts: attempts.length,
       successful,
+      partial,
       failed,
       rate_limited,
       not_attempted,

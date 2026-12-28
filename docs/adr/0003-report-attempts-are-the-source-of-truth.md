@@ -25,14 +25,14 @@ A report's ScrapeAttempts are the source of truth for both its **status** and it
 
 1. `rate_limited` if any attempt is `rate_limited`;
 2. `success` if every attempt is `success`;
-3. `failed` if no attempt delivered data (today: no `success`);
+3. `failed` if no attempt delivered data (today: no `success`; since #1367, no `success` or `partial`);
 4. `partial_success` otherwise.
 
 A run that recorded **no attempt** keeps the counter rule. The counters stay on the report as run statistics; they no longer decide its status. A **Resume** that recorded no attempt is the exception: it only plans the parent's pending pairs, so it scraped nothing: each pending pair was outside its scrape window, not published by the source, or for a theater no longer configured. Its report is `failed`, with a `System` entry in `errors` saying why, instead of a counter-based `success` with zero showtimes.
 
 `scrape_schedules.last_run_status` keeps its domain (`success | failed | partial_success`) and records a `rate_limited` run as `partial_success`.
 
-**Resumability.** A report is resumable when it has at least one attempt in `failed | rate_limited | not_attempted`. That set is defined once (`RESUMABLE_ATTEMPT_STATUSES`, `server/src/db/scrape-attempt-queries.ts`). It drives both what a Resume sends (`getPendingScrapeAttempts`) and what the report details offer (`resumable_count`). The UI offers « Reprendre (N dates) » whenever `resumable_count > 0` and the user holds `scraper:trigger`, whatever the report status.
+**Resumability.** A report is resumable when it has at least one attempt in `failed | rate_limited | not_attempted`. Since #1367, `partial` is in it too. That set is defined once (`RESUMABLE_ATTEMPT_STATUSES`, `server/src/db/scrape-attempt-queries.ts`). It drives both what a Resume sends (`getPendingScrapeAttempts`) and what the report details offer (`resumable_count`). The UI offers « Reprendre (N dates) » whenever `resumable_count > 0` and the user holds `scraper:trigger`, whatever the report status.
 
 For the attempts to stand as the truth, a run accounts for every pair it plans:
 
