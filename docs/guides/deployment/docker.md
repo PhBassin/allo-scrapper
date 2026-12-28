@@ -350,8 +350,8 @@ docker compose logs --since 2024-02-15T10:00:00 ics-web
 # Shell in container
 docker compose exec ics-web sh
 
-# Run database migration
-docker compose exec ics-web npm run db:migrate
+# Apply pending database migrations (done when the server starts)
+docker compose restart ics-web
 
 # Connect to PostgreSQL
 docker compose exec ics-db psql -U postgres -d ics
@@ -423,6 +423,7 @@ Kubernetes users: [`deploy/k8s/`](../../../deploy/k8s/README.md) transposes `doc
 - Uses multi-stage builds
 - No pre-built images required
 - Good for testing Dockerfile changes
+- Has no Redis and no scraper: the server does not start with this file alone. To run images you built, see [Building Locally](../../../README.md#option-b-building-locally)
 
 ---
 

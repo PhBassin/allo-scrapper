@@ -56,6 +56,44 @@ at `../scripts/deploy-rollback.sh`.
 - A domain with an A record pointing to the VPS public IP
 - Open ports: 22 (SSH), 80 (HTTP), 443 (HTTPS) — nothing else
 
+## Move an existing installation
+
+The app already runs with a plain `docker compose up -d`? Do **not** clone again or
+write a new `.env`: the database volume is tied to the folder name, and keeps the
+password of its first start. Stay in the same folder:
+
+1. [Save the first admin password](../docs/getting-started/installation.md#1-log-in-as-admin),
+   if you have not changed it: the containers are recreated
+2. Download the files of the `main` branch. This replaces `docker-compose.yaml`: if you
+   had changed it, note your changes first, and make them again after, except the port
+   (it is not published any more):
+
+   ```bash
+   curl -fsSL --fail-early --create-dirs -o '.new/#1' \
+     "https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/{docker-compose.yaml,deploy/docker-compose.prod.yml,scripts/deploy-update.sh,scripts/deploy-rollback.sh}" \
+     && cp -r .new/. . && rm -r .new && chmod +x scripts/deploy-*.sh
+   ```
+
+3. In `.env`, keep `POSTGRES_PASSWORD` and `JWT_SECRET`, remove
+   `NODE_ENV=development` and `COOKIE_SECURE=false` if they are there, and set:
+
+   ```
+   DOMAIN=theater.example.com
+   ACME_EMAIL=you@example.com
+   ALLOWED_ORIGINS=https://theater.example.com
+   TRUST_PROXY=1
+   ```
+
+4. Free ports 80 and 443 (stop any other web server), then start with the `dc` alias
+   of [Daily operations](#daily-operations):
+
+   ```bash
+   dc pull
+   dc up -d
+   ```
+
+The data and the accounts are kept. Skip the bootstrap below.
+
 ## Bootstrap (one-time, ~30 min)
 
 Run these on the VPS as a non-root user with sudo.
@@ -91,28 +129,14 @@ sudo usermod -aG docker $USER
 
 ### 3. Lay out the deployment directory
 
-Two options:
-
-**Option A — clone the repo (recommended):**
 ```bash
 sudo mkdir -p /opt/allo-scrapper
 sudo chown $USER:$USER /opt/allo-scrapper
 cd /opt/allo-scrapper
-git clone -b develop --depth 1 <repo-url> .
+# `main`: its compose files match the `stable` images
+git clone -b main --depth 1 https://github.com/PhBassin/allo-scrapper.git .
 ```
 You'll get `docker-compose.yaml`, `deploy/`, `scripts/` — everything needed.
-
-**Option B — copy only what you need (smaller footprint):**
-```bash
-sudo mkdir -p /opt/allo-scrapper/deploy /opt/allo-scrapper/scripts
-cd /opt/allo-scrapper
-# scp from your machine:
-#   docker-compose.yaml
-#   deploy/docker-compose.prod.yml
-#   deploy/.env.example
-#   scripts/deploy-rollback.sh
-#   scripts/deploy-update.sh
-```
 
 ### 4. Configure secrets
 
@@ -122,8 +146,8 @@ cp deploy/.env.example .env
 chmod 600 .env
 
 # Generate strong values
-openssl rand -base64 32  # → POSTGRES_PASSWORD
-openssl rand -base64 64  # → JWT_SECRET
+openssl rand -hex 32  # → POSTGRES_PASSWORD
+openssl rand -hex 64  # → JWT_SECRET
 
 # Edit .env and fill in DOMAIN, ACME_EMAIL, ALLOWED_ORIGINS too
 nano .env
@@ -145,6 +169,15 @@ curl -fsS https://<DOMAIN>/api/health
 
 You should see JSON from the API. Traefik will have requested its cert on the
 first request — check `docker compose logs traefik` if HTTPS fails.
+
+The first start also creates the `admin` user and logs its random password, once:
+find it with the command below, and save it now. The other guides write
+`docker compose`: here, always use the `dc` alias of [Daily operations](#daily-operations)
+instead. Without its options, `up -d` removes the HTTPS routing and publishes port 3000.
+
+```bash
+docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml logs ics-web | grep "Password:"
+```
 
 ### 6. (Optional) Enable the Traefik dashboard
 
@@ -236,6 +269,11 @@ dc up -d              # start everything
 dc pull && dc up -d   # manual image update (bypass Watchtower)
 ./scripts/deploy-update.sh <tag>  # install a release's compose files (see above)
 ```
+
+**`TRUST_PROXY=1`** is needed in `.env` from version 4.10.0. Without it, all clients
+share Traefik's address, and a few failed logins block the login for everyone. If your
+server does not have it, add it, then run `dc up -d`. If its compose files are older
+than v4.10.0, [update them](#update-to-a-new-release) instead: they do not pass it on.
 
 ## Rollback
 

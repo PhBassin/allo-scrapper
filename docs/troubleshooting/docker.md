@@ -38,10 +38,13 @@ Error: JWT_SECRET environment variable is required
 
 ```bash
 # Add to .env file
-echo "JWT_SECRET=$(openssl rand -base64 32)" >> .env
+echo "JWT_SECRET=$(openssl rand -hex 64)" >> .env
+```
 
-# Restart containers
-docker compose restart ics-web
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
 ```
 
 ---

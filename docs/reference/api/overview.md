@@ -63,11 +63,7 @@ Protected endpoints require JWT authentication:
 - **Login**: `POST /api/auth/login` to obtain a token
 - **Authorization Header**: `Authorization: Bearer <token>`
 
-**Default credentials:**
-- Username: `admin`
-- Password: `admin`
-
-**⚠️ Important:** Change the default admin password in production environments.
+**First login:** the user is `admin`, with a random password logged once at the first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin). Change it after the first login.
 
 ### JWT Payload
 
@@ -108,7 +104,7 @@ See [Roles & Permissions Reference](../roles-and-permissions.md) for complete pe
 # Login and save token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Use token for protected endpoints
 curl http://localhost:3000/api/reports \
@@ -229,7 +225,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 # Successful logins do NOT count
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
+  -d '{"username":"admin","password":"<your-password>"}'
 # → Does NOT increment counter (returns token)
 ```
 

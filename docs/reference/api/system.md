@@ -75,7 +75,7 @@ Get comprehensive system information including app version, server health, and d
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Get system info
 curl -H "Authorization: Bearer $TOKEN" \

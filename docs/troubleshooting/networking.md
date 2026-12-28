@@ -37,20 +37,24 @@ has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is pres
 **Solution:**
 
 ```bash
-# Check CORS_ORIGIN in .env
-cat .env | grep CORS_ORIGIN
+# Check ALLOWED_ORIGINS in .env
+grep ALLOWED_ORIGINS .env
 
-# Allow frontend origin (development)
-echo "CORS_ORIGIN=http://localhost:5173" >> .env
-
-# Allow multiple origins (production)
-echo "CORS_ORIGIN=https://app.example.com,https://www.example.com" >> .env
-
-# Restart server
-docker compose restart ics-web
+# Set it to the address shown in the browser, for example:
+#   server started by hand:  ALLOWED_ORIGINS=http://localhost:5173
+#   production:              ALLOWED_ORIGINS=https://app.example.com,https://www.example.com
+nano .env
 ```
 
-**Default:** `CORS_ORIGIN=http://localhost:5173` (Vite dev server)
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+If you start the server by hand, copy `.env` to `server/` again and restart the server instead.
+
+**Default:** `http://localhost:3000` in `docker-compose.yaml`; `http://localhost:5173` (Vite dev server) if the server gets no value. `npm run dev` always allows the Vite dev server.
 
 ---
 
@@ -79,7 +83,7 @@ curl -X OPTIONS http://localhost:3000/api/theaters \
 # Access-Control-Allow-Credentials: true
 ```
 
-**Solution:** CORS middleware handles OPTIONS automatically. Check `CORS_ORIGIN` is set correctly.
+**Solution:** CORS middleware handles OPTIONS automatically. Check `ALLOWED_ORIGINS` is set correctly.
 
 ---
 
@@ -206,34 +210,9 @@ POSTGRES_HOST=ics-db  # Uses PostgreSQL default port 5432
 
 **Application does NOT include HTTPS/SSL support.**
 
-**For HTTPS, use reverse proxy:**
+**For HTTPS, use a reverse proxy**, for example Traefik or nginx: see [HTTPS/SSL Setup](../guides/deployment/production.md#httpsssl-setup).
 
-- Nginx
-- Traefik
-- Caddy
-- Apache
-
-**Example nginx configuration:**
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name app.example.com;
-
-    ssl_certificate /etc/ssl/certs/cert.pem;
-    ssl_certificate_key /etc/ssl/private/key.pem;
-
-    location / {
-        proxy_pass http://ics-web:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-**See:** [Networking Guide](../guides/deployment/networking.md) for full reverse proxy setup.
+That nginx configuration is for nginx on the host. If nginx runs in a container on the `ics-network` network, use `proxy_pass http://ics-web:3000;` instead: there, `127.0.0.1` is the nginx container itself.
 
 ---
 
@@ -319,25 +298,14 @@ curl -N http://localhost:3000/api/scraper/progress
    - Verify client accepts `text/event-stream` content type
 
 3. **Buffering by reverse proxy**
-   - Nginx: Add `proxy_buffering off;`
+   - Nginx: see [SSE Through Reverse Proxy](#sse-through-reverse-proxy)
    - Apache: Add `ProxyPass ... disablereuse=On`
 
 ---
 
 ### SSE Through Reverse Proxy
 
-**Nginx configuration for SSE:**
-
-```nginx
-location /api/scraper/progress {
-    proxy_pass http://ics-web:3000;
-    proxy_set_header Connection '';
-    proxy_http_version 1.1;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 24h;
-}
-```
+**Nginx:** the [configuration of the production guide](../guides/deployment/production.md#httpsssl-setup) is enough. The server sends `X-Accel-Buffering: no`, so nginx does not hold the events, and a heartbeat every 15 seconds keeps the connection open.
 
 ---
 
@@ -354,26 +322,19 @@ location /api/scraper/progress {
 
 **Configuration:**
 
-```bash
+```
 # Delay between theaters (milliseconds)
 SCRAPE_THEATER_DELAY_MS=3000  # Default: 3 seconds
 
 # Delay between movie detail fetches (milliseconds)
 SCRAPE_MOVIE_DELAY_MS=500  # Default: 500ms
-
-# Restart to apply
-docker compose restart ics-web
 ```
+
+These are settings of the scraper: see [Apply Configuration](./scraper.md#apply-configuration) for how to change them.
 
 **If AlloCiné rate limits you:**
 
-1. **Increase delays:**
-
-```bash
-echo "SCRAPE_THEATER_DELAY_MS=5000" >> .env  # 5 seconds between theaters
-echo "SCRAPE_MOVIE_DELAY_MS=1000" >> .env   # 1 second between movies
-docker compose restart ics-web
-```
+1. **Increase delays**, for example `SCRAPE_THEATER_DELAY_MS` to 5000 and `SCRAPE_MOVIE_DELAY_MS` to 1000 (see [Apply Configuration](./scraper.md#apply-configuration))
 
 2. **Scrape fewer theaters at once** (use API to scrape specific theaters)
 
@@ -546,9 +507,9 @@ docker compose exec ics-web netstat -an | grep ESTABLISHED
 
 ### Environment Variables
 
-```bash
+```
 # CORS configuration
-CORS_ORIGIN=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:3000
 
 # Host/port binding
 HOST=0.0.0.0  # Listen on all interfaces (Docker default)

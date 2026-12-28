@@ -243,7 +243,7 @@ Stores user authentication credentials.
 
 **Default User:**
 - Username: `admin`
-- Password: `admin` (bcrypt hashed)
+- Password: random, logged once at the first start (see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin))
 - Role: References admin role in `roles` table
 - Created automatically on first database initialization
 
@@ -263,7 +263,7 @@ SELECT COUNT(*) FROM users;
 **Security Notes:**
 - Passwords are **never stored in plaintext**
 - Uses bcrypt hashing with salt (via `bcrypt.hash()` in Node.js)
-- Default admin password should be changed in production
+- The first admin password should be changed after the first login
 
 ---
 
@@ -344,11 +344,8 @@ Located in `server/src/db/schema.ts` (single-file schema for now).
 cd server
 npm run db:migrate
 
-# Docker Compose (automatic on startup)
-docker compose exec ics-web npm run db:migrate
-
-# Production
-docker compose exec ics-web npm run db:migrate
+# Docker Compose, production included: applied when the server starts
+docker compose restart ics-web
 ```
 
 ### Checking Schema

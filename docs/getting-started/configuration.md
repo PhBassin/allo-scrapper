@@ -29,6 +29,35 @@ The project uses **4 environment files** for different purposes:
 
 **Key design principle:** Only secrets and deployment-specific values go in `.env`. Everything else is hardcoded in `docker-compose.yaml` so users don't need to configure it.
 
+### Apply a Change
+
+`docker compose restart` does not read `.env` or the compose files again. After a change, recreate the containers, with three precautions:
+
+- **Use the same options as at the first start.** If you start the app with `-f` or `--env-file` options, give the same ones to **every** `docker compose` command in these guides. On a server set up with [`deploy/`](../../deploy/README.md#daily-operations), use its `dc` alias: a plain `docker compose up -d` would remove the HTTPS routing and publish port 3000 without encryption.
+- **Save the first admin password before.** Recreating `ics-web` deletes its logs, the only place where [that password](./installation.md#1-log-in-as-admin) is written.
+- **Expect an update to undo a change in `docker-compose.yaml`.** `scripts/deploy-update.sh` replaces this file: make the change again afterwards. `git pull` refuses to run instead: set the change aside, then put it back:
+
+  ```bash
+  git stash push docker-compose.yaml
+  git pull origin main
+  git stash pop
+  ```
+
+  If `git stash pop` reports a conflict, edit the file by hand to remove the `<<<<<<<`, `=======` and `>>>>>>>` marks, then finish, or the next update is blocked:
+
+  ```bash
+  git restore --staged docker-compose.yaml
+  git stash drop
+  ```
+
+Then:
+
+```bash
+docker compose up -d
+```
+
+If you start the server or the scraper by hand, copy `.env` to their folders again, then restart them (see [Development Setup](../guides/development/setup.md#3-manual-start-only-copy-it-for-the-server-and-the-scraper)).
+
 ---
 
 ## Production Variables (.env.example)
@@ -48,13 +77,13 @@ These are the **only 4 variables** you need for production:
 
 ### `POSTGRES_PASSWORD`
 - **Required**: Yes
-- **Example**: `SecureP@ssw0rd123`
-- **Notes**: Password for the PostgreSQL container. Use a strong password.
+- **Generate**: `openssl rand -hex 32`
+- **Notes**: Password for the PostgreSQL container. It is set when the database is created: changing it in `.env` later does not change it in PostgreSQL.
 
 ### `JWT_SECRET`
 - **Required**: Yes (server refuses to start without it)
 - **Minimum**: 32 characters
-- **Generate**: `openssl rand -base64 64`
+- **Generate**: `openssl rand -hex 64`, then paste the output after `JWT_SECRET=`, on one line. `.env` is not a shell script: a `$(...)` command in it is not run.
 - **Notes**: Never commit this to version control. Must be unique per deployment.
 
 ### `ALLOWED_ORIGINS`
@@ -74,6 +103,7 @@ These are the **only 4 variables** you need for production:
 - **Notes**: 
   - Set to `true` for **production** (HTTPS) — prevents CSRF tokens and session cookies from being sent over unencrypted HTTP.
   - Set to `false` for **development** (HTTP-only, no TLS) — allows cookies to work over HTTP. The browser will otherwise silently reject cookies with the `Secure` flag and all non-login API calls return 403 "CSRF token missing or invalid".
+  - With `true`, the login over plain HTTP only works at `http://localhost`. For `http://<LAN IP>:3000`, see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
   - **Development shortcut**: `cat .env.example .env.dev.example > .env` automatically sets this to `false`.
 
 ### `TRUST_PROXY`
@@ -118,7 +148,7 @@ This adds variables needed for development mode (`docker-compose.dev.yml`):
 |----------|---------|
 | `TZ` | `Europe/Paris` |
 | `LOG_LEVEL` | `info` |
-| `JWT_EXPIRES_IN` | `15m` |
+| `JWT_EXPIRES_IN` | `24h` |
 | `PORT` | `3000` |
 
 ### Scraper
@@ -164,7 +194,7 @@ Template for Coolify deployments with the 4 essential variables:
 ```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=your-secure-password
-JWT_SECRET=your-jwt-secret
+JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://your-domain.coolify.io
 ```
 
@@ -176,7 +206,7 @@ The following variables are **hardcoded** inside `docker-compose.yaml` and do **
 
 | Variable | Value | Service |
 |----------|-------|---------|
-| `NODE_ENV` | `production` | All |
+| `NODE_ENV` | `production` (the only one here, with `JWT_EXPIRES_IN`, that `.env` can change) | All |
 | `POSTGRES_HOST` | `ics-db` | ics-web, ics-scraper, ics-scraper-cron |
 | `POSTGRES_PORT` | `5432` | ics-web, ics-scraper, ics-scraper-cron |
 | `POSTGRES_DB` | `ics` | ics-web, ics-scraper, ics-scraper-cron |
@@ -201,11 +231,12 @@ To override any of these, edit `docker-compose.yaml` directly.
 
 ### Production (Docker)
 
-```bash
-# .env — only 4 variables needed
+In `.env`, only 4 variables are needed:
+
+```
 IMAGE_TAG=stable
 POSTGRES_PASSWORD=my-strong-password
-JWT_SECRET=$(openssl rand -base64 64)
+JWT_SECRET=<output of: openssl rand -hex 64>
 ALLOWED_ORIGINS=https://theater.example.com
 ```
 
@@ -215,14 +246,9 @@ docker compose up -d
 
 ### Production + Monitoring (Docker)
 
-```bash
-# .env (same as above)
-IMAGE_TAG=stable
-POSTGRES_PASSWORD=my-strong-password
-JWT_SECRET=$(openssl rand -base64 64)
-ALLOWED_ORIGINS=https://theater.example.com
+Keep the `.env` above, and create `.env.monitoring`:
 
-# .env.monitoring
+```
 OTEL_ENABLED=true
 OTEL_EXPORTER_OTLP_ENDPOINT=http://ics-tempo:4317
 GRAFANA_ADMIN_USER=admin
@@ -239,10 +265,13 @@ docker compose --env-file .env --env-file .env.monitoring \
 ```bash
 # Append dev overrides to production template
 cat .env.example .env.dev.example > .env
+```
 
-# Edit secrets in .env
-# POSTGRES_PASSWORD=yourpassword
-# JWT_SECRET=<output of: openssl rand -base64 48>
+In `.env`, set the secrets:
+
+```
+POSTGRES_PASSWORD=yourpassword
+JWT_SECRET=<output of: openssl rand -hex 64>
 ```
 
 ```bash
@@ -264,13 +293,13 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ### 1. Generate Strong JWT Secret
 
 ```bash
-openssl rand -base64 64
+openssl rand -hex 64
 ```
 
 ### 2. Use Strong Database Password
 
 ```bash
-openssl rand -base64 24
+openssl rand -hex 32
 ```
 
 ### 3. Protect .env File
@@ -310,8 +339,8 @@ ALLOWED_ORIGINS=https://theater.example.com  # Good
 
 **Error**: `blocked by CORS policy`
 
-**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`:
-```bash
+**Solution**: Add your origin to `ALLOWED_ORIGINS` in `.env`, then [apply the change](#apply-a-change):
+```
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100:3000
 ```
 
@@ -319,18 +348,14 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100
 
 **Error**: `invalid signature` or `jwt malformed`
 
-**Solution**: Ensure `JWT_SECRET` is set and at least 32 characters:
-```bash
-JWT_SECRET=$(openssl rand -base64 64)
-docker compose restart
-```
+**Solution**: Ensure `JWT_SECRET` is set in `.env` and at least 32 characters. To replace it, [generate a new value](#jwt_secret), paste it into `.env`, then [apply the change](#apply-a-change).
 
 ### Environment Variables Not Loading
 
 **Docker variables not loading:**
 - Check `.env` is in project root
 - Run `docker compose config` to see resolved variables
-- Restart services: `docker compose restart`
+- [Apply the change](#apply-a-change): a `docker compose restart` does not read `.env` again
 
 ### Cron Schedule Not Working
 

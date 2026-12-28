@@ -103,52 +103,60 @@ This gives you the production base (IMAGE_TAG, POSTGRES_PASSWORD, ALLOWED_ORIGIN
 
 Edit `.env` and set the required secrets:
 
-```bash
+```
 POSTGRES_PASSWORD=yourpassword
-JWT_SECRET=<output of: openssl rand -base64 48>
+JWT_SECRET=<output of: openssl rand -hex 64>
 ```
 
 Paste the value itself, on one line. `.env` is not a shell script: `JWT_SECRET=$(openssl ...)` is not run, and the server refuses to start with that text as the secret (`JWT_SECRET is too short`).
 
 All other variables (POSTGRES_HOST, PORT, NODE_ENV, TZ, SCRAPE_DAYS, etc.) are already set by `.env.dev.example`. See [.env.dev.example](../../../.env.dev.example) for the full list.
 
+`npm run dev` (Docker) reads this file. If you start the server yourself, also do step 3.
+
+### 3. Manual Start Only: Copy It for the Server and the Scraper
+
+Started by hand, the server and the scraper read the `.env` of **their own folder**, not the one at the root. First set the address of the client in `.env`, or the login is refused:
+
+```
+ALLOWED_ORIGINS=http://localhost:5173
+```
+
+Then copy the file. Always change the one at the root, then copy it again: a copy overwrites what you wrote in `server/.env` or `scraper/.env`.
+
+```bash
+cp .env server/.env
+cp .env scraper/.env
+```
+
 ---
 
 ## Database Setup
+
+`npm run dev` starts its own database and Redis: skip this section if you use it.
 
 You can run PostgreSQL via **Docker** (recommended) or install it **locally**.
 
 ### Option A: Docker Database (Recommended)
 
 ```bash
-# Start PostgreSQL container
-docker compose up -d ics-db
+# Start PostgreSQL and Redis
+docker compose -f docker-compose.dev.yml up -d db redis
 
-# Verify database is running
-docker compose ps
+# Verify they are running
+docker compose -f docker-compose.dev.yml ps
 
 # View database logs
-docker compose logs ics-db
+docker compose -f docker-compose.dev.yml logs db
 ```
 
-The database will be available at `localhost:5432` with credentials from `.env`.
+PostgreSQL is available at `localhost:5432` with credentials from `.env`, and Redis at `localhost:6379`. Do not use `docker compose up ics-db`: that is the production file, and it does not publish the database port.
 
 **Auto-migrations enabled**: The server will automatically create tables and seed the admin user on first startup.
 
 ### Option B: Local PostgreSQL
 
-If you prefer a local PostgreSQL installation:
-
-```bash
-# Create database
-psql -U postgres -c "CREATE DATABASE ics;"
-
-# Update .env to use local database
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=your_password
-```
+Redis is required too. See [Start PostgreSQL and Redis](../../getting-started/installation.md#5-start-postgresql-and-redis) for the commands without Docker. `.env.dev.example` already points to `localhost`.
 
 ---
 
@@ -185,15 +193,19 @@ If you already had this stack running on Node 20, see [Update a Stack Started Be
 
 **Option 2: Manual Start (More Control)**
 
-Start each component separately for maximum control:
+Start each component separately for maximum control. First copy `.env` for the server ([step 3 above](#3-manual-start-only-copy-it-for-the-server-and-the-scraper)). Then, from the repository root:
 
 ```bash
-# Terminal 1: Start database
-docker compose up ics-db
+# Terminal 1: Start the database and Redis
+docker compose -f docker-compose.dev.yml up db redis
+```
 
+```bash
 # Terminal 2: Start API server (with hot reload)
 cd server && npm run dev
+```
 
+```bash
 # Terminal 3: Start client (with Vite HMR)
 cd client && npm run dev
 ```
@@ -206,22 +218,19 @@ cd client && npm run dev
 
 The API never scrapes: it queues jobs in Redis, and the scraper microservice runs them.
 
-**Queue a scrape**:
-```bash
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer <token>"
-```
+**Queue a scrape**: log in, open **Admin → Theaters** and click **Scraper tous les cinémas**.
 
 **Run the scraper microservice** (not part of `npm run dev`, which provides its database and Redis). It needs Node.js 24, and Chrome or Chromium to load the theater pages:
 ```bash
 npm install --legacy-peer-deps    # from the repository root, if not done yet
-cp .env scraper/.env    # the scraper reads its own .env
+cp .env scraper/.env    # after setting the variables below: the scraper reads its own .env
+cp .env server/.env     # only if you start the server by hand; then restart it
 cd scraper && RUN_MODE=consumer npm run dev
 ```
 
-Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `scraper/.env`, also set:
+Without `RUN_MODE=consumer`, it takes one job from the queue and stops. In `.env`, before the copy, also set:
 - `CHROME_PATH=<path to Chrome or Chromium>`, unless it is `/usr/bin/chromium-headless-shell` (Debian package `chromium-headless-shell`)
-- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`
+- `REDIS_URL=redis://localhost:<REDIS_PORT>`, if you changed `REDIS_PORT`. A server started by hand needs it too
 
 If the API server restarts during a scrape (a change in `server/src`), reload the page: the progress display does not reconnect by itself.
 
@@ -325,16 +334,16 @@ git push --no-verify
 **Solutions**:
 ```bash
 # Verify database is running
-docker compose ps
+docker compose -f docker-compose.dev.yml ps
 
 # Check database logs
-docker compose logs ics-db
+docker compose -f docker-compose.dev.yml logs db
 
 # Restart database
-docker compose restart ics-db
+docker compose -f docker-compose.dev.yml restart db
 
-# Verify connection settings in .env
-echo $POSTGRES_HOST $POSTGRES_PORT
+# Verify the settings the server reads when started by hand
+grep POSTGRES_ server/.env
 ```
 
 ---
@@ -352,10 +361,11 @@ netstat -ano | findstr :3000  # Windows
 # Kill the process
 kill -9 <PID>        # macOS/Linux
 taskkill /PID <PID> /F  # Windows
-
-# Or use a different port in .env
-PORT=3001
 ```
+
+Or use a different port in `.env`: `SERVER_PORT=3001` with the Docker stack, `PORT=3001` for a server started by hand (then `cp .env server/.env`).
+
+Started by hand on another port, tell the client: `API_PROXY_TARGET=http://localhost:3001 npm run dev`.
 
 ---
 
@@ -398,7 +408,7 @@ cd server && npm run dev
 After first startup, the system creates a default admin user:
 
 - **Username**: `admin`
-- **Password**: random, logged once by the server at its first startup (`docker compose -f docker-compose.dev.yml logs server | grep "Password:"`)
+- **Password**: random, logged once by the server at its first startup: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)
 
 Access the admin panel at: http://localhost:5173/admin
 

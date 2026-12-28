@@ -71,7 +71,7 @@ POST /api/scraper/trigger
 # Get auth token first
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Full scrape (all theaters, all movies)
 curl -X POST http://localhost:3000/api/scraper/trigger \
@@ -363,7 +363,7 @@ If Redis fails after that check, while the job is being queued, the request ends
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Resume a scrape
 curl -X POST http://localhost:3000/api/scraper/resume/123 \

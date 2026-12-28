@@ -59,17 +59,24 @@ ipconfig getifaddr en1  # for Ethernet
 
 CORS (Cross-Origin Resource Sharing) must allow the origin that browsers use to reach the app.
 
-```bash
-# Edit .env file
-nano .env
+In `.env`, add your server's LAN IP to `ALLOWED_ORIGINS`, and the two settings that plain HTTP needs at any address other than localhost:
 
-# Add your server's IP to ALLOWED_ORIGINS
+```
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
-#                                      ^^^^^^^^^^^^^^^^^^^
-#                                      Add your server's LAN IP
+NODE_ENV=development
+COOKIE_SECURE=false
+```
 
-# Restart the container to apply changes
-docker compose restart ics-web
+**⚠️ `NODE_ENV=development` and `COOKIE_SECURE=false` are for plain HTTP on a network you trust.** Without the first, the browser asks for the page's files over HTTPS and shows a blank page; without the second, it drops the session cookies and the login does not hold. With them, passwords and session cookies cross the network unencrypted, server errors show their details, and the logs are no longer JSON (the monitoring stack needs JSON).
+
+**Before you switch to HTTPS or open the app to the Internet, remove these two lines and apply the change**: the app would work with them, but without these protections. For HTTPS, see [Custom Domain](#custom-domain).
+
+Up to version 4.10.1, reloading the page still logs you out over plain HTTP.
+
+Then, after reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
 ```
 
 ---
@@ -184,42 +191,12 @@ npm run dev -- --host
 
 To access the application from outside your local network (e.g., from a mobile phone on cellular data), you need to set up port forwarding on your router.
 
-**⚠️ Security Warning:** Exposing the application to the internet without proper security measures (HTTPS, authentication, firewall) can be dangerous. Only do this for testing purposes or with proper security hardening.
+**⚠️ Do not forward port 3000.** Over plain HTTP, passwords and session cookies would cross the Internet unencrypted. Use HTTPS, on ports 80 and 443.
 
----
-
-### Steps
-
-**1. Find your public IP:**
-```bash
-curl ifconfig.me
-# Example: 203.0.113.45
-```
-
----
-
-**2. Configure router port forwarding:**
-- Log in to your router admin panel (usually `192.168.1.1` or `192.168.0.1`)
-- Find "Port Forwarding" or "Virtual Server" section
-- Add rule: External Port `3000` → Internal IP `192.168.1.100` → Internal Port `3000`
-
----
-
-**3. Update CORS:**
-```bash
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000,http://203.0.113.45:3000
-
-docker compose restart ics-web
-```
-
----
-
-**4. Access from internet:**
-```
-http://203.0.113.45:3000
-```
-
-**Recommended:** Use a reverse proxy (nginx) with HTTPS and authentication for production internet access. See [Production Deployment](./production.md) for details.
+1. Find your public IP (`curl ifconfig.me`) and point your domain's DNS to it
+2. In your router admin panel (usually `192.168.1.1` or `192.168.0.1`), under "Port Forwarding" or "Virtual Server", forward external ports `80` and `443` to the same ports of the server (e.g. `192.168.1.100`). The HTTPS certificate cannot be issued before this
+3. Set up HTTPS. Recommended: follow [`deploy/`](../../../deploy/README.md), which includes the reverse proxy and the certificate ([move your installation](../../../deploy/README.md#move-an-existing-installation) if the app is already installed). If you already use nginx, see [HTTPS/SSL Setup](./production.md#httpsssl-setup)
+4. Open `https://theater.example.com` from outside your network
 
 ---
 
@@ -231,15 +208,15 @@ If you have a custom domain (e.g., `theater.example.com`), you can use it instea
 - Domain DNS points to your server's IP
 - Reverse proxy (nginx, Caddy) handles HTTPS
 - CORS includes the domain
+- `NODE_ENV=development` and `COOKIE_SECURE=false` are removed from `.env`, if you [set them for plain HTTP](#accessing-from-another-machine)
 
-```bash
-# .env
+In `.env` (the reverse proxy forwards requests to `localhost:3000`):
+
+```
 ALLOWED_ORIGINS=http://localhost:3000,https://theater.example.com
-
-# Reverse proxy forwards requests to localhost:3000
 ```
 
-See [Production Deployment](./production.md) for complete custom domain setup.
+See [HTTPS/SSL Setup](./production.md#httpsssl-setup) for the reverse proxy.
 
 ---
 
@@ -253,7 +230,7 @@ Rate limits (login included) are keyed on the client IP. When a request goes thr
 | One reverse proxy (nginx, Caddy, Traefik) on the host or in Docker, and port 3000 reachable only through it | `1` |
 | A chain of proxies, e.g. Cloudflare in front of nginx | the number of proxies (`2`), or the address of every hop |
 
-```bash
+```
 # .env: nginx on the host in front of the app
 TRUST_PROXY=1
 ```
@@ -263,6 +240,8 @@ TRUST_PROXY=1
     ports:
       - "127.0.0.1:3000:3000"
 ```
+
+After these two changes, [apply the change](../../getting-started/configuration.md#apply-a-change). The same section says how to keep this port after an update: `deploy-update.sh` puts back `3000:3000`, which makes port 3000 public again.
 
 Notes:
 
@@ -293,12 +272,15 @@ cat .env | grep ALLOWED_ORIGINS
 
 # 2. If missing, add your server IP
 echo "ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000" >> .env
-
-# 3. Restart container
-docker compose restart ics-web
-
-# 4. Clear browser cache and reload page
 ```
+
+Then, after reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+Clear the browser cache and reload the page. If it stays blank, or the login does not hold, see the settings for plain HTTP in [Step 2](#accessing-from-another-machine).
 
 **Verify the fix:**
 - Open browser DevTools (F12)
@@ -319,18 +301,21 @@ Access to fetch at 'http://192.168.1.100:3000/api/movies' from origin
 
 **Solution:**
 
-Add the exact origin (including `http://`) to `ALLOWED_ORIGINS` in `.env`, then restart:
+In `.env`, add the origin shown in the error message (including `http://`) to `ALLOWED_ORIGINS`:
+
+```
+ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
+```
+
+Then, after reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
 
 ```bash
-# Add the origin shown in the error message
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
-
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 **Multiple IPs:**
 
-If you access the server from multiple IPs (e.g., localhost + LAN IP + public IP), add all of them:
+If you access the server from multiple IPs (e.g., localhost + two LAN IPs), add all of them:
 
 ```bash
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000,http://10.0.0.50:3000
@@ -390,16 +375,9 @@ curl http://192.168.1.100:3000/api/health
 
 ### Problem: Works on localhost but not on LAN IP
 
-**Cause:** CORS configuration only includes `http://localhost:3000`
+**Cause:** the default settings only allow `http://localhost:3000`, or HTTPS
 
-**Solution:**
-
-```bash
-# Update CORS to include LAN IP
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
-
-docker compose restart ics-web
-```
+**Solution:** follow [Step 2 of Accessing from Another Machine](#accessing-from-another-machine).
 
 ---
 
@@ -508,15 +486,12 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 
 ### Examples
 
-```bash
+```
 # Local only
 ALLOWED_ORIGINS=http://localhost:3000
 
 # Local + LAN
 ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
-
-# Local + LAN + public IP
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000,http://203.0.113.45:3000
 
 # Production with custom domain
 ALLOWED_ORIGINS=https://theater.example.com

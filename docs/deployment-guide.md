@@ -26,10 +26,10 @@ The main compose file (`docker-compose.yaml`) includes all services (DB, Redis, 
 
 ```bash
 # 1. Clone and configure
-git clone https://github.com/PhBassin/allo-scrapper.git
+git clone --branch main https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 cp .env.example .env
-# Set POSTGRES_PASSWORD and JWT_SECRET in .env
+# Set in .env: POSTGRES_PASSWORD (openssl rand -hex 32) and JWT_SECRET (openssl rand -hex 64)
 
 # 2. Start services (DB auto-migrates on first startup)
 docker compose up -d
@@ -37,6 +37,8 @@ docker compose up -d
 # 3. Verify health
 curl http://localhost:3000/api/health
 ```
+
+Then [log in as admin](./getting-started/installation.md#1-log-in-as-admin).
 
 ### With Monitoring
 
@@ -57,7 +59,7 @@ Only 4 variables in `.env`:
 | `JWT_SECRET` | JWT signing secret (min 32 chars) |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) |
 
-All other config (NODE_ENV, PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
+Most other config (PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compose.yaml`. The scrape schedules are not configuration: they are managed in the admin (Admin → Schedules) and stored in the database.
 
 ## CI/CD Pipeline
 

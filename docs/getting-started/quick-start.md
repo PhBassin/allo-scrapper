@@ -27,7 +27,7 @@ cd allo-scrapper
 cat .env.example .env.dev.example > .env
 
 # Generate a JWT secret (one line), to paste after JWT_SECRET= in .env
-openssl rand -base64 48
+openssl rand -hex 64
 ```
 
 Then edit `.env` and set `JWT_SECRET` and `POSTGRES_PASSWORD`. Paste the value itself: `.env` is not a shell script, so `$(openssl ...)` would not be run. Without `JWT_SECRET`, `npm run dev` stops at once and names the missing variable.

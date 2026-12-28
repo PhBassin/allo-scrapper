@@ -89,7 +89,7 @@ If such a run turns out to be alive, its report goes back to `running` and the e
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Get reports
 curl "http://localhost:3000/api/reports?page=1&pageSize=10" \
@@ -129,7 +129,7 @@ GET /api/reports/:id
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Get specific report
 curl "http://localhost:3000/api/reports/42" \
@@ -264,7 +264,7 @@ GET /api/reports/:id/details
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Get detailed report breakdown
 curl "http://localhost:3000/api/reports/123/details" \

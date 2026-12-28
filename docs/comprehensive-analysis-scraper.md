@@ -127,8 +127,6 @@ This local DB serves as a buffer/cache, decoupling the scraper from the server.
 |-------------|---------|
 | `DATABASE_URL` | PostgreSQL connection |
 | `REDIS_URL` | Redis connection |
-| `SCRAPE_INTERVAL` | Cron schedule (e.g., `0 6 * * *`) |
-| `PUPPETEER_HEADLESS` | Headless mode toggle |
 | `MAX_CONCURRENT_SCRAPES` | Parallelism limit |
 | `REQUEST_DELAY_MS` | Inter-request delay |
 | `NODE_ENV` | Environment |

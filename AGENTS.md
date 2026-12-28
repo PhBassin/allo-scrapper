@@ -33,7 +33,7 @@ Before pushing, run the checks in [CONTRIBUTING.md → Before you push](./CONTRI
 
 - Full stack with hot reload: `npm run dev` (Docker compose: db + redis + server + client, **no scraper**: jobs stay queued until `cd scraper && RUN_MODE=consumer npm run dev`, which reads `scraper/.env`). `npm run dev:down` / `dev:logs`.
 - Server alone (no Docker): `npm run server:dev` (tsx watch). Needs a reachable Postgres + the env vars below.
-- **Required env** (server refuses to start without): `JWT_SECRET` (min 32 chars, `openssl rand -base64 64`) and `POSTGRES_PASSWORD`. DB name is `ics`, user `postgres`. See `.env.example`.
+- **Required env** (server refuses to start without): `JWT_SECRET` (min 32 chars, `openssl rand -hex 64`) and `POSTGRES_PASSWORD`. DB name is `ics`, user `postgres`. See `.env.example`.
 
 ## Architecture (non-obvious)
 

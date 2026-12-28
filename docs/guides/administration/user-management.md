@@ -33,9 +33,9 @@ This guide covers managing user accounts through the admin panel interface. For 
 
 1. **Login to the application**
    - Navigate to the homepage
-   - Click "Login" in the top-right corner
+   - Click "Connexion" in the top-right corner
    - Enter your admin credentials
-   - Click "Login"
+   - Click "Sign In"
 
 2. **Access User Management**
    - Click your username in the top-right corner

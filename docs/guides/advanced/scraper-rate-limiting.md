@@ -156,19 +156,16 @@ if (!existingMovie || existingMovie.duration_minutes === null) {
 
 **1. Increase `SCRAPE_THEATER_DELAY_MS`** (most effective)
 
-```bash
+```
 # Current settings causing 429:
 SCRAPE_THEATER_DELAY_MS=1000  # ❌ Too fast
 
 # More conservative:
 SCRAPE_THEATER_DELAY_MS=3000  # ✅ Safer
 SCRAPE_THEATER_DELAY_MS=5000  # ✅ Very conservative
-
-# Apply by restarting:
-docker compose restart ics-web
-# or for microservice mode:
-docker compose restart ics-scraper
 ```
+
+See [Apply Configuration](../../troubleshooting/scraper.md#apply-configuration) for how to change it.
 
 **2. Reduce Theater Count**
 

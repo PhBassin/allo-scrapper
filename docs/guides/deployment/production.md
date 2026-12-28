@@ -66,46 +66,26 @@ docker compose version
 
 ## Initial Setup
 
-### 1. Create Project Directory
+### 1. Get the Files
 
 ```bash
-# Create deployment directory
-mkdir -p ~/allo-scrapper
-cd ~/allo-scrapper
-
-# Create required subdirectories
-mkdir -p data/postgres backups logs
-```
-
-### 2. Download Configuration Files
-
-**Option A: Clone the repository** (recommended):
-```bash
-git clone https://github.com/PhBassin/allo-scrapper.git
+# Clone the `main` branch: its compose file matches the `stable` images
+cd ~
+git clone --branch main https://github.com/PhBassin/allo-scrapper.git
 cd allo-scrapper
 ```
 
-**Option B: Download files manually**:
-```bash
-# Download docker-compose.yaml
-curl -O https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/docker-compose.yaml
+Run all the commands of this guide from this folder. It also holds the update and backup scripts.
 
-# Download the update script (installs the compose file of each new release)
-mkdir -p scripts
-curl -o scripts/deploy-update.sh https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/scripts/deploy-update.sh
-chmod +x scripts/deploy-update.sh
-
-# Download .env.example
-curl -O https://raw.githubusercontent.com/PhBassin/allo-scrapper/main/.env.example
-```
-
-No database initialization script is needed: the app creates its whole schema at first start.
-
-### 3. Configure Environment
+### 2. Configure Environment
 
 ```bash
 # Copy example environment file (4 variables only)
 cp .env.example .env
+
+# Generate the two secrets, to paste into .env
+openssl rand -hex 32   # → POSTGRES_PASSWORD
+openssl rand -hex 64   # → JWT_SECRET
 
 # Edit configuration
 nano .env
@@ -113,7 +93,7 @@ nano .env
 
 **Required production settings:**
 
-```bash
+```
 # Docker image tag
 IMAGE_TAG=stable
 
@@ -121,7 +101,7 @@ IMAGE_TAG=stable
 POSTGRES_PASSWORD=<STRONG_PASSWORD_HERE>  # REQUIRED
 
 # JWT signing key
-JWT_SECRET=<GENERATE_WITH_openssl_rand_-base64_64>  # REQUIRED, min 32 chars
+JWT_SECRET=<output of: openssl rand -hex 64>  # REQUIRED, min 32 chars
 
 # CORS allowed origins
 ALLOWED_ORIGINS=https://theater.example.com
@@ -129,7 +109,7 @@ ALLOWED_ORIGINS=https://theater.example.com
 
 Scrape schedules are not set here: they are managed in the admin (see [Cron Scheduling](#cron-scheduling)).
 
-**All other variables** (NODE_ENV, POSTGRES_HOST, PORT, TZ, LOG_LEVEL, AUTO_MIGRATE, etc.) are **hardcoded** in `docker-compose.yaml`. You do not need to set them in `.env`.
+**Most other variables** (POSTGRES_HOST, PORT, TZ, LOG_LEVEL, AUTO_MIGRATE, etc.) are **hardcoded** in `docker-compose.yaml`. You do not need to set them in `.env`.
 
 To override any hardcoded variable, edit `docker-compose.yaml` directly.
 
@@ -177,7 +157,7 @@ curl http://localhost:3000/api/health
 
 ### Database Initialization
 
-The database schema is **automatically initialized** on first startup.
+The database schema is **automatically initialized** on first startup. The `admin` user is created too, with a random password logged once: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin).
 
 Verify tables were created:
 ```bash
@@ -197,11 +177,7 @@ Expected output:
  public | app_settings    | table | postgres
 ```
 
-**Note:** If you changed `POSTGRES_PASSWORD` after initial setup, delete the volume first:
-```bash
-docker compose down -v
-docker compose up -d
-```
+**Note:** The database keeps the `POSTGRES_PASSWORD` of its first start. If you changed it in `.env` and `ics-web` cannot connect any more, put the first one back and [apply the change](../../getting-started/configuration.md#apply-a-change). Your data is kept.
 
 ---
 
@@ -209,21 +185,9 @@ docker compose up -d
 
 ### Port Configuration
 
-Default ports:
-- **API & Frontend**: 3000
-- **PostgreSQL**: 5432
+Only port 3000 (API and frontend) is published. PostgreSQL and Redis can only be reached from the other containers.
 
-To change ports, edit `.env`:
-```bash
-PORT=8080              # API server
-POSTGRES_PORT=5433     # PostgreSQL
-```
-
-Then restart:
-```bash
-docker compose down
-docker compose up -d
-```
+To change it, edit `docker-compose.yaml`, under `ics-web`: `"8080:3000"` serves the app on port 8080. Set `ALLOWED_ORIGINS` in `.env` to the new address, then [apply the change](../../getting-started/configuration.md#apply-a-change); the same section says how to keep this port after an update.
 
 ### CORS Configuration
 
@@ -245,9 +209,10 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ALLOWED_ORIGINS=https://theater.example.com,https://www.theater.example.com
 ```
 
-**After changing, restart:**
+Then, after reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
 ```bash
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 See [Networking Guide](./networking.md) for detailed LAN setup.
@@ -324,40 +289,29 @@ All rate limits use the `express-rate-limit` middleware with in-memory storage. 
 ### Generate Secure Secret
 
 ```bash
-# Generate 32-byte random secret
-openssl rand -base64 32
-
-# Example output:
-# Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=
+# Prints one line of 128 characters
+openssl rand -hex 64
 ```
 
 ### Add to Environment
 
-```bash
-# Edit .env
-nano .env
+In `.env`, paste the generated value:
 
-# Add JWT secret
-JWT_SECRET=Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=
+```
+JWT_SECRET=<generated value>
 ```
 
-### Restart Services
+### Apply the Change
+
+After reading [Apply a Change](../../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
 
 ```bash
-docker compose restart ics-web
+docker compose up -d ics-web
 ```
 
 ### Verify Authentication
 
-```bash
-# Login
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
-
-# Expected: JWT token in response
-# {"success":true,"data":{"token":"eyJhbG..."}}
-```
+Open the app and log in (first start: see [Log In as Admin](../../getting-started/installation.md#1-log-in-as-admin)).
 
 ### Security Best Practices
 
@@ -375,7 +329,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 3. **Rotate secrets periodically**
    - Generate new secret
    - Update `.env`
-   - Restart services
+   - [Apply the change](../../getting-started/configuration.md#apply-a-change)
    - Access tokens signed with the old secret are rejected; the web client refreshes them silently (refresh tokens are not signed with `JWT_SECRET`). Use `JWT_PREVIOUS_SECRETS` to keep accepting old tokens during the rollover
 
 4. **Protect .env file**
@@ -385,20 +339,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 
 ### JWT Secret Rotation
 
-To rotate JWT secrets without downtime:
-
-```bash
-# 1. Generate new secret
-NEW_SECRET=$(openssl rand -base64 32)
-
-# 2. Update .env
-nano .env  # Replace JWT_SECRET value
-
-# 3. Restart web service
-docker compose restart ics-web
-
-# 4. Old access tokens are rejected; the web client refreshes them silently
-```
+[Generate a new secret](#generate-secure-secret), replace `JWT_SECRET` in `.env`, then [apply the change](#apply-the-change). Old access tokens are rejected; the web client refreshes them silently.
 
 ### Troubleshooting JWT
 
@@ -407,7 +348,7 @@ docker compose restart ics-web
 **Solution**:
 1. Verify `JWT_SECRET` is set in `.env`
 2. Ensure no extra spaces/quotes around the secret
-3. Restart services: `docker compose restart ics-web`
+3. [Apply the change](../../getting-started/configuration.md#apply-a-change)
 4. Re-login to get new token
 
 **Issue**: Token expires too quickly
@@ -420,10 +361,11 @@ docker compose restart ics-web
 
 ### Run Migrations
 
-Migrations run automatically on startup. To manually run:
+Migrations run automatically when the server starts. To run the pending ones again, restart it:
 
 ```bash
-docker compose exec ics-web npm run db:migrate
+docker compose restart ics-web
+docker compose logs ics-web | grep -i migration
 ```
 
 ### Access Database Shell
@@ -459,8 +401,8 @@ docker compose exec ics-db psql -U postgres -d ics \
 ⚠️ **Warning**: This deletes all data!
 
 ```bash
-# List volumes
-docker volume ls | grep allo-scrapper
+# Find the volume name: it starts with the name of the project folder
+docker volume ls | grep postgres-data
 
 # Stop services
 docker compose down
@@ -566,13 +508,7 @@ docker system prune -a
 
 ### Manual Scraping
 
-```bash
-# Trigger scrape via API
-curl -X POST http://localhost:3000/api/scraper/start
-
-# Or via Docker exec
-docker compose exec ics-web npm run scrape
-```
+Log in, open **Admin → Theaters** and click **Scraper tous les cinémas**.
 
 ### Enable Full Monitoring Stack
 
@@ -739,8 +675,8 @@ For critical production environments:
 
 **Environment Security:**
 - [ ] Strong `POSTGRES_PASSWORD` set
-- [ ] `JWT_SECRET` generated with `openssl rand -base64 32`
-- [ ] `NODE_ENV=production`
+- [ ] `JWT_SECRET` generated with `openssl rand -hex 64`
+- [ ] `NODE_ENV` and `COOKIE_SECURE` removed from `.env`, or set to `production` and `true` (the defaults)
 - [ ] `.env` file has restrictive permissions (`chmod 600`)
 - [ ] `.env` in `.gitignore`
 
@@ -752,39 +688,72 @@ For critical production environments:
 - [ ] Database port (5432) not exposed externally
 
 **Application Security:**
-- [ ] Default admin password changed
+- [ ] First admin password (written to the logs) changed
 - [ ] Automated backups configured
 - [ ] Log level set to `warn` or `error`
 - [ ] Security updates applied regularly
 
 ### HTTPS/SSL Setup
 
-**Option 1: Nginx Reverse Proxy with Let's Encrypt**
+If you tested the app over plain HTTP, first remove `NODE_ENV=development` and `COOKIE_SECURE=false` from `.env` and [apply the change](../../getting-started/configuration.md#apply-a-change).
 
-```bash
-# Install Nginx and Certbot
-sudo apt install nginx certbot python3-certbot-nginx
+Your domain must already point to the server, with ports 80 and 443 open (see [Port Forwarding](./networking.md#port-forwarding-internet-access) behind a router).
 
-# Obtain certificate
-sudo certbot --nginx -d theater.example.com
+**Recommended: Traefik**
 
-# Nginx will auto-configure SSL
-```
+Follow [`deploy/`](../../../deploy/README.md): it includes the reverse proxy, the certificate and its renewal. If the app is already installed, [move it](../../../deploy/README.md#move-an-existing-installation) instead of installing again.
 
-Then let the server read client IPs from nginx, and keep port 3000 reachable only by nginx:
+**Option 1: Nginx on the host, with Let's Encrypt**
 
-```bash
-# .env
-TRUST_PROXY=1
-```
+1. In `.env`, set the address of the app, and let the server read client IPs from nginx:
 
-```yaml
-# docker-compose.yaml
-    ports:
-      - "127.0.0.1:3000:3000"
-```
+   ```
+   ALLOWED_ORIGINS=https://theater.example.com
+   TRUST_PROXY=1
+   ```
 
-See [Networking Guide](./networking.md) for detailed Nginx configuration and [Reverse Proxies and Client IPs](./networking.md#reverse-proxies-and-client-ips) for other setups.
+2. In `docker-compose.yaml`, under `ics-web`, keep port 3000 reachable only by nginx:
+
+   ```yaml
+       ports:
+         - "127.0.0.1:3000:3000"
+   ```
+
+3. Then [apply the change](../../getting-started/configuration.md#apply-a-change). The same section says how to keep this port after an update: `deploy-update.sh` puts back `3000:3000`, which makes port 3000 public again.
+
+4. Install nginx and Certbot:
+
+   ```bash
+   sudo apt install nginx certbot python3-certbot-nginx
+   ```
+
+5. Create `/etc/nginx/conf.d/allo-scrapper.conf`:
+
+   ```nginx
+   server {
+       listen 80;
+       listen [::]:80;
+       server_name theater.example.com;
+
+       location / {
+           proxy_pass http://127.0.0.1:3000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+   The live scrape progress needs no other setting: the server tells nginx not to buffer it.
+
+6. Load it, then get the certificate. Certbot finds this file by its `server_name` and adds HTTPS to it:
+
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d theater.example.com
+   ```
+
+For other setups, see [Reverse Proxies and Client IPs](./networking.md#reverse-proxies-and-client-ips).
 
 **Option 2: Cloudflare** (easiest)
 
@@ -798,23 +767,18 @@ See [Networking Guide](./networking.md) for detailed Nginx configuration and [Re
 
 **UFW (Ubuntu):**
 ```bash
-# Enable firewall
-sudo ufw enable
-
-# Allow SSH (IMPORTANT: do this first!)
+# Allow SSH (IMPORTANT: before enabling the firewall)
 sudo ufw allow 22/tcp
 
 # Allow HTTP/HTTPS (if using reverse proxy)
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 
-# Allow application port (if directly exposing)
-sudo ufw allow 3000/tcp
-
 # DO NOT expose PostgreSQL port externally
 # sudo ufw deny 5432/tcp  # Not needed, denied by default
 
-# Check status
+# Enable the firewall, then check it
+sudo ufw enable
 sudo ufw status
 ```
 
@@ -895,7 +859,7 @@ docker compose restart ics-db
 
 **Solution:**
 1. Verify `JWT_SECRET` is set in `.env`
-2. Restart web service: `docker compose restart ics-web`
+2. [Apply the change](../../getting-started/configuration.md#apply-a-change)
 3. Clear browser cookies/local storage
 4. Re-login to get new token
 
@@ -909,10 +873,7 @@ docker compose logs ics-scraper-cron | grep -E "cron task|schedule"
 
 The schedules themselves are in **Admin → Schedules** (enabled, cron expression, last run).
 
-**Manual trigger:**
-```bash
-curl -X POST http://localhost:3000/api/scraper/start
-```
+**Manual trigger:** **Admin → Theaters → Scraper tous les cinémas**.
 
 **Verify cron configuration:**
 ```bash

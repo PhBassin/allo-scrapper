@@ -3,7 +3,7 @@
 ## Project Overview
 
 - **Type:** Multi-part monorepo with 4 parts
-- **Primary Language:** TypeScript (Node.js >=24)
+- **Primary Language:** TypeScript (Node.js 24)
 - **Architecture:** Microservices with Redis queue bridge
 - **Version:** 4.6.7
 - **Updated:** 2026-05-21 (exhaustive code scan)

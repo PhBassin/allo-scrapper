@@ -117,7 +117,7 @@ GET /api/settings/admin
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Get admin settings
 curl http://localhost:3000/api/settings/admin \
@@ -202,7 +202,7 @@ Unsupported formats or oversized images will be rejected with a 400 error.
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Update settings
 curl -X PUT http://localhost:3000/api/settings \
@@ -247,7 +247,7 @@ POST /api/settings/reset
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Reset settings
 curl -X POST http://localhost:3000/api/settings/reset \
@@ -297,7 +297,7 @@ POST /api/settings/export
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Export settings to file
 curl -X POST http://localhost:3000/api/settings/export \
@@ -363,7 +363,7 @@ POST /api/settings/import
 # Get auth token
 TOKEN=$(curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq -r '.data.token')
+  -d '{"username":"admin","password":"<your-password>"}' | jq -r '.data.token')
 
 # Import settings from file
 curl -X POST http://localhost:3000/api/settings/import \

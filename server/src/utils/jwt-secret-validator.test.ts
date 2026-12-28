@@ -20,7 +20,7 @@ describe('validateJWTSecret', () => {
     it('should throw error when JWT_SECRET is undefined', () => {
       delete process.env.JWT_SECRET;
       expect(() => validateJWTSecret()).toThrow('JWT_SECRET environment variable is not set');
-      expect(() => validateJWTSecret()).toThrow('openssl rand -base64 64');
+      expect(() => validateJWTSecret()).toThrow('openssl rand -hex 64');
     });
 
     it('should throw error when JWT_SECRET is empty string', () => {
@@ -60,7 +60,7 @@ describe('validateJWTSecret', () => {
     it('should reject dev-secret-key-change-in-prod (current .env.example default)', () => {
       process.env.JWT_SECRET = 'dev-secret-key-change-in-prod-long-enough';
       expect(() => validateJWTSecret()).toThrow('JWT_SECRET is set to a default/forbidden value');
-      expect(() => validateJWTSecret()).toThrow('openssl rand -base64 64');
+      expect(() => validateJWTSecret()).toThrow('openssl rand -hex 64');
     });
 
     it('should reject your-super-secret-key-change-this-in-production', () => {
@@ -137,7 +137,7 @@ describe('validateJWTSecret', () => {
   describe('error messages contain helpful guidance', () => {
     it('should include generation command in error message', () => {
       delete process.env.JWT_SECRET;
-      expect(() => validateJWTSecret()).toThrow('openssl rand -base64 64');
+      expect(() => validateJWTSecret()).toThrow('openssl rand -hex 64');
     });
 
     it('should mark errors as FATAL for visibility', () => {

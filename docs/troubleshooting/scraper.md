@@ -45,11 +45,9 @@ docker compose exec ics-web ping www.allocine.fr
 
 # Check if AlloCiné is accessible
 curl -I https://www.allocine.fr/
-
-# Retry scrape
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>"
 ```
+
+Then retry from **Admin → Theaters → Scraper tous les cinémas**.
 
 **Note:** Timeout not configurable via environment variable.
 
@@ -70,16 +68,10 @@ Failed to fetch showtimes JSON for C0072 on 2026-03-05: 403 Forbidden
 
 **Solution:**
 
+Increase the delays between requests, for example `SCRAPE_THEATER_DELAY_MS` to 5000 and `SCRAPE_MOVIE_DELAY_MS` to 1000: see [Apply Configuration](#apply-configuration). Then watch the logs:
+
 ```bash
-# Increase delays between requests
-echo "SCRAPE_THEATER_DELAY_MS=5000" >> .env  # 5 seconds
-echo "SCRAPE_MOVIE_DELAY_MS=1000" >> .env    # 1 second
-
-# Restart scraper
-docker compose restart ics-web
-
-# Monitor logs for rate limiting
-docker compose logs -f ics-web | grep "Failed to fetch"
+docker compose logs -f ics-scraper | grep "Failed to fetch"
 ```
 
 **⚠️ No automatic retry on 403** - scraper skips theater and continues.
@@ -138,18 +130,11 @@ curl -X DELETE http://localhost:3000/api/theaters/C0072 \
 # Check when last scrape ran
 curl http://localhost:3000/api/reports?page=1 \
   -H "Authorization: Bearer <token>"
-
-# Increase delays permanently to avoid future 429s
-echo "SCRAPE_THEATER_DELAY_MS=10000" >> .env  # 10 seconds
-echo "SCRAPE_MOVIE_DELAY_MS=2000" >> .env     # 2 seconds
-
-# Restart server
-docker compose restart ics-web
-
-# Retry scrape after cooldown period
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Authorization: Bearer <token>"
 ```
+
+To avoid it next time, increase the delays, for example `SCRAPE_THEATER_DELAY_MS` to 10000 and `SCRAPE_MOVIE_DELAY_MS` to 2000: see [Apply Configuration](#apply-configuration).
+
+After the cooldown period, retry from **Admin → Theaters → Scraper tous les cinémas**.
 
 **Phase 2 (Planned - Not Yet Implemented):**
 - Resume capability: Will scrape only theaters that were not attempted
@@ -737,17 +722,7 @@ docker compose logs ics-web | grep -E "(Error|Failed|Warning)"
 
 ### Test Single Theater Scrape
 
-```bash
-# Scrape specific theater
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"theaterId":"C0072"}'
-
-# Scrape all theaters
-curl -X POST http://localhost:3000/api/scraper/scrape \
-  -H "Authorization: Bearer <token>"
-```
+For one theater, use the commands of [Common Issues](./common-issues.md#problem-theater-specific-scraping-fails). For all theaters, use **Admin → Theaters → Scraper tous les cinémas**.
 
 ---
 
@@ -863,9 +838,10 @@ Fatal error: Database connection lost
 
 ### Scraper Configuration
 
-```bash
-# Scraping mode (json or html)
-SCRAPE_MODE=json
+```
+# First day to scrape: weekly (last Wednesday), from_today,
+# or from_today_limited (today, until next Tuesday)
+SCRAPE_MODE=weekly
 
 # Number of days to scrape (1-14)
 SCRAPE_DAYS=7
@@ -886,15 +862,18 @@ REDIS_URL=redis://ics-redis:6379
 
 ### Apply Configuration
 
+`docker-compose.yaml` does not pass these variables from `.env`. Set them in that file, under `environment:` of `ics-scraper` (manual scrapes) **and** `ics-scraper-cron` (scheduled scrapes); some are already there:
+
+```yaml
+  ics-scraper:
+    environment:
+      SCRAPE_THEATER_DELAY_MS: "5000"
+```
+
+Then recreate the two containers (read [Apply a Change](../getting-started/configuration.md#apply-a-change) first: `deploy/` servers, and how to keep this change after an update):
+
 ```bash
-# Edit .env file
-nano .env
-
-# Restart scraper microservice (all scraping uses Redis)
-docker compose restart ics-web
-
-# Restart scraper microservice
-docker compose restart ics-scraper
+docker compose up -d ics-scraper ics-scraper-cron
 ```
 
 ---

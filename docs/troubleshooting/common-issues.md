@@ -58,14 +58,11 @@ docker compose exec ics-db psql -U postgres -d ics -c "SELECT 1;"
 **Solution:**
 
 ```bash
-# Run migration manually
-docker compose exec ics-web npm run db:migrate
+# Pending migrations are applied when the server starts
+docker compose restart ics-web
 
-# Or connect to database and run schema manually
-docker compose exec ics-db psql -U postgres -d ics
-
-# In psql:
-\i /path/to/schema.sql
+# Check the result
+docker compose logs ics-web | grep -i migration
 ```
 
 ---
@@ -89,7 +86,7 @@ docker compose restart ics-web
 # Test authentication
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq
+  -d '{"username":"admin","password":"<your-password>"}' | jq
 ```
 
 ---
@@ -106,8 +103,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 # If you manually edited theaters.json on the host, restart the server to pick up changes:
 docker compose restart ics-web
 
-# Trigger a new scrape to fetch data for updated theaters:
-curl -X POST http://localhost:3000/api/scraper/trigger
+# Then start a new scrape: Admin → Theaters → "Scraper tous les cinémas"
 
 # If the JSON file and database diverged (e.g. after manual DB edits), resync:
 curl http://localhost:3000/api/theaters/sync
@@ -137,8 +133,7 @@ docker compose logs ics-web
 # Check scrape reports
 curl http://localhost:3000/api/reports
 
-# Manually trigger scrape
-curl -X POST http://localhost:3000/api/scraper/trigger
+# Start a scrape: Admin → Theaters → "Scraper tous les cinémas"
 
 # Watch progress in real-time
 curl -N -H "Accept: text/event-stream" http://localhost:3000/api/scraper/progress
@@ -156,9 +151,13 @@ curl -N -H "Accept: text/event-stream" http://localhost:3000/api/scraper/progres
 # Check if theater exists in database
 curl http://localhost:3000/api/theaters | jq '.data[] | select(.id=="C0089")'
 
-# Test scraping single theater
-curl -X POST http://localhost:3000/api/scraper/trigger \
-  -H "Content-Type: application/json" \
+# Test scraping a single theater: log in first (Origin must be in ALLOWED_ORIGINS)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Origin: http://localhost:3000" -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"<your-password>"}'
+CSRF=$(awk '$6 == "csrf_token" {print $7}' cookies.txt)
+curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
+  -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
   -d '{"theaterId":"C0089"}'
 
 # View error details in scrape report
@@ -178,20 +177,12 @@ curl http://localhost:3000/api/reports | jq '.data.items[0].errors'
 
 **Solution:**
 
-```bash
-# Increase delays between requests
-# Edit .env:
-SCRAPE_THEATER_DELAY_MS=5000  # Increase from 3000
-SCRAPE_MOVIE_DELAY_MS=1000    # Increase from 500
+Slow the scraper down, for example:
+- `SCRAPE_THEATER_DELAY_MS`: 5000 instead of 3000
+- `SCRAPE_MOVIE_DELAY_MS`: 1000 instead of 500
+- `SCRAPE_DAYS`: 3 instead of 7
 
-# Restart application
-docker compose restart ics-web
-
-# Reduce number of days scraped
-SCRAPE_DAYS=3  # Reduce from 7
-
-# Scraper microservice is always included in docker-compose.yaml
-```
+These variables are not read from `.env`: see [Apply Configuration](./scraper.md#apply-configuration).
 
 ---
 
@@ -229,8 +220,7 @@ docker compose restart
 # Check if database has data
 docker compose exec ics-db psql -U postgres -d ics -c "SELECT COUNT(*) FROM theaters;"
 
-# Trigger scrape
-curl -X POST http://localhost:3000/api/scraper/trigger
+# Start a scrape: Admin → Theaters → "Scraper tous les cinémas"
 
 # Wait for scrape to complete (check status)
 curl http://localhost:3000/api/scraper/status
@@ -256,10 +246,9 @@ lsof -i :3000
 # Kill the process
 kill -9 <PID>
 
-# Or change port in .env
-echo "PORT=8080" >> .env
-docker compose up -d
 ```
+
+Or serve the app on another port: see [Port Conflicts](../getting-started/installation.md#port-conflicts).
 
 ---
 
@@ -350,12 +339,15 @@ cat .env | grep ALLOWED_ORIGINS
 
 # 2. If missing, add your server IP
 echo "ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000" >> .env
-
-# 3. Restart container
-docker compose restart ics-web
-
-# 4. Clear browser cache and reload page
 ```
+
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+Clear the browser cache and reload the page. For `http://<LAN IP>:3000`, two more settings are needed: see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
 
 ---
 
@@ -369,15 +361,19 @@ Access to fetch at 'http://192.168.1.100:3000/api/movies' from origin
 
 **Solution:**
 
-```bash
-# Add the exact origin (including `http://`) to ALLOWED_ORIGINS in .env
-ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
+In `.env`, add the exact origin (including `http://`) to `ALLOWED_ORIGINS`:
 
-# Restart
-docker compose restart ics-web
+```
+ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 ```
 
-See [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+See the [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
 
 ---
 
@@ -411,22 +407,17 @@ curl http://192.168.1.100:3000/api/health
 **Solution:**
 
 ```bash
-# 1. Generate a secure secret
-openssl rand -base64 32
-
-# Example output: Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=
-
-# 2. Add to .env file
-echo "JWT_SECRET=Kx7JhF9mP3nQ8wE2vY5zL1dR6sT4cW0oA9bN8xM7uI=" >> .env
-
-# 3. Restart services
-docker compose restart ics-web
-
-# 4. Verify authentication works
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq
+# Generate a secure secret and add it to .env
+echo "JWT_SECRET=$(openssl rand -hex 64)" >> .env
 ```
+
+Then, after reading [Apply a Change](../getting-started/configuration.md#apply-a-change) (`deploy/` servers, first admin password), recreate the container:
+
+```bash
+docker compose up -d ics-web
+```
+
+Verify that you can log in from the web interface.
 
 ---
 
@@ -479,41 +470,21 @@ curl -I http://localhost:3000/api/auth/login \
 # Option 2: Restart server to clear rate limit (development only)
 docker compose restart ics-web
 
-# Option 3: Configure higher limit (in .env)
-RATE_LIMIT_AUTH_MAX=10  # Allow 10 failed attempts instead of 5
-docker compose restart ics-web
 ```
+
+Option 3: once logged in, raise the limit in **Admin → Rate Limits**. The value stored there is used instead of the `RATE_LIMIT_*` environment variables.
 
 **Note:** Successful logins do NOT count toward rate limit - only failed attempts.
 
 ---
 
-### Problem: Cannot change default admin password
+### Problem: Cannot change the first admin password
 
 **Symptoms:** `/api/auth/change-password` returns 401 "Current password is incorrect".
 
-**Solution:**
+**Cause:** the first admin password is random, not `admin`: see [Log In as Admin](../getting-started/installation.md#1-log-in-as-admin).
 
-```bash
-# 1. Verify you can login with current password
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}' | jq
-
-# 2. Get token from response
-TOKEN="<token_from_step_1>"
-
-# 3. Change password with correct current password
-curl -X POST http://localhost:3000/api/auth/change-password \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"currentPassword":"admin","newPassword":"NewSecurePass123!"}'
-
-# 4. Verify new password works
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"NewSecurePass123!"}' | jq
-```
+**Solution:** log in to the web interface with the current password, click your username → **Change Password**, and type that same password as the current one.
 
 ---
 
@@ -599,8 +570,7 @@ gh api \
 # Use correct tag
 docker pull ghcr.io/phbassin/allo-scrapper:stable
 
-# Or build locally
-docker compose -f docker-compose.build.yml up --build -d
+# Or build locally: see "Option B: Building Locally" in the README
 ```
 
 ---
