@@ -92,7 +92,7 @@ POST /api/theaters
 This endpoint supports two modes:
 
 #### Smart Add (Recommended)
-Provide only a URL and the server will automatically scrape theater details from AlloCiné:
+Provide only a URL. The server reads the theater ID from it, adds the theater and queues a scrape that fills in the other details from AlloCiné:
 
 **Body (JSON):**
 ```json
@@ -107,14 +107,13 @@ Provide only a URL and the server will automatically scrape theater details from
   "success": true,
   "data": {
     "id": "C0072",
-    "name": "UGC Ciné Cité Les Halles",
-    "url": "https://www.allocine.fr/seance/salle_gen_csalle=C0072.html",
-    "address": "7 Place de la Rotonde",
-    "postal_code": "75001",
-    "city": "Paris"
+    "name": "C0072",
+    "url": "https://www.allocine.fr/seance/salle_gen_csalle=C0072.html"
   }
 }
 ```
+
+The response comes before the scrape: `name` is the theater ID for now, and the address is missing. Once the scrape is done, `GET /api/theaters` returns the real name and address.
 
 #### Manual Add
 Provide all theater details manually:

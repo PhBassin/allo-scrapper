@@ -75,58 +75,85 @@ https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/phbassin/
 
 ## API Structure
 
-The API is organized into **9 main resource groups**:
+The API is organized into **11 main resource groups**:
 
 ### 1. **Authentication** (`/auth`)
-- `POST /auth/login` – User login
-- `POST /auth/change-password` – Change password
+- `POST /auth/login` – User Login
+- `POST /auth/refresh` – Refresh Session
+- `POST /auth/logout` – Logout
+- `GET /auth/me` – Get Current User
+- `POST /auth/change-password` – Change Own Password
 
 ### 2. **Theaters** (`/theaters`)
-- `GET /theaters` – List theaters
-- `POST /theaters` – Create theater
-- `GET /theaters/{id}` – Get theater details
-- `PUT /theaters/{id}` – Update theater
-- `DELETE /theaters/{id}` – Delete theater
+- `GET /theaters` – List All Theaters
+- `POST /theaters` – Create Theater
+- `GET /theaters/{id}` – Get Theater Showtimes
+- `PUT /theaters/{id}` – Update Theater
+- `DELETE /theaters/{id}` – Delete Theater
 
 ### 3. **Movies** (`/movies`)
-- `GET /movies` – List movies
-- `GET /movies/search?q=...` – Search movies
-- `GET /movies/{id}` – Get movie details
+- `GET /movies` – List Movies
+- `GET /movies/search?q=...` – Search Movies
+- `GET /movies/{id}` – Get Movie Details
 
 ### 4. **Scraper** (`/scraper`)
-- `POST /scraper/trigger` – Trigger scraping job
-- `GET /scraper/status` – Get scraper status
+- `POST /scraper/trigger` – Trigger Scraping
+- `POST /scraper/resume/{reportId}` – Resume a Scrape
+- `GET /scraper/status` – Get Scraper Status
+- `GET /scraper/progress` – Watch Scrape Progress
 
-### 5. **Reports** (`/reports`)
-- `GET /reports` – List scrape reports
-- `GET /reports/{id}` – Get report details
+### 5. **Schedules** (`/scraper/schedules`)
+- `GET /scraper/schedules` – List Schedules
+- `POST /scraper/schedules` – Create Schedule
+- `GET /scraper/schedules/{id}` – Get Schedule
+- `PUT /scraper/schedules/{id}` – Update Schedule
+- `DELETE /scraper/schedules/{id}` – Delete Schedule
+- `POST /scraper/schedules/{id}/trigger` – Run Schedule Now
 
-### 6. **Settings** (`/settings`)
-- `GET /settings` – Get public settings
-- `GET /settings/admin` – Get full settings (admin only)
-- `PUT /settings` – Update settings
-- `POST /settings/reset` – Reset to defaults
-- `POST /settings/export` – Export as JSON
-- `POST /settings/import` – Import from JSON
+### 6. **Reports** (`/reports`)
+- `GET /reports` – List Scrape Reports
+- `GET /reports/{id}` – Get Scrape Report
+- `GET /reports/{id}/details` – Get Scrape Report Details
 
-### 7. **System** (`/system`)
-- `GET /system/health` – Check system health
-- `GET /system/info` – Get system information
-- `GET /system/migrations` – View database migrations
+### 7. **Settings** (`/settings`)
+- `GET /settings` – Get Public Settings
+- `PUT /settings` – Update Settings
+- `GET /settings/admin` – Get Full Settings
+- `POST /settings/reset` – Reset Settings to Defaults
+- `POST /settings/export` – Export Settings
+- `POST /settings/import` – Import Settings
+- `GET /theme.css` – Theme Stylesheet
 
-### 8. **Roles** (`/roles`)
-- `GET /roles` – List all roles
-- `POST /roles` – Create role
-- `GET /roles/{id}` – Get role details
-- `PUT /roles/{id}` – Update role
-- `DELETE /roles/{id}` – Delete role
+### 8. **System** (`/system`)
+- `GET /system/health` – System Health
+- `GET /system/info` – System Information
+- `GET /system/migrations` – List Database Migrations
+- `GET /health` – Health Check
 
-### 9. **Users** (`/users`)
-- `GET /users` – List users
-- `POST /users` – Create user
-- `GET /users/{id}` – Get user details
-- `PUT /users/{id}/role` – Update user role
-- `DELETE /users/{id}` – Delete user
+### 9. **Roles** (`/roles`)
+- `GET /roles` – List All Roles
+- `POST /roles` – Create Role
+- `GET /roles/permissions` – List Permissions
+- `GET /roles/permission-categories` – List Permission Categories
+- `GET /roles/{id}` – Get Role Details
+- `PUT /roles/{id}` – Update Role
+- `DELETE /roles/{id}` – Delete Role
+- `PUT /roles/{id}/permissions` – Replace Role Permissions
+
+### 10. **Users** (`/users`)
+- `GET /users` – List Users
+- `POST /users` – Create User
+- `GET /users/{id}` – Get User Details
+- `DELETE /users/{id}` – Delete User
+- `PUT /users/{id}/role` – Update User Role
+- `POST /users/{id}/reset-password` – Reset User Password
+
+### 11. **Rate Limits** (`/admin/rate-limits`)
+- `GET /admin/rate-limits` – Get Rate Limits
+- `PUT /admin/rate-limits` – Update Rate Limits
+- `POST /admin/rate-limits/reset` – Reset Rate Limits
+- `GET /admin/rate-limits/audit` – List Rate Limit Changes
+- `GET /admin/rate-limits/constraints` – Get Rate Limit Ranges
 
 ---
 
@@ -160,7 +187,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 }
 ```
 
-The login also sets a `csrf_token` cookie. Every write request (POST, PUT, DELETE) must send it back, as a cookie and in the `X-CSRF-Token` header, even with a Bearer token: see [Authentication API](./api/auth.md).
+The login also sets a `csrf_token` cookie. Every write request (POST, PUT, DELETE) except login, refresh and logout must send it back, as a cookie and in the `X-CSRF-Token` header, even with a Bearer token: see [Authentication API](./api/auth.md).
 
 ### 2. Use Token in Requests
 
@@ -361,26 +388,33 @@ All new development targets v3.0.0. Legacy v2.x endpoints are no longer supporte
 
 ## Pagination
 
-Endpoints that return lists support pagination:
+Three endpoints support pagination, each with its own parameters:
+
+| Endpoint | Parameters | Default | Maximum |
+|---|---|---|---|
+| `GET /reports` | `page`, `pageSize` | page 1, 20 per page | 100 per page |
+| `GET /users` | `limit`, `offset` | 100 users, from 0 | 100 users |
+| `GET /admin/rate-limits/audit` | `limit`, `offset` | 50 changes, from 0 | 200 changes |
 
 ```bash
-# Get page 2 with 25 items per page
-curl http://localhost:3000/api/theaters?page=2&limit=25 \
+# Get page 2 with 25 reports per page
+curl "http://localhost:3000/api/reports?page=2&pageSize=25" \
   -H "Authorization: Bearer $TOKEN"
 
 # Response includes pagination info:
 {
-  "theaters": [...],
-  "total": 150,
-  "page": 2,
-  "limit": 25
+  "success": true,
+  "data": {
+    "items": [...],
+    "total": 150,
+    "page": 2,
+    "pageSize": 25,
+    "totalPages": 6
+  }
 }
 ```
 
-**Default Pagination:**
-- Default `limit`: 50
-- Max `limit`: 100
-- Default `page`: 1
+`GET /theaters` returns all the theaters, and `GET /movies` all the movies of the week.
 
 ---
 
@@ -389,18 +423,18 @@ curl http://localhost:3000/api/theaters?page=2&limit=25 \
 Some endpoints support filtering:
 
 ```bash
-# Filter movies by theater
-curl http://localhost:3000/api/movies?theater_id=c12345 \
-  -H "Authorization: Bearer $TOKEN"
+# Movies of one day of the current week
+curl "http://localhost:3000/api/movies?date=2026-03-18"
 
-# Search movies
-curl "http://localhost:3000/api/movies/search?q=dune" \
-  -H "Authorization: Bearer $TOKEN"
+# Search movies (2 to 100 characters, 10 results at most)
+curl "http://localhost:3000/api/movies/search?q=dune"
 
-# Search theaters
-curl "http://localhost:3000/api/theaters?search=paris" \
+# Filter reports by status and trigger
+curl "http://localhost:3000/api/reports?status=failed&triggerType=cron" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+The rate limit audit log can also be filtered by user, with `userId`.
 
 ---
 

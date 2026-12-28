@@ -335,7 +335,7 @@ Each job in the queue is a JSON object:
 **Job Fields:**
 - `reportId`: Reference to scrape_reports table (tracks progress)
 - `type`: "scrape" or "add_theater"
-- `triggerType`: "manual", "cron", "api"
+- `triggerType`: "manual" (API) or "cron" (schedules)
 - `options`: Scraper configuration (mode, days, etc.)
 
 ### Queue Depth Monitoring
@@ -579,7 +579,7 @@ Full theater scraping with configurable options:
 interface ScrapeJob {
   reportId: number;
   type: 'scrape';
-  triggerType: 'manual' | 'cron' | 'api';
+  triggerType: 'manual' | 'cron';
   options: {
     mode: 'from_today_limited' | 'all';
     days?: number;
@@ -591,9 +591,7 @@ interface ScrapeJob {
 
 ```bash
 curl -b cookies.txt -X POST http://localhost:3000/api/scraper/trigger \
-  -H "X-CSRF-Token: $CSRF" \
-  -H "Content-Type: application/json" \
-  -d '{"triggerType":"manual"}'
+  -H "X-CSRF-Token: $CSRF"
 ```
 
 #### Add Theater Jobs
@@ -604,7 +602,7 @@ Add new theater to system and scrape immediately:
 interface ScrapeJobAddTheater {
   reportId: number;
   type: 'add_theater';
-  triggerType: 'api';
+  triggerType: 'manual';
   url: string;  // Theater URL (e.g., allocine.fr theater page)
 }
 ```
