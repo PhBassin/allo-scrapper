@@ -36,6 +36,13 @@ export interface Movie {
   trailer_url?: string;
 }
 
+/** A movie found on a date's page whose processing failed. */
+export interface FailedMovie {
+  movie_id: number;
+  title: string;
+  error: string;
+}
+
 export interface Showtime {
   id: string; // Unique showtime identifier
   movie_id: number;

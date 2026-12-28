@@ -1,16 +1,35 @@
 import { type DB } from './index.js';
 
+export type ScrapeAttemptStatus =
+  | 'pending'
+  | 'success'
+  | 'partial'
+  | 'failed'
+  | 'rate_limited'
+  | 'not_attempted';
+
+/** A movie found on a date's page whose processing failed. */
+export interface FailedMovie {
+  movie_id: number;
+  title: string;
+  error: string;
+}
+
 export interface ScrapeAttempt {
   id: number;
   report_id: number;
   theater_id: string;
   date: string;
-  status: 'pending' | 'success' | 'failed' | 'rate_limited' | 'not_attempted';
+  status: ScrapeAttemptStatus;
   error_type?: string | null;
   error_message?: string | null;
   http_status_code?: number | null;
   movies_scraped: number;
   showtimes_scraped: number;
+  /** Movies found on the date's page; `null` when it was not fetched or not recorded. */
+  movies_found?: number | null;
+  /** The movies that failed, on a `partial` attempt; `null` otherwise. */
+  failed_movies?: FailedMovie[] | null;
   attempted_at: string;
 }
 
@@ -41,16 +60,31 @@ export interface CreateScrapeAttemptInput {
   report_id: number;
   theater_id: string;
   date: string;
-  status?: 'pending' | 'success' | 'failed' | 'rate_limited' | 'not_attempted';
+  status?: ScrapeAttemptStatus;
 }
 
 export interface UpdateScrapeAttemptInput {
-  status?: 'pending' | 'success' | 'failed' | 'rate_limited' | 'not_attempted';
+  status?: ScrapeAttemptStatus;
   error_type?: string;
   error_message?: string;
   http_status_code?: number;
   movies_scraped?: number;
   showtimes_scraped?: number;
+  movies_found?: number;
+  /** `null` clears the column. */
+  failed_movies?: FailedMovie[] | null;
+}
+
+/**
+ * JSON text for the `failed_movies` column: node-pg would turn a bare array
+ * into a PostgreSQL array. JSONB refuses NUL and unpaired surrogates, which a
+ * scraped title or an error message may hold; they become U+FFFD, so that one
+ * such movie does not lose the whole attempt.
+ */
+function serializeFailedMovies(movies: FailedMovie[]): string {
+  return JSON.stringify(movies, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replace(/[\0\p{Surrogate}]/gu, '\ufffd') : value
+  );
 }
 
 // Create a new scrape attempt
@@ -102,6 +136,14 @@ export async function updateScrapeAttempt(
   if (data.showtimes_scraped !== undefined) {
     fields.push(`showtimes_scraped = $${paramIndex++}`);
     values.push(data.showtimes_scraped);
+  }
+  if (data.movies_found !== undefined) {
+    fields.push(`movies_found = $${paramIndex++}`);
+    values.push(data.movies_found);
+  }
+  if (data.failed_movies !== undefined) {
+    fields.push(`failed_movies = $${paramIndex++}`);
+    values.push(data.failed_movies && serializeFailedMovies(data.failed_movies));
   }
 
   if (fields.length === 0) return;
