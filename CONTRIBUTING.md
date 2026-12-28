@@ -214,13 +214,13 @@ You need Docker with Compose 2.24.4 or later, the dependencies (`npm install --l
 ```bash
 npm run e2e:stack:up     # build, start from an empty database, seed
 npm run e2e              # run the suite, as many times as you want
-npm run e2e:stack:down   # remove the containers, the data and the secrets
+npm run e2e:stack:down   # remove the containers, the data, the images and the secrets
 ```
 
 - **One spec:** `npm run e2e -- e2e/movie-search.spec.ts`. One test: add `-g "part of its name"`. `npm run e2e:headed` and `npm run e2e:ui` show the browser.
 - **Report:** `npx playwright show-report` opens the HTML report, written to `playwright-report/`. Screenshots of the failures are in `test-results/`.
 - **Server logs:** `npm run e2e:stack:logs -- ics-web`.
-- **Port 3000 already in use:** run `export E2E_PORT=3100` first. The stack and the suite both read it.
+- **Port 3000 already in use** (by `npm run dev`, for example): run `export E2E_PORT=3300` first. The stack and the suite both read it.
 - **Several git worktrees:** each checkout has its own stack. Give each one its own `E2E_PORT`, and run `npm run e2e:stack:down` before you delete a worktree.
 - **After a code change:** run `npm run e2e:stack:up` again. It always starts from the same data and drops what the previous run left.
 

@@ -198,7 +198,7 @@ Run Playwright E2E tests when you modify:
 
 See [CONTRIBUTING.md → E2E tests](../../../CONTRIBUTING.md#e2e-tests): prerequisites, commands, running one spec, report. CI does not run these tests.
 
-`./scripts/integration-test.sh` does it all in one command: it starts the stack, runs the suite and removes the stack.
+`./scripts/integration-test.sh` does it all in one command: it starts the stack, runs the suite and removes the stack. It reads `E2E_PORT` too, for when port 3000 is already in use.
 
 ### E2E Test Guidelines
 
@@ -599,7 +599,8 @@ export default defineConfig({
 
 #### E2E tests fail with "Connection refused"
 ```bash
-# Start the E2E stack first
+# Start the E2E stack first, on another port if the app already uses 3000
+export E2E_PORT=3300
 npm run e2e:stack:up
 npm run e2e
 ```

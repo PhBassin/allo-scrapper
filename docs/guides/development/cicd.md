@@ -201,7 +201,7 @@ open http://localhost:3000
 # Run the E2E tests: they build their own stack from the checked-out branch,
 # on another port than the app above
 gh pr checkout 141
-export E2E_PORT=3100
+export E2E_PORT=3300
 npm run e2e:stack:up
 npm run e2e
 npm run e2e:stack:down
