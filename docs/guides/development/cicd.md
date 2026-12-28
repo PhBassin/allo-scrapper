@@ -139,50 +139,13 @@ image: ghcr.io/phbassin/allo-scrapper:latest  # development
 
 ### Creating a New Release
 
-**Step 1: Merge to main**
-```bash
-# Create PR: develop → main
-gh pr create --base main --head develop --title "Release v1.2.0"
+Merge a release PR from `develop` into `main`, with a `major`, `minor` or `patch` label. Never create the version tag or the GitHub release by hand: the **Version Tag & Release** workflow (`version-tag.yml`) does it. In this order, it:
 
-# Review and merge PR
-gh pr merge --merge
-```
+1. bumps the version, updates `CHANGELOG.md`, commits and pushes the `vX.Y.Z` tag;
+2. starts the Docker build of that tag and waits for it;
+3. once the images are published, moves the `stable` git tag and publishes the GitHub release.
 
-**Step 2: Create version tag**
-```bash
-# Switch to main and pull latest
-git checkout main
-git pull
-
-# Create and push tag
-git tag v1.2.0
-git push origin v1.2.0
-```
-
-**Step 3: Automated CI/CD**
-
-GitHub Actions automatically:
-1. Builds Docker image
-2. Runs tests
-3. Publishes to GHCR with tags:
-   - `:stable` (updated)
-   - `:v1.2.0` (new)
-   - `:v1.2` (new or updated)
-   - `:v1` (new or updated)
-   - `:main` (updated)
-
-**Step 4: Create GitHub Release**
-```bash
-# Create release from tag
-gh release create v1.2.0 --title "v1.2.0" --notes-file CHANGELOG.md
-
-# Or manually:
-# Go to: https://github.com/PhBassin/allo-scrapper/releases/new
-# - Choose tag: v1.2.0
-# - Release title: v1.2.0
-# - Description: Copy relevant section from CHANGELOG.md
-# - Click "Publish release"
-```
+So a tag alone does not announce a version: if its images fail, there is no GitHub release. The rules, and what to do in that case, are in [CONTRIBUTING.md → Releases and versioning](../../../CONTRIBUTING.md#releases-and-versioning).
 
 ### Semantic Versioning
 
@@ -190,21 +153,6 @@ Follow [Semantic Versioning](https://semver.org/):
 - **MAJOR** (v2.0.0): Breaking changes
 - **MINOR** (v1.2.0): New features (backward compatible)
 - **PATCH** (v1.1.1): Bug fixes (backward compatible)
-
-**Examples:**
-```bash
-# Bug fix
-git tag v1.1.1
-git push origin v1.1.1
-
-# New feature
-git tag v1.2.0
-git push origin v1.2.0
-
-# Breaking change
-git tag v2.0.0
-git push origin v2.0.0
-```
 
 ---
 

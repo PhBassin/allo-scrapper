@@ -663,11 +663,10 @@ The same applies to `migrations/029_queued_reports_and_heartbeat.sql`, which
 ships with it. Without it, a cron run cannot create its report, so it does not
 scrape at all, and the heartbeats of the other runs fail.
 
-So migrate before the new scrapers start. Wait until the « Docker Build & Push »
-workflow of the release tag has finished: the images are published after the
-tag, and `pull` would bring the old ones until then. Do it when no report is « En cours »
-in the admin: stopping a scraper cuts its run. Replace step 2 of the
-[update procedure](#update-procedure) by:
+So migrate before the new scrapers start. Wait until the GitHub release is
+published: it comes after its images, and `pull` could bring the old ones until
+then. Do it when no report is « En cours » in the admin: stopping a scraper cuts
+its run. Replace step 2 of the [update procedure](#update-procedure) by:
 
 ```bash
 docker compose stop ics-scraper ics-scraper-cron
@@ -690,8 +689,8 @@ If `.env` pins `IMAGE_TAG` to a version, change it after step 1, not before:
 step 1 would otherwise recreate the scrapers with the new image.
 
 **With Watchtower**, which replaces all the images on its own, stop it **before
-the release is published**, and again right after step 1 (which starts it again
-if its config changed):
+the release PR is merged** (the images come out before the GitHub release), and
+again right after step 1 (which starts it again if its config changed):
 
 ```bash
 docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml --env-file .env stop watchtower

@@ -46,8 +46,9 @@ at `../scripts/deploy-rollback.sh`.
 - **Watchtower with label scope.** Only the three app containers have the
   `watchtower.enable=true` label. Traefik and Watchtower itself are never
   auto-updated — update them explicitly when needed.
-- **`:stable` tier.** Follows the latest `vX.Y.Z` tag (set by CI when a semver
-  tag is pushed). `develop` pushes go to `:latest` and are NOT auto-deployed.
+- **`:stable` tier.** Follows the latest `vX.Y.Z` version (set by CI once the
+  images of that version are built, just before its GitHub release).
+  `develop` pushes go to `:latest` and are NOT auto-deployed.
 
 ## Prerequisites on the VPS
 
@@ -163,14 +164,10 @@ The dashboard is **off by default** (good for prod). To enable it temporarily:
 
 ## Verify auto-update works
 
-Once bootstrapped, push a new tag from your workstation:
-
-```bash
-git tag v4.7.5
-git push origin v4.7.5
-```
-
-CI builds and tags `:stable`. Within ~10 minutes on the VPS:
+Once bootstrapped, wait for the next release (made by merging a release PR, see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md#releases-and-versioning)). CI builds its
+images, tags them `:stable`, then publishes the GitHub release. Within ~10 minutes
+on the VPS:
 
 ```bash
 docker compose -f docker-compose.yaml -f deploy/docker-compose.prod.yml logs -f watchtower
@@ -199,14 +196,15 @@ them), checks the merged config against `.env`, then installs the files
 the services whose config changed. DB and Redis are not touched unless their
 own definition changed. Running it when nothing changed is a no-op.
 
-Do it as soon as the release is tagged. Its release PR lists the new or
-changed env vars and compose changes: if one needs a value in `.env` (the
+Do it as soon as the GitHub release is published, not from its tag alone: a
+version whose images failed has a tag but no release. Its release PR lists the
+new or changed env vars and compose changes: if one needs a value in `.env` (the
 script flags it), add it **before** applying. It makes no difference whether
 Watchtower has already swapped the image: both orders end in the same state.
 
 One exception: for the release that brings migration 028, run
-`dc stop watchtower` before the release is published, wait until the
-« Docker Build & Push » workflow of its tag has finished, then follow
+`dc stop watchtower` before the release PR is merged (the images come out before
+the GitHub release), wait until the GitHub release is published, then follow
 [Update that brings migration 028](../docs/guides/deployment/production.md#update-that-brings-migration-028),
 with the `dc` alias below instead of `docker compose`. If Watchtower has already
 replaced the images, check that `ics-web` is healthy and start a new scrape if a
