@@ -31,7 +31,7 @@ Allo-Scrapper uses **`express-rate-limit`** middleware to protect the API from a
 
 - **Per-IP rate limiting**: Limits are tracked by client IP address (IPv6 addresses are grouped by subnet)
 - **Per-user rate limiting**: The protected and scraper limiters track authenticated requests by user instead
-- **Sliding window**: Requests counted within a rolling time window
+- **Fixed window**: Each window starts at the first request of a client and lasts a fixed time
 - **Standard headers**: `RateLimit-*` headers included in all `/api/*` responses
 - **Configurable**: All limits adjustable in **Admin → Rate Limits** (see [Configuration](#configuration))
 - **Tiered limits**: Different limits for different endpoint types
@@ -39,15 +39,15 @@ Allo-Scrapper uses **`express-rate-limit`** middleware to protect the API from a
 
 ### Strategy
 
-Rate limits are applied **per IP address** using a sliding window algorithm. The protected and scraper limiters are the exception: a request carrying a current access token (the `access_token` cookie or a Bearer header) is counted **per user**, so users behind the same IP do not share a quota. Requests with a missing, invalid, expired or revoked token fall back to the IP.
+Rate limits are applied **per IP address** using a fixed window. The protected and scraper limiters are the exception: a request carrying a current access token (the `access_token` cookie or a Bearer header) is counted **per user**, so users behind the same IP do not share a quota. Requests with a missing, invalid, expired or revoked token fall back to the IP.
 
 ```
 Window: 15 minutes (default)
 Max requests: Varies by endpoint type
-Counter reset: Rolling (not fixed intervals)
+Counter reset: One window after the first request it counts
 ```
 
-**Example**: If you make 50 requests at 10:00 AM, the counter resets at 10:15 AM (not at the next hour).
+**Example**: If your first request is at 10:00 AM, all your requests until 10:15 AM are counted together, then the counter restarts from zero. The next window starts with your next request.
 
 ### Cost of per-user keys
 
@@ -70,11 +70,14 @@ Different endpoint types have different rate limits to balance security and usab
 | **General** | `/api/*` (all endpoints) | 15 min | 100 | `RATE_LIMIT_GENERAL_MAX` |
 | **Authentication** | `POST /api/auth/login`, `/api/auth/refresh`, `/api/auth/change-password` | 15 min | 5 failed requests, all three together¹ | `RATE_LIMIT_AUTH_MAX` |
 | **User creation** | `POST /api/users` | 1 hour | 3 | `RATE_LIMIT_REGISTER_MAX` |
-| **Protected** | `/api/reports/*` | 15 min | 60 | `RATE_LIMIT_PROTECTED_MAX` |
-| **Scraper** | `/api/scraper/trigger` | 15 min | 10 | `RATE_LIMIT_SCRAPER_MAX` |
-| **Public** | `/api/movies/*`, `/api/theaters/*` | 15 min | 100 | `RATE_LIMIT_PUBLIC_MAX` |
+| **Protected** | Most routes that need a login: [full list](#protected-endpoints-limiter) | 15 min | 60 | `RATE_LIMIT_PROTECTED_MAX` |
+| **Scraper** | `/api/scraper/trigger`, `/resume/:reportId`, `/status`, `/progress` | 15 min | 10 | `RATE_LIMIT_SCRAPER_MAX` |
+| **Public** | `GET /api/movies/*`, `GET /api/theaters/*` | 15 min | 100 | `RATE_LIMIT_PUBLIC_MAX` |
+| **Health check** | `GET /api/health` (loopback exempt²) | 1 min | 10 | `RATE_LIMIT_HEALTH_MAX` |
 
 **¹ Note**: The authentication limiter only counts **failed requests** (status 400 or above). Successful ones don't count toward the limit (`skipSuccessfulRequests: true`).
+
+**² Note**: Only requests sent from the server's own machine or container (`127.0.0.1`, `::1`) are exempt, such as the Docker health check of `docker-compose.yaml`. Other Docker or Kubernetes addresses are limited, Kubernetes HTTP probes included. The general limiter still counts every request.
 
 ---
 
@@ -194,21 +197,33 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # 1 hour in milliseconds
 
 ### Protected Endpoints Limiter
 
-**Applies to**: `/api/reports/*`
+**Applies to**:
+- `/api/reports/*`
+- `/api/users/*`
+- `/api/roles/*`
+- `/api/system/*`
+- `/api/admin/rate-limits/*`
+- `/api/scraper/schedules/*`
+- `/api/settings/*`, except the public `GET /api/settings`
+- `POST /api/theaters`, `PUT /api/theaters/:id` and `DELETE /api/theaters/:id`
 
-**Default**: 60 requests per 15 minutes, per user
+**Default**: 60 requests per 15 minutes, per user, all these endpoints together
 
-**Purpose**: Allow authenticated users more requests than public users
-
-**Usage**: Applied to mutation endpoints that require authentication but aren't as sensitive as authentication routes.
+**Purpose**: Limit what one user can do, without sharing a quota between users behind the same IP
 
 ---
 
 ### Scraper Limiter
 
-**Applies to**: `/api/scraper/trigger`
+**Applies to**:
+- `POST /api/scraper/trigger`
+- `POST /api/scraper/resume/:reportId`
+- `GET /api/scraper/status`
+- `GET /api/scraper/progress`
 
-**Default**: 10 scrape requests per 15 minutes, per user
+The schedules (`/api/scraper/schedules/*`) use the protected limiter instead.
+
+**Default**: 10 requests per 15 minutes, per user, the four endpoints together: reading the status or opening the progress stream counts too
 
 **Purpose**: Prevent triggering too many concurrent expensive scraping operations
 
@@ -223,15 +238,16 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # 1 hour in milliseconds
 ### Public Endpoints Limiter
 
 **Applies to**: 
-- `/api/movies/*`
-- `/api/theaters/*`
-- Other public read endpoints
+- `GET /api/movies`, `GET /api/movies/search` and `GET /api/movies/:id`
+- `GET /api/theaters` and `GET /api/theaters/:id`
 
-**Default**: 100 requests per 15 minutes
+The other public endpoints, such as `GET /api/settings` and `GET /api/theme.css`, only have the general limiter.
+
+**Default**: 100 requests per 15 minutes, per IP
 
 **Purpose**: Allow reasonable read access to public data
 
-**Same as general limit**: Currently identical to `generalLimiter`, but separate for future customization.
+**Same default as the general limit**: Each request counts toward both limiters, so with the default values the general one is reached first or at the same time.
 
 ---
 
@@ -423,6 +439,8 @@ RATE_LIMIT_REGISTER_WINDOW_MS=3600000  # User creation window (1 hour)
 RATE_LIMIT_PROTECTED_MAX=60         # Protected endpoints
 RATE_LIMIT_SCRAPER_MAX=10           # Scraper trigger
 RATE_LIMIT_PUBLIC_MAX=100           # Public endpoints
+RATE_LIMIT_HEALTH_MAX=10            # Health check
+RATE_LIMIT_HEALTH_WINDOW_MS=60000   # Health check window (1 minute)
 ```
 
 **Login throttle** (environment only, not in Admin → Rate Limits):
@@ -435,25 +453,15 @@ LOGIN_THROTTLE_ACCOUNT_MAX=50       # Failures per account and hour, all IPs
 
 ### Adjusting Limits
 
-**Production (stricter limits)**:
-```bash
-RATE_LIMIT_GENERAL_MAX=50           # Stricter general limit
-RATE_LIMIT_AUTH_MAX=3               # Only 3 failed authentication requests
-RATE_LIMIT_SCRAPER_MAX=5            # Fewer scrape triggers
-```
+Set these values in **Admin → Rate Limits**. The names below are the fields of the [Admin Rate Limit API](#update-rate-limit-configuration), which also gives the allowed ranges.
 
-**Development (relaxed limits)**:
-```bash
-RATE_LIMIT_GENERAL_MAX=1000         # Generous for testing
-RATE_LIMIT_AUTH_MAX=100             # Don't lock out during testing
-RATE_LIMIT_SCRAPER_MAX=50           # Frequent scraping during dev
-```
+| Use case | Example values |
+|----------|----------------|
+| Production (stricter limits) | `generalMax` 50, `authMax` 3, `scraperMax` 5 |
+| Development (relaxed limits) | `generalMax` 1000, `authMax` 50, `scraperMax` 50 |
+| High-traffic public API | `generalMax` 1000, `publicMax` 500, `protectedMax` 200 |
 
-**High-traffic public API**:
-```bash
-RATE_LIMIT_PUBLIC_MAX=500           # Allow more public read requests
-RATE_LIMIT_PROTECTED_MAX=200        # Allow more authenticated requests
-```
+The general limit counts every `/api/*` request of an IP: raise it too, or it is reached before the others.
 
 ---
 
@@ -596,13 +604,9 @@ export const generalLimiter = rateLimit({
 
 ### Rate limit headers missing
 
-**Cause**: Endpoint doesn't have rate limiting middleware applied
+**Cause**: The request did not reach the general limiter: it is outside `/api`, or it was rejected earlier (for example `403 CSRF token missing or invalid.`)
 
-**Solution**: Check that route uses the appropriate limiter:
-
-```typescript
-router.get('/movies', publicLimiter, getMovies);
-```
+**Solution**: Check the path and the status code. Every other `/api/*` response carries the headers: see [Which Limiter the Headers Describe](#which-limiter-the-headers-describe).
 
 ---
 
@@ -632,28 +636,41 @@ GET /api/admin/rate-limits
 
 🔒 **Permission:** `ratelimits:read`
 
-Returns all configured rate limits with their current values and sources.
+Returns the current limits and where they come from.
 
 **Response (200 OK):**
 ```json
 {
   "success": true,
   "data": {
-    "general": { "max": 100, "windowMs": 900000, "source": "database" },
-    "auth": { "max": 5, "windowMs": 900000, "source": "env" },
-    "register": { "max": 3, "windowMs": 3600000, "source": "default" },
-    "protected": { "max": 60, "windowMs": 900000, "source": "database" },
-    "scraper": { "max": 10, "windowMs": 900000, "source": "database" },
-    "public": { "max": 100, "windowMs": 900000, "source": "default" },
-    "health": { "max": 10, "windowMs": 60000, "source": "default" }
+    "config": {
+      "windowMs": 900000,
+      "generalMax": 100,
+      "authMax": 5,
+      "registerMax": 3,
+      "registerWindowMs": 3600000,
+      "protectedMax": 60,
+      "scraperMax": 10,
+      "publicMax": 100,
+      "healthMax": 10,
+      "healthWindowMs": 60000
+    },
+    "source": "database",
+    "updatedAt": "2026-03-20T14:30:00.000Z",
+    "updatedBy": { "id": 1, "username": "admin" },
+    "environment": "production"
   }
 }
 ```
 
-**`source` values:**
-- `database` — Value was set via admin UI (highest priority)
-- `env` — Value comes from environment variable
-- `default` — Hard-coded default value
+`updatedBy` is `null` as long as nobody has changed the limits.
+
+**`source` values** (one for the whole configuration):
+- `database` — The `rate_limit_configs` row. This is the normal case, even if nobody has changed the default limits
+- `env` — The row is missing or cannot be read, and at least one `RATE_LIMIT_*` variable is set
+- `default` — The row is missing or cannot be read, and no variable is set
+
+With `env` and `default`, `updatedAt`, `updatedBy` and `environment` are `null`.
 
 ---
 
@@ -665,46 +682,70 @@ PUT /api/admin/rate-limits
 
 🔒 **Permission:** `ratelimits:update`
 
-Updates one or more rate limit values. All fields are optional. See [When changes take effect](#when-changes-take-effect).
+Updates one or more rate limit values. All fields are optional; the fields you leave out keep their value. See [When changes take effect](#when-changes-take-effect).
 
-**Request Body:**
+**Request Body:** a flat object of numbers.
 ```json
 {
-  "general": { "max": 150, "windowMs": 900000 },
-  "auth": { "max": 3 },
-  "scraper": { "max": 5 }
+  "generalMax": 150,
+  "authMax": 3,
+  "scraperMax": 5
 }
 ```
 
-**Validation constraints:**
+**Validation constraints** (also returned by [`GET /api/admin/rate-limits/constraints`](#get-validation-constraints)):
 
-| Tier | `max` range | `windowMs` range |
-|------|------------|-----------------|
-| `general` | 10–10000 | 60000–3600000 |
-| `auth` | 1–100 | 60000–3600000 |
-| `register` | 1–50 | 300000–86400000 |
-| `protected` | 10–1000 | 60000–3600000 |
-| `scraper` | 1–100 | 60000–3600000 |
-| `public` | 10–10000 | 60000–3600000 |
-| `health` | 1–100 | 10000–3600000 |
+| Field | Allowed range |
+|-------|---------------|
+| `windowMs` | 60000–3600000 (1 minute to 1 hour) |
+| `generalMax` | 10–1000 |
+| `authMax` | 3–50 |
+| `registerMax` | 1–20 |
+| `registerWindowMs` | 300000–86400000 (5 minutes to 24 hours) |
+| `protectedMax` | 10–500 |
+| `scraperMax` | 5–100 |
+| `publicMax` | 20–1000 |
+| `healthMax` | 5–100 |
+| `healthWindowMs` | 60000 only (1 minute) |
 
-**Response (200 OK):**
+`windowMs` is shared by all limiters except user creation and health check.
+
+**Response (200 OK):** the whole configuration after the update.
 ```json
 {
   "success": true,
   "data": {
-    "updated": ["general", "auth", "scraper"],
-    "message": "Rate limits updated. Changes apply within 30 seconds."
+    "config": {
+      "windowMs": 900000,
+      "generalMax": 150,
+      "authMax": 3,
+      "registerMax": 3,
+      "registerWindowMs": 3600000,
+      "protectedMax": 60,
+      "scraperMax": 5,
+      "publicMax": 100,
+      "healthMax": 10,
+      "healthWindowMs": 60000
+    },
+    "source": "database",
+    "updatedAt": "2026-03-20T14:30:00.000Z",
+    "updatedBy": { "id": 1, "username": "" },
+    "environment": "production",
+    "message": "Rate limits updated. Changes take effect immediately."
   }
 }
 ```
 
-**Example:**
+`updatedBy.username` is always empty in this response; `GET /api/admin/rate-limits` gives the name.
+
+**Errors (400):** `<field> must be a number` · `Unknown field: <field>` · `<field> must be between <min> and <max> <unit>`
+
+**Example** (see [curl setup](./auth.md#curl-setup) for `cookies.txt` and `$CSRF`):
 ```bash
-curl -X PUT http://localhost:3000/api/admin/rate-limits \
-  -H "Authorization: Bearer $TOKEN" \
+curl -b cookies.txt -X PUT http://localhost:3000/api/admin/rate-limits \
+  -H "X-CSRF-Token: $CSRF" \
   -H "Content-Type: application/json" \
-  -d '{"scraper": {"max": 5}, "auth": {"max": 3}}'
+  -d '{"scraperMax": 5, "authMax": 3}'
 ```
 
 ---
@@ -717,15 +758,12 @@ POST /api/admin/rate-limits/reset
 
 🔒 **Permission:** `ratelimits:reset`
 
-Removes all database-stored overrides. All limits revert to environment variable values (or hard-coded defaults). See [When changes take effect](#when-changes-take-effect).
+Writes the built-in default limits to the database. The `RATE_LIMIT_*` environment variables are not used. See [When changes take effect](#when-changes-take-effect).
 
-**Response (200 OK):**
+**Response (200 OK):** the same format as an [update](#update-rate-limit-configuration), with the default values and this message:
 ```json
 {
-  "success": true,
-  "data": {
-    "message": "All rate limits reset to defaults."
-  }
+  "message": "Rate limits reset to default values"
 }
 ```
 
@@ -734,37 +772,69 @@ Removes all database-stored overrides. All limits revert to environment variable
 ### Get Rate Limit Audit Log
 
 ```http
-GET /api/admin/rate-limits/audit-log
+GET /api/admin/rate-limits/audit
 ```
 
 🔒 **Permission:** `ratelimits:audit`
 
-Returns a paginated history of all rate limit changes with user attribution.
+Returns a paginated history of all rate limit changes, newest first. An update or a reset adds one entry per field that really changed.
 
 **Query Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `limit` | integer | `50` | Max entries to return |
+| `limit` | integer | `50` | Max entries to return (200 at most) |
 | `offset` | integer | `0` | Number of entries to skip |
+| `userId` | integer | — | Only the changes made by this user |
 
 **Response (200 OK):**
 ```json
 {
   "success": true,
-  "data": [
-    {
-      "id": 12,
-      "tier": "scraper",
-      "field": "max",
-      "old_value": "10",
-      "new_value": "5",
-      "changed_by": 1,
-      "changed_by_username": "admin",
-      "changed_at": "2026-03-20T14:30:00.000Z"
-    }
-  ],
-  "total": 1
+  "data": {
+    "logs": [
+      {
+        "id": 12,
+        "changed_at": "2026-03-20T14:30:00.000Z",
+        "changed_by": 1,
+        "changed_by_username": "admin",
+        "changed_by_role": "admin",
+        "field_name": "scraper_max",
+        "old_value": "10",
+        "new_value": "5",
+        "user_ip": "192.168.1.20",
+        "user_agent": "Mozilla/5.0"
+      }
+    ],
+    "total": 1,
+    "limit": 50,
+    "offset": 0
+  }
+}
+```
+
+`field_name` is the database column (`scraper_max`), not the API field (`scraperMax`).
+
+---
+
+### Get Validation Constraints
+
+```http
+GET /api/admin/rate-limits/constraints
+```
+
+🔒 **Permission:** `ratelimits:read`
+
+Returns the allowed range of every field of the [update](#update-rate-limit-configuration).
+
+**Response (200 OK)**, shortened to two fields:
+```json
+{
+  "success": true,
+  "data": {
+    "windowMs": { "min": 60000, "max": 3600000, "unit": "milliseconds" },
+    "generalMax": { "min": 10, "max": 1000, "unit": "requests" }
+  }
 }
 ```
 
