@@ -71,6 +71,10 @@ export async function attempt(username: string, ip: string): Promise<number> {
   }
 }
 
+async function logIn(username: string, ip: string): Promise<void> {
+  await (await reserveLoginAttempt(username, ip)).succeeded();
+}
+
 async function fail(times: number, username: string, ip: string): Promise<void> {
   for (let i = 0; i < times; i++) expect(await attempt(username, ip)).toBe(0);
 }
@@ -178,6 +182,50 @@ export function describeLoginThrottle(name: string, elapse: (ms: number) => void
       for (let i = 0; i < 50; i++) expect(await attempt(username, ip)).toBeGreaterThan(0);
 
       expect(await attempt(username, '203.0.113.8')).toBe(0);
+    });
+
+    it('forgets the failures of the IP, and its block, on success', async () => {
+      const username = newUsername();
+      await fail(4, username, ip);
+      // The fifth attempt sets the block before its password is known
+      await logIn(username, ip);
+
+      await fail(5, username, ip);
+      expect(await attempt(username, ip)).toBeLessThanOrEqual(60);
+    });
+
+    it('keeps the failures of the other IPs on success', async () => {
+      const username = newUsername();
+      await fail(5, username, '203.0.113.8');
+      await logIn(username, ip);
+      expect(await attempt(username, '203.0.113.8')).toBeGreaterThan(0);
+    });
+
+    it('does not count successes against the account, nor reset its failures', async () => {
+      const username = newUsername();
+      await failFromManyIps(49, username);
+      for (let i = 0; i < 3; i++) await logIn(username, ip);
+
+      await fail(1, username, ip);
+      expect(await attempt(username, '203.0.113.8')).toBeGreaterThan(0);
+    });
+
+    it('starts no window on a success', async () => {
+      const username = newUsername();
+      await logIn(username, ip);
+      await elapse(30 * MINUTE);
+      await failFromManyIps(50, username);
+      expect(await attempt(username, ip)).toBeGreaterThan(1_800);
+    });
+
+    it('does not lend a failure to the next window when a success outlives its own', async () => {
+      const username = newUsername();
+      const slow = await reserveLoginAttempt(username, ip);
+      await elapse(60 * MINUTE);
+      await slow.succeeded();
+
+      await failFromManyIps(50, username);
+      expect(await attempt(username, ip)).toBeGreaterThan(0);
     });
   });
 }

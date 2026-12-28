@@ -50,6 +50,12 @@ end
 return 0
 `;
 
+/** A counted login attempt, let through to the password check. */
+export interface LoginAttempt {
+  /** The password was right: this attempt was not a failure after all. */
+  succeeded(): Promise<void>;
+}
+
 function throttleKeys(username: string, ip: string): string[] {
   // Hashed: the username is whatever the request carries, of any length
   const account = createHash('sha256').update(username).digest('hex');
@@ -65,7 +71,7 @@ function throttleKeys(username: string, ip: string): string[] {
  * `TooManyRequestsError` when it must wait. Call it before checking the
  * password, for unknown usernames too: the answer must not tell them apart.
  */
-export async function reserveLoginAttempt(username: string, ip: string): Promise<void> {
+export async function reserveLoginAttempt(username: string, ip: string): Promise<LoginAttempt> {
   const waitMs = Number(
     await getRedisClient().runScript(RESERVE_SCRIPT, throttleKeys(username, ip), [
       IP_MAX,
@@ -77,4 +83,6 @@ export async function reserveLoginAttempt(username: string, ip: string): Promise
     ]),
   );
   if (waitMs > 0) throw new TooManyRequestsError(LOGIN_THROTTLED_MESSAGE, Math.ceil(waitMs / 1_000));
+
+  return { succeeded: async () => {} };
 }
