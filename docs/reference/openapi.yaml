@@ -6,10 +6,21 @@ info:
     
     **Authentication**: All protected endpoints require a JWT token in the `Authorization: Bearer <token>` header.
     
-    **Rate Limiting**: API enforces rate limits per endpoint group:
-    - Public endpoints: 100 requests/minute
-    - Protected endpoints: 60 requests/minute
-    - Scraper endpoints: 10 requests/minute
+    **CSRF token**: Every write request (POST, PUT, DELETE) except the login also needs the CSRF token
+    set by the login, even with a Bearer token: send the `csrf_token` cookie back, and repeat its value
+    in the `X-CSRF-Token` header. Without them, the answer is a 403.
+    
+    **Response format**: JSON responses are wrapped: `{"success": true, "data": ...}` on success,
+    `{"success": false, "error": "..."}` on error. A 204 has no body.
+    
+    **Rate Limiting**: Default limits, which an administrator can change:
+    - All endpoints together: 100 requests per 15 minutes, per IP
+    - Login, session refresh and password change together: 5 failed requests per 15 minutes, per IP
+    - Theaters and movies (GET): 100 requests per 15 minutes, per IP
+    - Scraper trigger and status: 10 requests per 15 minutes, per user
+    - Other endpoints that need a login: 60 requests per 15 minutes, per user, all together
+    
+    Any endpoint can therefore answer 429, usually with a plain text body. See `docs/reference/api/rate-limiting.md`.
   version: 3.0.0
   contact:
     name: Allo-Scrapper Project
@@ -31,6 +42,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: JWT token obtained from /auth/login
+    CsrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Value of the `csrf_token` cookie set by /auth/login
+    CsrfCookie:
+      type: apiKey
+      in: cookie
+      name: csrf_token
+      description: CSRF cookie set by /auth/login
 
   schemas:
     # User & Auth
@@ -340,19 +361,31 @@ components:
           enum: [development, production]
           example: production
 
-    # Error Response
+    # Response wrappers
+    Success:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          description: Content of the response, described by each endpoint
+
     Error:
       type: object
+      required:
+        - success
+        - error
       properties:
+        success:
+          type: boolean
+          enum: [false]
         error:
           type: string
-          example: Not Found
-        message:
-          type: string
-          example: Theater with ID c99999 not found
-        statusCode:
-          type: integer
-          example: 404
+          example: Role not found
 
   responses:
     UnauthorizedError:
@@ -362,7 +395,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     ForbiddenError:
-      description: Insufficient permissions
+      description: Insufficient permissions, or CSRF token missing or invalid on a write request
       content:
         application/json:
           schema:
@@ -379,6 +412,15 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    TheaterConflictError:
+      description: A theater with this ID already exists. Nothing is created, and no scrape is queued.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Theater with this ID already exists
     ValidationError:
       description: Invalid request parameters
       content:
@@ -386,11 +428,22 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     TooManyRequestsError:
-      description: Rate limit exceeded
-      content:
-        application/json:
+      description: >-
+        Rate limit exceeded. `Retry-After` is sent by the general and the protected
+        limiters, not by the scraper limiter.
+      headers:
+        Retry-After:
+          description: Seconds to wait
+          required: false
           schema:
-            $ref: '#/components/schemas/Error'
+            type: integer
+            minimum: 1
+            example: 600
+      content:
+        text/html:
+          schema:
+            type: string
+            example: Too many requests, please try again later.
 
 security:
   - BearerAuth: []
@@ -414,7 +467,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LoginResponse'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResponse'
         '400':
           description: Username or password missing, or username not a string
           content:
@@ -509,21 +567,21 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  theaters:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Theater'
-                  total:
-                    type: integer
-                    example: 150
-                  page:
-                    type: integer
-                    example: 1
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Theater'
     post:
       summary: Create Theater
       tags: [Theaters]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Add a new theater to the system (requires `theaters:create` permission)
       requestBody:
         required: true
@@ -537,13 +595,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Theater'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Theater'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '409':
-          $ref: '#/components/responses/ConflictError'
+          $ref: '#/components/responses/TheaterConflictError'
 
   /theaters/{id}:
     get:
@@ -559,16 +622,33 @@ paths:
             example: c12345
       responses:
         '200':
-          description: Theater details
+          description: Showtimes of the theater for the current week
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Theater'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          showtimes:
+                            type: array
+                            items:
+                              type: object
+                          weekStart:
+                            type: string
+                            format: date
         '404':
           $ref: '#/components/responses/NotFoundError'
     put:
       summary: Update Theater
       tags: [Theaters]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       parameters:
         - name: id
           in: path
@@ -592,7 +672,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Theater'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Theater'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -602,6 +687,10 @@ paths:
     delete:
       summary: Delete Theater
       tags: [Theaters]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       parameters:
         - name: id
           in: path
@@ -646,14 +735,20 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  movies:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Movie'
-                  total:
-                    type: integer
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          movies:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Movie'
+                          weekStart:
+                            type: string
+                            format: date
 
   /movies/search:
     get:
@@ -673,9 +768,19 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Movie'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          movies:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Movie'
+                          query:
+                            type: string
 
   /movies/{id}:
     get:
@@ -694,7 +799,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Movie'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Movie'
         '404':
           $ref: '#/components/responses/NotFoundError'
 
@@ -702,6 +812,10 @@ paths:
     post:
       summary: Trigger Scraping
       tags: [Scraper]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Enqueue a scraping job to process all theaters (requires `scraper:trigger` permission)
       requestBody:
         content:
@@ -719,13 +833,20 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  reportId:
-                    type: integer
-                  status:
-                    type: string
-                    example: queued
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          reportId:
+                            type: integer
+                          message:
+                            type: string
+                            example: Scrape job queued for microservice
+                          queueDepth:
+                            type: integer
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -744,55 +865,71 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  running:
-                    type: boolean
-                  lastRun:
-                    type: string
-                    format: date-time
-                  queueDepth:
-                    type: integer
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          isRunning:
+                            type: boolean
+                          latestReport:
+                            nullable: true
+                            allOf:
+                              - $ref: '#/components/schemas/ScrapeReport'
 
-  /scraper/reports:
+  /reports:
     get:
       summary: List Scrape Reports
-      tags: [Scraper]
-      description: Get list of all scraping reports (requires `reports:list` permission)
+      tags: [Reports]
+      description: Get the scraping reports, most recent first, with pagination (requires `reports:list` permission)
       parameters:
         - name: page
           in: query
           schema:
             type: integer
             default: 1
-        - name: limit
+        - name: pageSize
           in: query
           schema:
             type: integer
-            default: 50
+            default: 20
+            maximum: 100
       responses:
         '200':
           description: Scrape reports
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  reports:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ScrapeReport'
-                  total:
-                    type: integer
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/ScrapeReport'
+                          total:
+                            type: integer
+                          page:
+                            type: integer
+                          pageSize:
+                            type: integer
+                          totalPages:
+                            type: integer
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
 
-  /scraper/reports/{id}:
+  /reports/{id}:
     get:
       summary: Get Scrape Report
-      tags: [Scraper]
+      tags: [Reports]
       description: Get details of a specific scraping report (requires `reports:view` permission)
       parameters:
         - name: id
@@ -806,7 +943,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScrapeReport'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ScrapeReport'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -826,10 +968,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AppSettings'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppSettings'
     put:
       summary: Update Settings
       tags: [Settings]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Update application settings (admin only, requires `settings:update` permission)
       requestBody:
         required: true
@@ -849,7 +1000,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AppSettings'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppSettings'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -866,7 +1022,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AppSettings'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppSettings'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -876,6 +1037,10 @@ paths:
     post:
       summary: Reset Settings to Defaults
       tags: [Settings]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Restore default settings (admin only, requires `settings:reset` permission)
       responses:
         '200':
@@ -883,7 +1048,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AppSettings'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppSettings'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -901,7 +1071,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SystemHealth'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SystemHealth'
         '503':
           description: System is unhealthy
           content:
@@ -920,7 +1095,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SystemInfo'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SystemInfo'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -937,9 +1117,14 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Role'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Role'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -947,6 +1132,10 @@ paths:
     post:
       summary: Create Role
       tags: [Roles]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Create a new custom role (requires `roles:create` permission)
       requestBody:
         required: true
@@ -971,7 +1160,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Role'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Role'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -996,7 +1190,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Role'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Role'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -1006,6 +1205,10 @@ paths:
     put:
       summary: Update Role
       tags: [Roles]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Update role and permissions (requires `roles:update` permission)
       parameters:
         - name: id
@@ -1034,7 +1237,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Role'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Role'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -1044,6 +1252,10 @@ paths:
     delete:
       summary: Delete Role
       tags: [Roles]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Delete a custom role (requires `roles:delete` permission, cannot delete system roles)
       parameters:
         - name: id
@@ -1083,14 +1295,14 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  users:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/User'
-                  total:
-                    type: integer
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/User'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -1113,16 +1325,50 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+    delete:
+      summary: Delete User
+      tags: [Users]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
+      description: Delete a user account (requires `users:delete` permission, cannot delete last admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: User deleted
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /users/{id}/role:
     put:
       summary: Update User Role
       tags: [Users]
+      security:
+        - BearerAuth: []
+          CsrfHeader: []
+          CsrfCookie: []
       description: Change user's role (requires `users:update` permission). The user's current access token is rejected at once (token version bumped); the web client refreshes it silently into the new role, without a re-login.
       parameters:
         - name: id
@@ -1147,26 +1393,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
-    delete:
-      summary: Delete User
-      tags: [Users]
-      description: Delete a user account (requires `users:delete` permission, cannot delete last admin)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      responses:
-        '204':
-          description: User deleted
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -1182,7 +1414,9 @@ tags:
   - name: Movies
     description: Movie catalog and details
   - name: Scraper
-    description: Scraping jobs and reports
+    description: Scraping jobs
+  - name: Reports
+    description: Scraping reports
   - name: Settings
     description: Application settings and configuration
   - name: System

@@ -75,7 +75,7 @@ https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/phbassin/
 
 ## API Structure
 
-The API is organized into **8 main resource groups**:
+The API is organized into **9 main resource groups**:
 
 ### 1. **Authentication** (`/auth`)
 - `POST /auth/login` – User login
@@ -96,10 +96,12 @@ The API is organized into **8 main resource groups**:
 ### 4. **Scraper** (`/scraper`)
 - `POST /scraper/trigger` – Trigger scraping job
 - `GET /scraper/status` – Get scraper status
-- `GET /scraper/reports` – List scrape reports
-- `GET /scraper/reports/{id}` – Get report details
 
-### 5. **Settings** (`/settings`)
+### 5. **Reports** (`/reports`)
+- `GET /reports` – List scrape reports
+- `GET /reports/{id}` – Get report details
+
+### 6. **Settings** (`/settings`)
 - `GET /settings` – Get public settings
 - `GET /settings/admin` – Get full settings (admin only)
 - `PUT /settings` – Update settings
@@ -107,23 +109,23 @@ The API is organized into **8 main resource groups**:
 - `POST /settings/export` – Export as JSON
 - `POST /settings/import` – Import from JSON
 
-### 6. **System** (`/system`)
+### 7. **System** (`/system`)
 - `GET /system/health` – Check system health
 - `GET /system/info` – Get system information
 - `GET /system/migrations` – View database migrations
 
-### 7. **Roles** (`/roles`)
+### 8. **Roles** (`/roles`)
 - `GET /roles` – List all roles
 - `POST /roles` – Create role
 - `GET /roles/{id}` – Get role details
 - `PUT /roles/{id}` – Update role
 - `DELETE /roles/{id}` – Delete role
 
-### 8. **Users** (`/users`)
+### 9. **Users** (`/users`)
 - `GET /users` – List users
 - `POST /users` – Create user
 - `GET /users/{id}` – Get user details
-- `PUT /users/{id}` – Update user role
+- `PUT /users/{id}/role` – Update user role
 - `DELETE /users/{id}` – Delete user
 
 ---
@@ -298,9 +300,8 @@ All endpoints return standard HTTP error codes and descriptive error messages:
 
 ```json
 {
-  "error": "Forbidden",
-  "message": "You do not have permission to access this resource",
-  "statusCode": 403
+  "success": false,
+  "error": "Permission denied"
 }
 ```
 
@@ -324,24 +325,24 @@ The API enforces rate limits per endpoint group:
 
 | Endpoint Group | Limit | Window |
 |---|---|---|
-| Public endpoints | 100 requests | 1 minute |
-| Protected endpoints | 60 requests | 1 minute |
-| Scraper endpoints | 10 requests | 1 minute |
+| All endpoints together | 100 requests per IP | 15 minutes |
+| Public endpoints | 100 requests per IP | 15 minutes |
+| Protected endpoints | 60 requests per user | 15 minutes |
+| Scraper endpoints | 10 requests per user | 15 minutes |
 
-**Rate limit info in response headers:**
+These are the default values. The other limits (login, user creation, health check) are in [Rate Limiting](./api/rate-limiting.md).
+
+**Rate limit info in response headers** (`RateLimit-Reset` is in seconds):
 ```
-X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 87
-X-RateLimit-Reset: 1710768300
+RateLimit-Policy: 100;w=900
+RateLimit-Limit: 100
+RateLimit-Remaining: 87
+RateLimit-Reset: 600
 ```
 
-When rate limited, the API returns `429 Too Many Requests`:
-```json
-{
-  "error": "Too Many Requests",
-  "message": "Rate limit exceeded. Try again in 45 seconds.",
-  "statusCode": 429
-}
+When rate limited, the API returns `429 Too Many Requests`, usually with a plain text body:
+```
+Too many requests, please try again later.
 ```
 
 ---
@@ -461,7 +462,7 @@ All endpoints will be pre-configured in Postman.
 **Problem**: Rate limit exceeded
 
 **Solutions:**
-1. Wait for reset time (see `X-RateLimit-Reset` header)
+1. Wait for reset time (see the `Retry-After` header, when present)
 2. Reduce request frequency
 3. Contact admin to increase rate limits if needed
 
