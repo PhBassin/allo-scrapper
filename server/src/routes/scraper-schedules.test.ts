@@ -105,4 +105,38 @@ describe('Routes - Scrape schedules', () => {
       expect((await send(route, { permissions: [], admin: true })).status).toBe(route.status);
     });
   });
+
+  describe('a name already taken', () => {
+    const user = { permissions: [CREATE, UPDATE] };
+
+    // The code is what identifies the error: PostgreSQL translates its messages
+    it.each([
+      ['POST', ROUTES[2], 'INSERT INTO scrape_schedules'],
+      ['PUT', { ...ROUTES[3], body: { name: 'Nightly' } }, 'UPDATE scrape_schedules'],
+    ] as const)('answers 400 to %s and publishes nothing', async (_method, route, failing) => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes(TOKEN_VERSION_QUERY)) return { rows: [{ token_version: 1 }] };
+        if (sql.includes(failing)) throw Object.assign(new Error('clé dupliquée'), { code: '23505' });
+        return { rows: [SCHEDULE] };
+      });
+
+      const response = await send(route, user);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ success: false, error: 'Schedule name already exists' });
+      expect(redis.publishScheduleChange).not.toHaveBeenCalled();
+    });
+
+    it('still answers 500 to POST when the database fails for another reason', async () => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes(TOKEN_VERSION_QUERY)) return { rows: [{ token_version: 1 }] };
+        throw new Error('connection lost');
+      });
+
+      const response = await send(ROUTES[2], user);
+
+      expect(response.status).toBe(500);
+      expect(redis.publishScheduleChange).not.toHaveBeenCalled();
+    });
+  });
 });

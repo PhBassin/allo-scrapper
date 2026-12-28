@@ -129,13 +129,18 @@ router.post(
         return next(new ValidationError('Cron expression is required'));
       }
 
-      const created = await createSchedule(db, {
-        name: name.trim(),
-        description,
-        cron_expression: cron_expression.trim(),
-        enabled,
-        target_theaters,
-      }, userId);
+      let created: ScrapeSchedule;
+      try {
+        created = await createSchedule(db, {
+          name: name.trim(),
+          description,
+          cron_expression: cron_expression.trim(),
+          enabled,
+          target_theaters,
+        }, userId);
+      } catch (error) {
+        return handleUniqueConstraintError(error, next, 'Schedule name already exists');
+      }
 
       await getRedisClient().publishScheduleChange({
         action: 'created',
@@ -181,7 +186,7 @@ router.put(
 
       const response: ApiResponse = { success: true, data: updated };
       res.json(response);
-    } catch (error: any) {
+    } catch (error) {
       handleUniqueConstraintError(error, next, 'Schedule name already exists');
     }
   }
