@@ -111,6 +111,7 @@ describe('System Queries', () => {
             { version: '026_add_refresh_token_successor.sql' },
             { version: '027_add_user_token_version.sql' },
             { version: '028_partial_scrape_attempts.sql' },
+            { version: '029_queued_reports_and_heartbeat.sql' },
           ],
         }),
       } as unknown as DB;
