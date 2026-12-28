@@ -20,7 +20,7 @@ services:
     restart: "no"
 
   ics-web:
-    image: allo-scrapper-e2e-web
+    image: !reset null
     build:
       context: .
       dockerfile: Dockerfile
@@ -46,7 +46,7 @@ services:
   # Takes the scrape jobs of the specs, but has no way out to the source site:
   # each of its runs fails fast, always the same way.
   ics-scraper:
-    image: allo-scrapper-e2e-scraper
+    image: !reset null
     build:
       context: .
       dockerfile: Dockerfile.scraper
@@ -64,7 +64,8 @@ services:
 
 networks:
   ics-network:
-    name: allo-scrapper-e2e
+    # Named after the project, like the images: each checkout has its own stack
+    name: !reset null
     internal: true
   # Docker cannot publish the ports of a container that is only on an internal network
   e2e-published:

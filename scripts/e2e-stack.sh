@@ -2,7 +2,7 @@
 # The Docker stack of the Playwright suite (see "E2E tests" in CONTRIBUTING.md)
 #
 #   scripts/e2e-stack.sh up              build it from the working tree, start it empty, seed it
-#   scripts/e2e-stack.sh down            remove its containers, volumes and secrets
+#   scripts/e2e-stack.sh down            remove its containers, volumes, images and secrets
 #   scripts/e2e-stack.sh logs [args...]  docker compose logs
 #
 # E2E_PORT: port of the app on 127.0.0.1 (default 3000)
@@ -16,10 +16,14 @@ ENV_FILE=.env.e2e.local
 E2E_PORT=${E2E_PORT:-3000}
 export E2E_PORT
 
+# One project per checkout, or `up` and `down` in a git worktree would remove the
+# stack of another one. Its containers, volumes, networks and images take this name.
+PROJECT=allo-scrapper-e2e-$(pwd -P | cksum | cut -d' ' -f1)
+
 compose() {
-  # The project name is explicit: COMPOSE_PROJECT_NAME would otherwise win over
-  # the files, and `down` would remove the volumes of another stack.
-  docker compose -p allo-scrapper-e2e --env-file "$ENV_FILE" -f docker-compose.yaml -f docker-compose.e2e.yml "$@"
+  # The name is explicit: COMPOSE_PROJECT_NAME would otherwise win over the files,
+  # and `down` would remove the volumes of another stack.
+  docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f docker-compose.yaml -f docker-compose.e2e.yml "$@"
 }
 
 random_hex() {
@@ -39,7 +43,7 @@ load_secrets() {
 }
 
 down() {
-  compose down --volumes --remove-orphans
+  compose down --volumes --remove-orphans "$@"
 }
 
 up() {
@@ -77,7 +81,8 @@ case "${1:-}" in
     ;;
   down)
     load_secrets
-    down
+    # The build cache stays: the next `up` is still fast
+    down --rmi local
     rm -f "$ENV_FILE"
     ;;
   logs)

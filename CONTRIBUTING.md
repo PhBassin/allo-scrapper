@@ -221,6 +221,7 @@ npm run e2e:stack:down   # remove the containers, the data and the secrets
 - **Report:** `npx playwright show-report` opens the HTML report, written to `playwright-report/`. Screenshots of the failures are in `test-results/`.
 - **Server logs:** `npm run e2e:stack:logs -- ics-web`.
 - **Port 3000 already in use:** run `export E2E_PORT=3100` first. The stack and the suite both read it.
+- **Several git worktrees:** each checkout has its own stack. Give each one its own `E2E_PORT`, and run `npm run e2e:stack:down` before you delete a worktree.
 - **After a code change:** run `npm run e2e:stack:up` again. It always starts from the same data and drops what the previous run left.
 
 What the stack contains:
