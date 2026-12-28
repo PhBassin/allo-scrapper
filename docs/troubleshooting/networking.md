@@ -350,9 +350,12 @@ docker compose logs ics-web | grep "Failed to fetch"
 
 **Application has rate limiting for API endpoints:**
 
-- `/api/auth/*` - Limited per IP
-- `/api/scraper/*` - Limited for non-admin users
-- Admin users bypass rate limits
+- `/api/*` - Limited per IP, all endpoints together (except `/api/health`, which has its own limit)
+- Login, session refresh and password change - Failed requests also limited per IP
+- `/api/scraper/*` and the other endpoints that need a login - Also limited per user
+- Admin users have the same limits as everyone else
+
+Default values and details: [Rate Limiting](../reference/api/rate-limiting.md).
 
 **Rate limit headers:**
 

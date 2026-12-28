@@ -394,7 +394,9 @@ VALUES (
 
 ### Model 2: Approval Workflow
 
-Admin must approve role assignments before they take effect:
+Admin must approve role assignments before they take effect.
+
+This is a design to build yourself: the server has no approval table and no approval route. Today, a role changes at once with [`PUT /api/users/:id/role`](../../reference/api/users.md#update-user-role).
 
 ```typescript
 // server/src/services/role-approval.ts
@@ -457,21 +459,6 @@ async function approveRoleAssignment(
 }
 ```
 
-**Usage:**
-```bash
-# Manager requests role assignment (without direct access)
-curl -X POST /api/role-requests \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{
-    "userId": 42,
-    "roleId": 3,
-    "reason": "User completed training"
-  }'
-
-# Admin approves from dashboard
-PUT /api/role-requests/7/approve
-```
-
 **Benefits:**
 - Clear audit trail
 - Security review before escalation
@@ -479,7 +466,9 @@ PUT /api/role-requests/7/approve
 
 ### Model 3: Time-Limited Roles
 
-Grant elevated access for specific duration (e.g., contractor access):
+Grant elevated access for specific duration (e.g., contractor access).
+
+This is also a design to build yourself: the server has no temporary roles. Until then, change the role back by hand at the end of the period.
 
 ```typescript
 // server/src/services/temporary-role.ts
@@ -537,20 +526,6 @@ async function revokeExpiredGrants(db: Database): Promise<number> {
 
 // Run cleanup daily
 cron.schedule('0 2 * * *', () => revokeExpiredGrants(db));
-```
-
-**Usage:**
-```bash
-# Grant contractor operator access for 30 days
-curl -X POST /api/users/123/temporary-role \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{
-    "roleId": 2,
-    "durationDays": 30,
-    "reason": "Contract: Q2 theater audit"
-  }'
-
-# Automatically revokes after 30 days
 ```
 
 ---

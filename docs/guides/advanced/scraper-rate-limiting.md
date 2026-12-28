@@ -323,7 +323,7 @@ curl -b cookies.txt -X POST http://localhost:3000/api/scraper/resume/123 \
 - **Retry-After header**: Respect server-provided backoff timing
 - **Smart scheduling**: Adjust future scrape timing based on rate limit history
 
-**See implementation details:** [Scraper System Architecture](../../reference/architecture/scraper-system.md#rate-limit-handling)
+**See implementation details:** [Scraper System Architecture](../../reference/architecture/scraper-system.md#rate-limit-handling-phase-1---implemented)
 
 ### Error: 403 Forbidden
 

@@ -335,7 +335,7 @@ Events include:
 - `completed` - Scrape finished successfully
 - `failed` - Fatal error
 
-See [API.md - Watch Scrape Progress](./api/README.md#watch-scrape-progress-sse) for full event reference.
+See [Scraper API - Watch Scrape Progress](./api/scraper.md#watch-scrape-progress-sse) for full event reference.
 
 ### Scrape Reports
 
