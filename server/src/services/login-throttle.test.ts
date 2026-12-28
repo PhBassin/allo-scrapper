@@ -50,3 +50,39 @@ describe('login throttle keys', () => {
     expect(await keysFor(account, `::ffff:${ip}`)).toEqual(await keysFor(account, ip));
   });
 });
+
+describe('login throttle thresholds', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** Attempts let through before the first refusal. */
+  async function countAllowed(nextIp: (i: number) => string): Promise<number> {
+    let allowed = 0;
+    while (allowed < 100 && (await attempt('admin', nextIp(allowed))) === 0) allowed++;
+    return allowed;
+  }
+
+  it.each([
+    ['2', 2],
+    ['12', 12],
+    [undefined, 5],
+    ['', 5],
+    ['0', 5],
+    ['-3', 5],
+    ['3abc', 5],
+    ['1.5', 5],
+  ])('LOGIN_THROTTLE_IP_MAX=%j allows %i failures from one IP', async (value, expected) => {
+    vi.stubEnv('LOGIN_THROTTLE_IP_MAX', value);
+    expect(await countAllowed(() => ip)).toBe(expected);
+  });
+
+  it.each([
+    ['3', 3],
+    [undefined, 50],
+    ['', 50],
+    ['0', 50],
+    ['many', 50],
+  ])('LOGIN_THROTTLE_ACCOUNT_MAX=%j allows %i failures on one account', async (value, expected) => {
+    vi.stubEnv('LOGIN_THROTTLE_ACCOUNT_MAX', value);
+    expect(await countAllowed((i) => `198.51.100.${i}`)).toBe(expected);
+  });
+});
