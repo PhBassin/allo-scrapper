@@ -50,6 +50,22 @@ end
 return 0
 `;
 
+/**
+ * Takes a successful attempt back: the account + IP starts afresh, the account
+ * keeps its other failures (an attacker's guesses do not vanish because the
+ * real user logged in).
+ *
+ * KEYS: as in RESERVE_SCRIPT.
+ */
+export const RELEASE_SCRIPT = `
+redis.call('DEL', KEYS[1], KEYS[2])
+-- Its window may have ended meanwhile: never create a counter here
+if redis.call('EXISTS', KEYS[3]) == 1 and redis.call('DECR', KEYS[3]) <= 0 then
+  redis.call('DEL', KEYS[3])
+end
+return 0
+`;
+
 /** A counted login attempt, let through to the password check. */
 export interface LoginAttempt {
   /** The password was right: this attempt was not a failure after all. */
@@ -72,8 +88,10 @@ function throttleKeys(username: string, ip: string): string[] {
  * password, for unknown usernames too: the answer must not tell them apart.
  */
 export async function reserveLoginAttempt(username: string, ip: string): Promise<LoginAttempt> {
+  const redis = getRedisClient();
+  const keys = throttleKeys(username, ip);
   const waitMs = Number(
-    await getRedisClient().runScript(RESERVE_SCRIPT, throttleKeys(username, ip), [
+    await redis.runScript(RESERVE_SCRIPT, keys, [
       IP_MAX,
       BASE_DELAY_MS,
       MAX_DELAY_MS,
@@ -84,5 +102,9 @@ export async function reserveLoginAttempt(username: string, ip: string): Promise
   );
   if (waitMs > 0) throw new TooManyRequestsError(LOGIN_THROTTLED_MESSAGE, Math.ceil(waitMs / 1_000));
 
-  return { succeeded: async () => {} };
+  return {
+    async succeeded() {
+      await redis.runScript(RELEASE_SCRIPT, keys, []);
+    },
+  };
 }

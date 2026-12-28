@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'crypto';
 import { describe, it, expect } from 'vitest';
-import { RESERVE_SCRIPT, reserveLoginAttempt } from '../services/login-throttle.js';
+import { RELEASE_SCRIPT, RESERVE_SCRIPT, reserveLoginAttempt } from '../services/login-throttle.js';
 import { TooManyRequestsError } from '../utils/errors.js';
 
 const SECOND = 1_000;
@@ -28,6 +28,7 @@ export class FakeThrottleRedis {
 
   runScript = async (script: string, keys: string[], args: (string | number)[]): Promise<unknown> => {
     if (script === RESERVE_SCRIPT) return this.reserve(keys, args.map(Number));
+    if (script === RELEASE_SCRIPT) return this.release(keys);
     throw new Error('Unknown script');
   };
 
@@ -56,6 +57,14 @@ export class FakeThrottleRedis {
       const delay = Math.min(baseDelay * 2 ** (count - ipMax), maxDelay);
       this.entries.set(block, { value: 1, expiresAt: this.now + delay });
     }
+    return 0;
+  }
+
+  private release([failures, block, account]: string[]): number {
+    this.entries.delete(failures);
+    this.entries.delete(block);
+    const entry = this.get(account);
+    if (entry && --entry.value <= 0) this.entries.delete(account);
     return 0;
   }
 }
