@@ -101,7 +101,15 @@ kubeconform="$(install_tool kubeconform "$KUBECONFORM_VERSION" \
 
 # ------------------------------------------------------------------ render
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# kubeconform runs in the background, where Ctrl-C does not reach it: stop it
+# with the script. The exit code of the script, or its signal, is unchanged.
+cleanup() {
+  local pids
+  pids="$(jobs -p)"
+  if [[ -n "$pids" ]]; then kill $pids 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 # Only the committed template files: never the filled-in app.env / secrets.env.
 cp "$template_dir"/*.yaml "$work"/
@@ -123,7 +131,10 @@ validate() {
     -kubernetes-version "$KUBERNETES_VERSION" "$work/rendered.yaml" > "$work/report" &
   local pid=$! start=$SECONDS status=0
   while kill -0 "$pid" 2>/dev/null; do
-    if (( SECONDS - start >= 15 )); then kill "$pid" 2>/dev/null || true; fi
+    if (( SECONDS - start >= 15 )) && kill "$pid" 2>/dev/null; then
+      log "kubeconform was still waiting for the network after 15 s: stopped"
+      break
+    fi
     sleep 0.1
   done
   wait "$pid" || status=$?
@@ -154,4 +165,4 @@ for delay in 10 20 30 0; do
     sleep "$delay"
   fi
 done
-die "schemas could not be downloaded after 4 attempts: this is a download problem, no fault was found in the manifests"
+die "some schemas could not be downloaded after 4 attempts, so the validation is incomplete: this is a download problem, not a verdict on the manifests"
