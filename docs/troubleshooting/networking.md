@@ -49,6 +49,8 @@ nano .env
 docker compose up -d ics-web
 ```
 
+See [Apply a Change](../getting-started/configuration.md#apply-a-change) first if you use `deploy/`, or if you have not saved the first admin password.
+
 If you start the server by hand, change `server/.env` and restart the server instead.
 
 **Default:** `http://localhost:3000` in `docker-compose.yaml`; `http://localhost:5173` (Vite dev server) if the server gets no value. `npm run dev` always allows the Vite dev server.
@@ -362,19 +364,13 @@ SCRAPE_THEATER_DELAY_MS=3000  # Default: 3 seconds
 # Delay between movie detail fetches (milliseconds)
 SCRAPE_MOVIE_DELAY_MS=500  # Default: 500ms
 
-# Restart to apply
-docker compose restart ics-web
 ```
+
+These are settings of the scraper: see [Apply Configuration](./scraper.md#apply-configuration) for how to change them.
 
 **If AlloCiné rate limits you:**
 
-1. **Increase delays:**
-
-```bash
-echo "SCRAPE_THEATER_DELAY_MS=5000" >> .env  # 5 seconds between theaters
-echo "SCRAPE_MOVIE_DELAY_MS=1000" >> .env   # 1 second between movies
-docker compose restart ics-web
-```
+1. **Increase delays**, for example `SCRAPE_THEATER_DELAY_MS` to 5000 and `SCRAPE_MOVIE_DELAY_MS` to 1000 (see [Apply Configuration](./scraper.md#apply-configuration))
 
 2. **Scrape fewer theaters at once** (use API to scrape specific theaters)
 

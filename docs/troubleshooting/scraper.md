@@ -70,16 +70,10 @@ Failed to fetch showtimes JSON for C0072 on 2026-03-05: 403 Forbidden
 
 **Solution:**
 
+Increase the delays between requests, for example `SCRAPE_THEATER_DELAY_MS` to 5000 and `SCRAPE_MOVIE_DELAY_MS` to 1000: see [Apply Configuration](#apply-configuration). Then watch the logs:
+
 ```bash
-# Increase delays between requests
-echo "SCRAPE_THEATER_DELAY_MS=5000" >> .env  # 5 seconds
-echo "SCRAPE_MOVIE_DELAY_MS=1000" >> .env    # 1 second
-
-# Restart scraper
-docker compose restart ics-web
-
-# Monitor logs for rate limiting
-docker compose logs -f ics-web | grep "Failed to fetch"
+docker compose logs -f ics-scraper | grep "Failed to fetch"
 ```
 
 **⚠️ No automatic retry on 403** - scraper skips theater and continues.
@@ -138,16 +132,11 @@ curl -X DELETE http://localhost:3000/api/theaters/C0072 \
 # Check when last scrape ran
 curl http://localhost:3000/api/reports?page=1 \
   -H "Authorization: Bearer <token>"
-
-# Increase delays permanently to avoid future 429s
-echo "SCRAPE_THEATER_DELAY_MS=10000" >> .env  # 10 seconds
-echo "SCRAPE_MOVIE_DELAY_MS=2000" >> .env     # 2 seconds
-
-# Restart server
-docker compose restart ics-web
-
-# Retry after the cooldown period: Admin → Theaters → "Scraper tous les cinémas"
 ```
+
+To avoid it next time, increase the delays, for example `SCRAPE_THEATER_DELAY_MS` to 10000 and `SCRAPE_MOVIE_DELAY_MS` to 2000: see [Apply Configuration](#apply-configuration).
+
+After the cooldown period, retry from **Admin → Theaters → Scraper tous les cinémas**.
 
 **Phase 2 (Planned - Not Yet Implemented):**
 - Resume capability: Will scrape only theaters that were not attempted
@@ -884,16 +873,21 @@ REDIS_URL=redis://ics-redis:6379
 
 ### Apply Configuration
 
-```bash
-# Edit .env file
-nano .env
+`docker-compose.yaml` does not pass these variables from `.env`. Set them in that file, under `environment:` of `ics-scraper` (manual scrapes) **and** `ics-scraper-cron` (scheduled scrapes); some are already there:
 
-# Restart scraper microservice (all scraping uses Redis)
-docker compose restart ics-web
-
-# Restart scraper microservice
-docker compose restart ics-scraper
+```yaml
+  ics-scraper:
+    environment:
+      SCRAPE_THEATER_DELAY_MS: "5000"
 ```
+
+Then recreate the two containers (with `deploy/`, use `dc`: see [Apply a Change](../getting-started/configuration.md#apply-a-change)):
+
+```bash
+docker compose up -d ics-scraper ics-scraper-cron
+```
+
+`scripts/deploy-update.sh` replaces `docker-compose.yaml`: make this change again after an update.
 
 ---
 

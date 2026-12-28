@@ -344,11 +344,8 @@ Located in `server/src/db/schema.ts` (single-file schema for now).
 cd server
 npm run db:migrate
 
-# Docker Compose (automatic on startup)
-docker compose exec ics-web npm run db:migrate
-
-# Production
-docker compose exec ics-web npm run db:migrate
+# Docker Compose, production included: applied when the server starts
+docker compose restart ics-web
 ```
 
 ### Checking Schema

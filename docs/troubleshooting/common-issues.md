@@ -58,14 +58,11 @@ docker compose exec ics-db psql -U postgres -d ics -c "SELECT 1;"
 **Solution:**
 
 ```bash
-# Run migration manually
-docker compose exec ics-web npm run db:migrate
+# Pending migrations are applied when the server starts
+docker compose restart ics-web
 
-# Or connect to database and run schema manually
-docker compose exec ics-db psql -U postgres -d ics
-
-# In psql:
-\i /path/to/schema.sql
+# Check the result
+docker compose logs ics-web | grep -i migration
 ```
 
 ---
@@ -180,20 +177,12 @@ curl http://localhost:3000/api/reports | jq '.data.items[0].errors'
 
 **Solution:**
 
-```bash
-# Increase delays between requests
-# Edit .env:
-SCRAPE_THEATER_DELAY_MS=5000  # Increase from 3000
-SCRAPE_MOVIE_DELAY_MS=1000    # Increase from 500
+Slow the scraper down, for example:
+- `SCRAPE_THEATER_DELAY_MS`: 5000 instead of 3000
+- `SCRAPE_MOVIE_DELAY_MS`: 1000 instead of 500
+- `SCRAPE_DAYS`: 3 instead of 7
 
-# Restart application
-docker compose restart ics-web
-
-# Reduce number of days scraped
-SCRAPE_DAYS=3  # Reduce from 7
-
-# Scraper microservice is always included in docker-compose.yaml
-```
+These variables are not read from `.env`: see [Apply Configuration](./scraper.md#apply-configuration).
 
 ---
 
@@ -257,10 +246,9 @@ lsof -i :3000
 # Kill the process
 kill -9 <PID>
 
-# Or change port in .env
-echo "PORT=8080" >> .env
-docker compose up -d
 ```
+
+Or serve the app on another port: see [Port Conflicts](../getting-started/installation.md#port-conflicts).
 
 ---
 
@@ -358,6 +346,8 @@ docker compose up -d ics-web
 # 4. Clear browser cache and reload page
 ```
 
+Read [Apply a Change](../getting-started/configuration.md#apply-a-change) before step 3. For `http://<LAN IP>:3000`, two more settings are needed: see [Accessing from Another Machine](../guides/deployment/networking.md#accessing-from-another-machine).
+
 ---
 
 ### Problem: CORS error in browser console
@@ -378,7 +368,7 @@ ALLOWED_ORIGINS=http://localhost:3000,http://192.168.1.100:3000
 docker compose up -d ics-web
 ```
 
-See [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
+See [Apply a Change](../getting-started/configuration.md#apply-a-change) before you recreate the container, and the [Networking Guide](../guides/deployment/networking.md) for complete network troubleshooting.
 
 ---
 
@@ -420,6 +410,8 @@ docker compose up -d ics-web
 
 # 3. Verify that you can log in from the web interface
 ```
+
+If you use `deploy/`, read [Apply a Change](../getting-started/configuration.md#apply-a-change) before step 2.
 
 ---
 
@@ -472,10 +464,9 @@ curl -I http://localhost:3000/api/auth/login \
 # Option 2: Restart server to clear rate limit (development only)
 docker compose restart ics-web
 
-# Option 3: Configure higher limit (in .env)
-RATE_LIMIT_AUTH_MAX=10  # Allow 10 failed attempts instead of 5
-docker compose restart ics-web
 ```
+
+Option 3: once logged in, raise the limit in **Admin → Rate Limits**. The value stored there is used instead of the `RATE_LIMIT_*` environment variables.
 
 **Note:** Successful logins do NOT count toward rate limit - only failed attempts.
 

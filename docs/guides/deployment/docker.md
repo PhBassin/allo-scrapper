@@ -350,8 +350,8 @@ docker compose logs --since 2024-02-15T10:00:00 ics-web
 # Shell in container
 docker compose exec ics-web sh
 
-# Run database migration
-docker compose exec ics-web npm run db:migrate
+# Apply pending database migrations (done when the server starts)
+docker compose restart ics-web
 
 # Connect to PostgreSQL
 docker compose exec ics-db psql -U postgres -d ics

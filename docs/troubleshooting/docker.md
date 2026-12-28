@@ -44,6 +44,8 @@ echo "JWT_SECRET=$(openssl rand -hex 64)" >> .env
 docker compose up -d ics-web
 ```
 
+If you use `deploy/`, see [Apply a Change](../getting-started/configuration.md#apply-a-change) first.
+
 ---
 
 ### Container Keeps Restarting
