@@ -156,7 +156,7 @@ Sub-issues that are independent of each other get their own branch and PR off `d
 
 ## Releases and versioning
 
-Releases happen by merging a **release PR** from `develop` into `main`. On that merge, CI bumps the version, tags it, updates `CHANGELOG.md`, publishes the GitHub release and triggers the Docker build. `main` is then merged back into `develop` automatically.
+Releases happen by merging a **release PR** from `develop` into `main`. On that merge, CI bumps the version, tags it, updates `CHANGELOG.md` and builds the Docker images. Once the images are published, it moves the `stable` git tag and publishes the GitHub release. `main` is then merged back into `develop` automatically.
 
 The bump type comes from the release PR only:
 
@@ -177,6 +177,13 @@ The Kubernetes template in [`deploy/k8s/`](./deploy/k8s/README.md) pins its imag
 
 - sets both `newTag` values in `deploy/k8s/kustomization.yaml` to the version the release will get (the current version bumped by the PR's label, without the `v`: `4.11.0`);
 - checks that every compose change listed under **Deployment changes** is mirrored in `deploy/k8s/` (`allo-scrapper.yaml`, `app.env.example`, `secrets.env.example`); `docker-compose.yaml` stays the source of truth. Run `bash .github/scripts/validate-k8s.sh` after editing.
+
+### When the images of a release fail
+
+The **Version Tag & Release** workflow is red and links to the Docker build. The version commit and its tag exist, but there is no GitHub release and the `stable` git tag has not moved.
+
+- **Outage** (registry, npm, runner, build too long): open the red workflow run and choose **Re-run failed jobs**. It uses a build that succeeded in the meantime, waits for one in progress, or starts a new one, then publishes the release. Never choose **Re-run all jobs**: it creates one more version. Once a newer version is released, a failed one without images can no longer be finished: building it would move the `stable` image tag back.
+- **Real fault** (the code does not build, an image does not start): leave the failed version as it is. Run the **Sync main to develop** workflow by hand, so that `develop` has the failed version's number and changelog, then fix the fault on `develop` and open a new release PR. The new release gets the next version number, and its notes only list the changes made since the failed version: add the failed version's section of `CHANGELOG.md` to them by hand.
 
 ## Testing expectations
 
