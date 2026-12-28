@@ -93,15 +93,24 @@ To support multiple movie data sources (AlloCiné, UGC, Pathé, etc.), the scrap
 
 **IScraperStrategy Interface**:
 ```typescript
+export interface TheaterDateResult {
+  moviesCount: number;          // Movies saved with their showtimes
+  showtimesCount: number;
+  moviesFound: number;          // Movies kept by the parser: moviesCount + failed ones
+  failedMovies: FailedMovie[];  // { movie_id, title, error }
+}
+
 export interface IScraperStrategy {
   readonly sourceName: string;
   canHandleUrl(url: string): boolean;
   extractTheaterId(url: string): string | null;
   cleanTheaterUrl(url: string): string;
   loadTheaterMetadata(db: DB, theater: TheaterConfig): Promise<{ availableDates: string[]; theater: Theater }>;
-  scrapeTheater(db: DB, theater: TheaterConfig, date: string, movieDelayMs: number, progress?: ProgressPublisher): Promise<{ moviesCount: number; showtimesCount: number }>;
+  scrapeTheater(db: DB, theater: TheaterConfig, date: string, movieDelayMs: number, progress?: ProgressPublisher): Promise<TheaterDateResult>;
 }
 ```
+
+A movie that fails goes into `failedMovies` and does not stop the others: the date's attempt then ends `partial`. `scrapeTheater` rejects only when the date as a whole fails.
 
 **Available Strategies**:
 - `AllocineScraperStrategy`: The default strategy for AlloCiné (encapsulates existing v2.x logic).
