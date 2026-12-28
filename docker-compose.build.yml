@@ -46,6 +46,8 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-}
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+      LOGIN_THROTTLE_IP_MAX: ${LOGIN_THROTTLE_IP_MAX:-5}
+      LOGIN_THROTTLE_ACCOUNT_MAX: ${LOGIN_THROTTLE_ACCOUNT_MAX:-50}
     depends_on:
       db:
         condition: service_healthy

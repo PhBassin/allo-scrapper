@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger.js';
-import { AppError } from '../utils/errors.js';
+import { AppError, TooManyRequestsError } from '../utils/errors.js';
 
 /**
  * Log the error with appropriate severity level.
@@ -79,6 +79,11 @@ export const errorHandler = (
 
   const isProd = process.env.NODE_ENV === 'production';
   const { statusCode, body } = formatErrorResponse(err, isProd);
+
+  if (err instanceof TooManyRequestsError) {
+    // Whole seconds, rounded up: a client that waits exactly this long is let through
+    res.set('Retry-After', String(Math.max(1, Math.ceil(err.retryAfterSeconds))));
+  }
 
   return res.status(statusCode).json(body);
 };

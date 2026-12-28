@@ -58,7 +58,7 @@ Use `-b cookies.txt` on later requests, and add `-H "X-CSRF-Token: $CSRF"` to ev
 POST /api/auth/login
 ```
 
-**Rate limit:** `authLimiter` (failed attempts only, see [Rate Limiting](./rate-limiting.md)). No CSRF header needed.
+**Rate limit:** `authLimiter` (failed requests only, per IP, shared with refresh and password change), then the [login throttle](./rate-limiting.md#login-throttle-per-account) (failed attempts per account). No CSRF header needed.
 
 **Request body:** `{ "username": "admin", "password": "<your-password>" }`
 
@@ -83,7 +83,7 @@ POST /api/auth/login
 
 `permissions` lists every permission of the user's role (see [Roles API](./roles.md)).
 
-**Errors:** `400 Username and password are required` · `401 Invalid credentials` · `429`
+**Errors:** `400 Username and password are required` · `400 Username must be a string` · `401 Invalid credentials` · `429`, with `Retry-After` unless it comes from `authLimiter`. An unknown username gets the same answers as an existing one.
 
 A password longer than 4096 characters (UTF-16 code units) is answered with the same `401 Invalid credentials`, without being checked (see [password requirements](./users.md#password-requirements)). The current password of a [password change](#change-password) has the same bound.
 
@@ -195,6 +195,7 @@ All errors share this format:
 | Status | Error message | Cause |
 |--------|---------------|-------|
 | 400 | `Username and password are required` | Missing fields on login |
+| 400 | `Username must be a string` | Login with a username of another JSON type |
 | 400 | `Current password and new password are required` | Missing fields on change-password |
 | 400 | `Password must …` / `This password is too common, choose another one` | Password fails a rule of the [password policy](./users.md#password-requirements) |
 | 401 | `Invalid credentials` | Wrong username or password |
@@ -204,6 +205,7 @@ All errors share this format:
 | 403 | `Cross-origin request blocked.` | `Origin` is `null` or not in `ALLOWED_ORIGINS`, or a write request without `Origin` (for example `curl`: add `-H 'Origin: <an allowed origin>'`) |
 | 403 | `CSRF token missing or invalid.` | Write request without a valid `X-CSRF-Token` |
 | 403 | `Permission denied` | Missing permission |
+| 429 | `Too many failed login attempts, please try again later.` | [Login throttle](./rate-limiting.md#login-throttle-per-account): wait `Retry-After` seconds |
 | 429 | — | Rate limit exceeded |
 
 ---

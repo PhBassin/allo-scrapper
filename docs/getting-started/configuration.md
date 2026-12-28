@@ -115,6 +115,14 @@ These are the **only 4 variables** you need for production:
   - Behind a proxy with it unset, every client shares the proxy's IP in the rate limits. The server logs a warning the first time it ignores an `X-Forwarded-For` header.
   - An invalid value stops the server at startup.
 
+### `LOGIN_THROTTLE_IP_MAX` and `LOGIN_THROTTLE_ACCOUNT_MAX`
+- **Defaults**: `5` and `50`
+- **Valid values**: a whole number, 1 or more. Any other value is ignored and the default applies.
+- **Notes**:
+  - `LOGIN_THROTTLE_IP_MAX`: failed logins on one account from one IP before a delay of 1 minute, which doubles with each new failure up to 15 minutes.
+  - `LOGIN_THROTTLE_ACCOUNT_MAX`: failed logins per hour on one account from all IPs together. Reaching it blocks the real user too until the hour ends, so keep it well above the first one.
+  - These are environment variables only: they are not in Admin → Rate Limits. See [Login throttle](../reference/api/rate-limiting.md#login-throttle-per-account).
+
 ---
 
 ## Development Overrides (.env.dev.example)

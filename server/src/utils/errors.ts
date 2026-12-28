@@ -46,3 +46,13 @@ export class TheaterNotFoundError extends AppError {
     super(`Theater not found: ${theaterId}`, 404);
   }
 }
+
+/** A 429 whose `Retry-After` header the error handler sets from `retryAfterSeconds`. */
+export class TooManyRequestsError extends AppError {
+  public retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message, 429);
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}

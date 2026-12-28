@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { errorHandler } from './error-handler.js';
-import { AppError, ValidationError, TheaterNotFoundError } from '../utils/errors.js';
+import { AppError, ValidationError, TheaterNotFoundError, TooManyRequestsError } from '../utils/errors.js';
 
 describe('Error Handler Middleware', () => {
   let app: express.Application;
@@ -16,6 +16,34 @@ describe('Error Handler Middleware', () => {
 
   afterEach(() => {
     process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  describe('TooManyRequestsError', () => {
+    it.each([
+      [42, '42'],
+      [1.2, '2'],
+      [0, '1'],
+    ])('answers 429 with a whole Retry-After of at least one second (%s -> %s)', async (seconds, header) => {
+      app.get('/error-429', (_req, _res, next) => {
+        next(new TooManyRequestsError('Too many attempts', seconds));
+      });
+      app.use(errorHandler);
+
+      const response = await request(app).get('/error-429');
+
+      expect(response.status).toBe(429);
+      expect(response.headers['retry-after']).toBe(header);
+      expect(response.body).toEqual({ success: false, error: 'Too many attempts' });
+    });
+
+    it('sets no Retry-After on the other errors', async () => {
+      app.get('/error-400', (_req, _res, next) => next(new ValidationError('Bad input')));
+      app.use(errorHandler);
+
+      const response = await request(app).get('/error-400');
+
+      expect(response.headers['retry-after']).toBeUndefined();
+    });
   });
 
   describe('Non-production environment (development/test)', () => {

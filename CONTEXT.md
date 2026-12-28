@@ -207,6 +207,7 @@ The **admin-facing shape** `RateLimitAuditInfo` (`server/src/services/rate-limit
 
 **What RateLimitConfig is *not*:**
 - Not a per-request decision. The limiter decides per-request allow/deny; the config sets the thresholds.
+- Not the **Login throttle**, which counts failed logins per account in Redis with its own environment variables; see that entry under Authentication.
 - Not the source-side rate limiter that protects AlloCiné (`RateLimitError`). Those are separate concerns: `RateLimitConfig` protects this service's HTTP surface; `RateLimitError` reports when the upstream source has throttled us.
 - Not the same across services. Only the server has an HTTP surface to rate-limit; the scraper has no equivalent shape.
 
@@ -247,6 +248,22 @@ A rejection is a `CorsRejectedError`: a 403 with a static body (`CORS_REJECTED_M
 **What the Auth CORS rule is *not*:**
 - Not the CSRF check: the double-submit token check (`csrfTokensEqual`, `server/src/app.ts`) runs before it, on every unsafe `/api` request except login, refresh and logout. The rule only filters by origin.
 - Not an authentication check: a request it lets through still needs a valid *Session* where the route asks for one.
+
+### Login throttle
+
+The **Login throttle** limits failed logins **per account** (issue #1335): `reserveLoginAttempt(username, ip)` in `server/src/services/login-throttle.ts`, called by `AuthService.login`. It keeps two counters in Redis (keys `login-throttle:*`, all with an expiry):
+
+- **account + IP**: after `LOGIN_THROTTLE_IP_MAX` failures (default 5), a delay of 1 minute that doubles with each new failure up to 15 minutes. A success clears it; otherwise it is forgotten one hour after the last failure.
+- **account alone**: `LOGIN_THROTTLE_ACCOUNT_MAX` failures (default 50) in a fixed one-hour window that starts at the first one. A success does not clear it.
+
+The account is the username of the request, trimmed and lowercased, then hashed; it may not exist, so the answer never reveals it. Usernames are case-sensitive, so two accounts that differ only by case share their counters. The IP is grouped as in the HTTP limiters (see the *Rate-limit key* of *RateLimitConfig*).
+
+**Reservation.** An attempt is counted *before* its password is checked, and taken back on success (`LoginAttempt.succeeded`): counting after the failure would let parallel guesses through. Each step is one Lua script, run by `RedisClient.runScript`. A refused attempt is not counted; it throws a `TooManyRequestsError` (`server/src/utils/errors.ts`), which the error handler turns into a 429 with `Retry-After`. If Redis is not ready, or silent for one second, the login goes on without the throttle and a warning is logged.
+
+**What the Login throttle is *not*:**
+- Not the `authLimiter` of *RateLimitConfig*: that one counts the failed requests of an IP to login, refresh and change-password together, whatever the account, in memory, and runs before the throttle.
+- Not an account lock: nothing is stored on the user, and the block ends by itself.
+- Not applied to the current-password check of `AuthService.changePassword`, which needs a *Session*.
 
 ### Password policy
 

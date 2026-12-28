@@ -479,6 +479,8 @@ The application includes comprehensive rate limiting to protect against abuse an
 | Public Endpoints | 100 requests | 15 min | Public read endpoints (theaters, movies) |
 | Health Check | 10 requests | 1 min | `/api/health` endpoint (localhost exempt) |
 
+Failed logins are also limited per account by the **login throttle**. It is set with the `LOGIN_THROTTLE_IP_MAX` and `LOGIN_THROTTLE_ACCOUNT_MAX` environment variables, not in the admin interface: see [Login throttle](./docs/reference/api/rate-limiting.md#login-throttle-per-account).
+
 ### Dynamic Configuration
 
 Rate limits can be managed through the admin interface:
