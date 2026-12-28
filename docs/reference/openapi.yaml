@@ -210,7 +210,7 @@ components:
           example: 42
         status:
           type: string
-          enum: [pending, running, success, partial_success, failed]
+          enum: [queued, running, success, partial_success, failed, rate_limited]
           example: success
         triggerType:
           type: string
@@ -224,6 +224,12 @@ components:
           type: string
           format: date-time
           example: 2025-03-18T10:15:00Z
+        heartbeat_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last sign of life of the run; null while queued, and on older reports
+          example: 2025-03-18T10:14:45Z
         total_theaters:
           type: integer
           example: 50
@@ -248,6 +254,9 @@ components:
                 type: string
               error:
                 type: string
+              error_type:
+                type: string
+                enum: [http_429, http_5xx, http_4xx, network, parse, timeout, interrupted, lost]
 
     # Settings
     AppSettings:

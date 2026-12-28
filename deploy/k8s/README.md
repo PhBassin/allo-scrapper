@@ -200,6 +200,10 @@ and showtimes, but its attempts cannot be updated: they stay `pending`, which
 a Resume does not pick up, and the report can end `failed` with nothing to
 resume. If that happens, start a new scrape once `ics-web` is healthy.
 
+The same applies to `migrations/029_queued_reports_and_heartbeat.sql`, which
+ships with it. Without it, a cron run cannot create its report, so it does not
+scrape at all, and the heartbeats of the other runs fail.
+
 So migrate before the new scrapers start. Do it when no report is « En cours »
 in the admin: stopping a scraper cuts its run. In step 3, before
 `kubectl apply -k`, stop both scrapers and update `ics-web` alone, with the
@@ -209,7 +213,11 @@ in the admin: stopping a scraper cuts its run. In step 3, before
 kubectl -n allo-scrapper scale --replicas=0 deploy/ics-scraper deploy/ics-scraper-cron
 kubectl -n allo-scrapper set image deploy/ics-web web=ghcr.io/phbassin/allo-scrapper:X.Y.Z
 kubectl -n allo-scrapper rollout status deploy/ics-web   # Ready = migrations applied
+kubectl -n allo-scrapper exec ics-db-0 -- psql -U postgres -d ics -tAc "SELECT version FROM schema_migrations WHERE version ~ '^02[89]' ORDER BY version"
 ```
+
+The last command must print `028_partial_scrape_attempts.sql` and
+`029_queued_reports_and_heartbeat.sql`.
 
 If `rollout status` fails, stop there and read the `ics-web` logs. Otherwise
 run `kubectl apply -k deploy/k8s` as usual: it starts both scrapers again

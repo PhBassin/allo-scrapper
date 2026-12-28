@@ -659,6 +659,10 @@ and showtimes, but its attempts cannot be updated: they stay `pending`, which
 a Resume does not pick up, and the report can end `failed` with nothing to
 resume. If that happens, start a new scrape once `ics-web` is healthy.
 
+The same applies to `migrations/029_queued_reports_and_heartbeat.sql`, which
+ships with it. Without it, a cron run cannot create its report, so it does not
+scrape at all, and the heartbeats of the other runs fail.
+
 So migrate before the new scrapers start. Wait until the « Docker Build & Push »
 workflow of the release tag has finished: the images are published after the
 tag, and `pull` would bring the old ones until then. Do it when no report is « En cours »
@@ -669,13 +673,14 @@ in the admin: stopping a scraper cuts its run. Replace step 2 of the
 docker compose stop ics-scraper ics-scraper-cron
 docker compose pull
 docker compose up -d --wait ics-web   # returns once ics-web is healthy
-docker compose exec ics-db psql -U postgres -d ics -tAc "SELECT version FROM schema_migrations WHERE version LIKE '028%'"
+docker compose exec ics-db psql -U postgres -d ics -tAc "SELECT version FROM schema_migrations WHERE version ~ '^02[89]' ORDER BY version"
 ```
 
-The last command must print `028_partial_scrape_attempts.sql`. If it prints
-nothing, the new image was not there yet: start again from `pull`. If `--wait`
+The last command must print `028_partial_scrape_attempts.sql` and
+`029_queued_reports_and_heartbeat.sql`. If it does not print both, the new image
+was not there yet: start again from `pull`. If `--wait`
 fails, read `docker compose logs ics-web`. In both cases, leave the scrapers
-stopped. Once the migration is there, start them:
+stopped. Once both migrations are there, start them:
 
 ```bash
 docker compose up -d

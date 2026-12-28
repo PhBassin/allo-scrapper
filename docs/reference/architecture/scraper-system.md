@@ -577,9 +577,9 @@ See [Troubleshooting Scraper](../../troubleshooting/scraper.md) for detailed sol
 When a job is popped from the Redis queue and the scraper crashes before completion:
 
 1. **Job is removed from queue** - Redis LPOP removes the job atomically
-2. **No automatic retry** - The job is lost (by design for message queue simplicity)
-3. **Report status remains `running`** - The database `scrape_sessions` record stays in `running` state
-4. **Manual retry required** - Admin must trigger a new scrape via API or wait for next cron run
+2. **No automatic retry** - The job is not queued again (by design for message queue simplicity)
+3. **The report is closed after 5 minutes** without a heartbeat, by the next sweep (a scraper starts, or the reports are read): the date in progress becomes `interrupted`, and the dates not reached are still `not_attempted`
+4. **Manual resume** - Admin resumes the report, for its unfinished dates only, or waits for the next cron run
 
 **Why this design:**
 
@@ -591,7 +591,7 @@ When a job is popped from the Redis queue and the scraper crashes before complet
 **To prevent data loss:**
 
 1. Use **cron-triggered scraping** for critical data sources (daily/weekly automated runs)
-2. Monitor `scrape_sessions` table for `running` status that lasts > 1 hour
+2. Resume the reports that hold an `interrupted` error
 3. Use Prometheus alerts on scraper process restarts (check container logs)
 
 **Consumer mode resilience** (`RUN_MODE: consumer`):

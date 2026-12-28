@@ -187,8 +187,9 @@ Logs scraping job execution details.
 |--------|------|-------------|-------------|
 | `id` | SERIAL | PRIMARY KEY | Auto-incrementing report ID |
 | `started_at` | TIMESTAMPTZ | NOT NULL | Job start time (with timezone) |
-| `completed_at` | TIMESTAMPTZ | | Job completion time (nullable if still running) |
-| `status` | TEXT | NOT NULL | Status: `running`, `success`, `partial_success`, `failed` |
+| `completed_at` | TIMESTAMPTZ | | Job completion time (nullable if queued or still running) |
+| `heartbeat_at` | TIMESTAMPTZ | | Last sign of life of the run |
+| `status` | TEXT | NOT NULL | Status: `queued`, `running`, `success`, `partial_success`, `failed`, `rate_limited` |
 | `trigger_type` | TEXT | NOT NULL | Trigger: `manual`, `cron` |
 | `total_theaters` | INTEGER | DEFAULT 0 | Number of theaters attempted |
 | `successful_theaters` | INTEGER | DEFAULT 0 | Successfully scraped theaters |
