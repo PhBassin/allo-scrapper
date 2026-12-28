@@ -340,7 +340,7 @@ POST /api/scraper/resume/:reportId
 }
 ```
 
-**Response (409 — still running):** the report's run has not finished. No `details`. For a `queued` report, the error is `Report is still queued`. A run whose scraper died can be resumed 5 minutes after its last sign of life.
+**Response (409 — still running):** the report's run has not finished. No `details`. For a `queued` report, the error is `Report is still queued`. If its scraper died, the pairs it recorded and did not finish can be resumed 5 minutes after its last sign of life. If it recorded no attempt, it has nothing to resume (400); if it was itself a resume, resume its parent instead.
 ```json
 {
   "success": false,

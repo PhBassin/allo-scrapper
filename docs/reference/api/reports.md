@@ -75,7 +75,7 @@ GET /api/reports
 - `success`, `partial_success`, `failed`, `rate_limited` - The run is over
 
 Before they read, these endpoints close the reports that nothing will finish, with a `System` entry in `errors`:
-- a `running` report without a sign of life for 5 minutes (its scraper died): `error_type` is `interrupted`, the status comes from its attempts, and `completed_at` is its last sign of life. What it did not finish can be resumed
+- a `running` report without a sign of life for 5 minutes (its scraper died): `error_type` is `interrupted`, the status comes from its attempts, and `completed_at` is its last sign of life. The pairs it recorded and did not finish can be resumed. Without any attempt, it is `failed` and has nothing to resume; if it was itself a resume, its parent can be resumed again
 - a `queued` report no scraper took for 1 hour: it is `failed`, and `error_type` is `lost`
 
 If such a run turns out to be alive, its report goes back to `running` and the entry is removed, unless it has been resumed in the meantime.
