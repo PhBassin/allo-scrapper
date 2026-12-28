@@ -131,12 +131,18 @@ When running `npm run dev` for local development:
 **Services:**
 - **Frontend**: `http://localhost:5173` (Vite dev server with hot-reload)
 - **Backend API**: `http://localhost:3000` (Express server)
+- **PostgreSQL** on port 5432, and **Redis** on port 6379 (`127.0.0.1` only)
+
+The ports come from `CLIENT_PORT`, `SERVER_PORT`, `POSTGRES_PORT` and `REDIS_PORT` in `.env`. The scraper is not started.
 
 **Proxy:**
-- Vite automatically forwards `/api/*` requests to port 3000
+- The browser only talks to Vite, which forwards `/api/*` requests to the `server` container
+- Outside Docker (`cd client && npm run dev`), Vite forwards them to `http://localhost:3000`; set `API_PROXY_TARGET` to change it
 
 **CORS:**
-- Must include both origins: `http://localhost:3000,http://localhost:5173`
+- `http://localhost:<CLIENT_PORT>` and `http://127.0.0.1:<CLIENT_PORT>` are always allowed; `ALLOWED_ORIGINS` in `.env` adds other origins
+- With `CLIENT_PORT=80`, set `ALLOWED_ORIGINS=http://localhost`: browsers leave port 80 out of the origin
+- Outside Docker, `ALLOWED_ORIGINS` must include `http://localhost:5173`
 
 ---
 
@@ -150,7 +156,10 @@ hostname -I             # Linux
 # Update .env
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://192.168.1.100:5173,http://192.168.1.100:3000
 
-# Restart Vite dev server (it needs to bind to 0.0.0.0)
+# With the Docker stack: Vite already listens on the network, run it again to apply .env
+npm run dev
+
+# Outside Docker: restart Vite, bound to 0.0.0.0
 cd client
 npm run dev -- --host
 
@@ -158,7 +167,7 @@ npm run dev -- --host
 # http://192.168.1.100:5173
 ```
 
-**Note:** Vite dev server must be started with `--host` flag to bind to `0.0.0.0` instead of `localhost`:
+**Note:** Outside Docker, Vite dev server must be started with `--host` flag to bind to `0.0.0.0` instead of `localhost`:
 
 ```bash
 # In client/package.json

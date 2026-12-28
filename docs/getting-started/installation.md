@@ -88,18 +88,27 @@ cd allo-scrapper
 
 #### 3. Configure Environment
 
-```bash
-# Production base (4 variables)
-cp .env.example .env
+Create `.env` for the mode you want. Run **only one** of these two commands: each one overwrites `.env`.
 
-# Customize: set POSTGRES_PASSWORD and JWT_SECRET
+Development mode:
+```bash
+cat .env.example .env.dev.example > .env
+```
+
+Production mode (4 variables):
+```bash
+cp .env.example .env
+```
+
+Then set `POSTGRES_PASSWORD` and `JWT_SECRET`:
+```bash
 nano .env
 ```
 
 #### 4. Start Services
 
 ```bash
-# Development mode (hot-reload enabled)
+# Development mode (hot-reload enabled): db, redis, server, client; no scraper
 npm run dev
 
 # Production mode (optimized builds)

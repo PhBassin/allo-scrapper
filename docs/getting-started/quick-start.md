@@ -7,7 +7,7 @@ Get Allo-Scrapper up and running in 5 minutes using Docker Compose.
 - **Docker Desktop** or Docker Engine + Docker Compose
 - **Git** (to clone the repository)
 
-That's it! No need to install Node.js, PostgreSQL, or any other dependencies.
+No need to install PostgreSQL or Redis. `npm run dev` is only a shortcut: without Node.js on your machine, run `docker compose -f docker-compose.dev.yml up --build` instead.
 
 ---
 
@@ -26,9 +26,11 @@ cd allo-scrapper
 # Create .env with production base + dev overrides
 cat .env.example .env.dev.example > .env
 
-# Generate a JWT secret and set POSTGRES_PASSWORD in .env
-# openssl rand -base64 64  →  paste into JWT_SECRET=
+# Generate a JWT secret (one line), to paste after JWT_SECRET= in .env
+openssl rand -base64 48
 ```
+
+Then edit `.env` and set `JWT_SECRET` and `POSTGRES_PASSWORD`. Paste the value itself: `.env` is not a shell script, so `$(openssl ...)` would not be run. Without `JWT_SECRET`, `npm run dev` stops at once and names the missing variable.
 
 ### 3. Start All Services
 
@@ -39,9 +41,12 @@ npm run dev
 This command starts:
 - **PostgreSQL database** (port 5432)
 - **Express API server** (port 3000) with hot-reload
-- **React client dev server** (port 5173) with Vite HMR
+- **Redis** (port 6379, reachable from your machine only)
+- **React client dev server** (port 5173) with Vite HMR, which forwards `/api` to the API server
 
-**First startup takes ~1 minute** to pull images and initialize the database.
+It does **not** start the scraper: scrape jobs stay queued until you [run it yourself](#-trigger-your-first-scrape).
+
+**First startup takes 1 to 2 minutes** to pull images, install the dependencies and initialize the database. Wait for `Server running on port 3000` in the logs.
 
 ### 4. Access the Application
 
@@ -49,7 +54,13 @@ Open your browser to:
 
 **http://localhost:5173**
 
-You should see the Allo-Scrapper interface.
+You should see the Allo-Scrapper interface. Log in as `admin`, with the random password the server logged once, at its first startup:
+
+```bash
+docker compose -f docker-compose.dev.yml logs server | grep "Password:"
+```
+
+Save it: those logs go away with `npm run dev:down`. If you lost it, [reset the database](#clean-restart-reset-database) to get a new one.
 
 ---
 
@@ -64,42 +75,39 @@ curl http://localhost:3000/api/health
 Expected response:
 ```json
 {
-  "success": true,
-  "data": {
-    "status": "healthy",
-    "timestamp": "2026-03-01T20:00:00.000Z",
-    "database": "connected"
-  }
+  "status": "healthy",
+  "database": "connected",
+  "timestamp": "2026-03-01T20:00:00.000Z",
+  "cached": false
 }
 ```
 
 ### View Running Services
 
 ```bash
-docker compose ps
+docker compose -f docker-compose.dev.yml ps
 ```
 
 You should see:
-- `ics-db` - PostgreSQL (healthy)
-- `ics-web` - API server (healthy)
-- `ics-client` - React dev server (healthy)
+- `db` - PostgreSQL (healthy)
+- `redis` - Redis (healthy)
+- `server` - API server
+- `client` - React dev server
 
 ---
 
 ## 🎬 Trigger Your First Scrape
 
-### Option 1: Using the Web Interface
+### Start the Scraper
 
-1. Navigate to **http://localhost:5173**
-2. Click the **"Start Scrape"** button
+The API only queues scrape jobs; the scraper runs them. It runs on your machine, and needs Node.js 24 and Chrome or Chromium: follow [Running the Scraper](../guides/development/setup.md#running-the-scraper).
+
+### Queue a Scrape
+
+1. Log in at **http://localhost:5173**
+2. Open **Admin → Theaters** and click **Scraper tous les cinémas**
 3. Watch real-time progress as theaters are scraped
 4. View showtimes when complete
-
-### Option 2: Using the API
-
-```bash
-curl -X POST http://localhost:3000/api/scraper/start
-```
 
 **Note:** The first scrape may take several minutes depending on the number of configured theaters.
 
@@ -135,14 +143,11 @@ curl http://localhost:3000/api/movies
 ### View Logs
 
 ```bash
-# All services
+# All services, in real time
 npm run dev:logs
 
-# Follow logs in real-time
-docker compose logs -f
-
 # Specific service only
-docker compose logs -f ics-web
+docker compose -f docker-compose.dev.yml logs -f server
 ```
 
 ### Stop Services
@@ -157,16 +162,30 @@ npm run dev:down
 # Stop and start
 npm run dev:down && npm run dev
 
-# Or just restart web service
-docker compose restart ics-web
+# Or just restart the API server
+docker compose -f docker-compose.dev.yml restart server
 ```
 
 ### Clean Restart (Reset Database)
 
 ```bash
-npm run dev:down
-docker compose down -v  # Remove volumes (deletes database data)
+docker compose -f docker-compose.dev.yml down -v  # Remove volumes (deletes database data)
 npm run dev
+```
+
+### Update a Stack Started Before Node 24
+
+Older versions of `docker-compose.dev.yml` (Node 20, no Redis) rewrote `package-lock.json` and left `node_modules` folders owned by root in the checkout. After pulling the new version:
+
+```bash
+git restore package-lock.json   # only if you did not change it yourself
+npm run dev
+```
+
+The new stack updates the installed packages and gives the folders back to you; your database is kept. Set `JWT_SECRET` in `.env` first if it is empty. If the server or the client still fails on a package, recreate their `node_modules` volumes:
+
+```bash
+docker compose -f docker-compose.dev.yml up --build --renew-anon-volumes
 ```
 
 ---
@@ -193,7 +212,7 @@ Add a theater entry:
 
 Restart the API server:
 ```bash
-docker compose restart ics-web
+docker compose -f docker-compose.dev.yml restart server
 ```
 
 ### Change Scrape Schedule
@@ -208,38 +227,40 @@ The cron scraper (`ics-scraper-cron`) picks a change up at once; no restart is n
 
 ### Port Already in Use
 
-If ports 3000, 5173, or 5432 are already in use, edit `.env`:
+If ports 3000, 5173, 5432 or 6379 are already in use, edit `.env`:
 
 ```bash
-PORT=8080                    # API server
-VITE_PORT=3001              # Client dev server
+SERVER_PORT=8080            # API server
+CLIENT_PORT=3001            # Client dev server
 POSTGRES_PORT=5433          # PostgreSQL
+REDIS_PORT=6380             # Redis
 ```
 
 ### Database Connection Errors
 
 ```bash
 # Check database is running
-docker compose ps ics-db
+docker compose -f docker-compose.dev.yml ps db
 
 # View database logs
-docker compose logs ics-db
+docker compose -f docker-compose.dev.yml logs db
 
 # Restart database
-docker compose restart ics-db
+docker compose -f docker-compose.dev.yml restart db
 ```
 
 ### Services Not Starting
 
 ```bash
 # View all logs
-docker compose logs
+npm run dev:logs
 
 # Check for port conflicts
-docker compose down
+npm run dev:down
 lsof -i :3000
 lsof -i :5173
 lsof -i :5432
+lsof -i :6379
 ```
 
 For more troubleshooting, see [Troubleshooting Guide](../troubleshooting/).

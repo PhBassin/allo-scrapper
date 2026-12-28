@@ -19,20 +19,42 @@ services:
     networks:
       - allo-network
 
+  # Scrape jobs queue here. Published on 127.0.0.1 only, for a scraper run on the host.
+  redis:
+    image: redis:7-alpine
+    container_name: allo-scrapper-redis-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - allo-network
+
   # Backend server in development mode with hot reload
   server:
-    image: node:20-alpine
+    image: node:24-alpine
     container_name: allo-scrapper-server-dev
     working_dir: /app
-    # The protocol package is built into the mounted checkout: give its dist/ to the
-    # checkout's owner, or the host could not rebuild it.
+    # Give what the containers create in the mounted checkout to the checkout's owner,
+    # or the host could not write there: the protocol package's dist/, and the empty
+    # node_modules folders Docker makes as root to mount the volumes below. Those
+    # volumes hide the folders under /app, hence the second mount, /checkout; failing to
+    # give them back only prints a warning.
+    # --no-save: install from package-lock.json without rewriting it.
     command: >-
-      sh -c "npm install --legacy-peer-deps
+      sh -c "(cd /checkout && chown -h $$(stat -c %u:%g package.json) node_modules */node_modules packages/*/node_modules
+      || echo 'WARNING: could not give the node_modules folders back to the owner of the checkout: npm may fail on the host')
+      && npm install --legacy-peer-deps --no-save
       && npm run build --workspace=allo-scrapper-scraper-protocol
       && chown -R $$(stat -c %u:%g package.json) packages/scraper-protocol/dist
       && npm run dev --workspace=allo-scrapper-server"
     volumes:
       - .:/app
+      - .:/checkout
       - /app/node_modules
       - /app/client/node_modules
       - /app/server/node_modules
@@ -51,9 +73,16 @@ services:
       TZ: ${TZ:-Europe/Paris}
       SCRAPE_DELAY_MS: ${SCRAPE_DELAY_MS:-1000}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      REDIS_URL: redis://redis:6379
+      # The dev client, plus whatever .env lists (LAN access)
+      ALLOWED_ORIGINS: http://localhost:${CLIENT_PORT:-5173},http://127.0.0.1:${CLIENT_PORT:-5173}${ALLOWED_ORIGINS:+,${ALLOWED_ORIGINS}}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -61,10 +90,10 @@ services:
 
   # Frontend in development mode with hot reload
   client:
-    image: node:20-alpine
+    image: node:24-alpine
     container_name: allo-scrapper-client-dev
     working_dir: /app
-    command: sh -c "npm install --legacy-peer-deps && npm run dev --workspace=client -- --host"
+    command: sh -c "npm install --legacy-peer-deps --no-save && npm run dev --workspace=client -- --host"
     volumes:
       - .:/app
       - /app/node_modules
@@ -75,7 +104,8 @@ services:
     ports:
       - "${CLIENT_PORT:-5173}:5173"
     environment:
-      VITE_API_BASE_URL: http://localhost:${SERVER_PORT:-3000}/api
+      # The browser only talks to Vite, which forwards /api to the server container
+      API_PROXY_TARGET: http://server:3000
     restart: unless-stopped
     networks:
       - allo-network

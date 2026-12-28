@@ -110,6 +110,7 @@ This adds variables needed for development mode (`docker-compose.dev.yml`):
 |----------|---------|
 | `SERVER_PORT` | `3000` |
 | `CLIENT_PORT` | `5173` |
+| `REDIS_PORT` | `6379` |
 | `NODE_ENV` | `development` |
 
 ### App Defaults
@@ -241,10 +242,11 @@ cat .env.example .env.dev.example > .env
 
 # Edit secrets in .env
 # POSTGRES_PASSWORD=yourpassword
-# JWT_SECRET=$(openssl rand -base64 64)
+# JWT_SECRET=<output of: openssl rand -base64 48>
 ```
 
 ```bash
+# Starts db, redis, server and client; the scraper is not included
 npm run dev
 ```
 
