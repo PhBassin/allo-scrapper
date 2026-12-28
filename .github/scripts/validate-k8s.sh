@@ -8,7 +8,9 @@
 #    deploy/k8s/secrets.env (git-ignored) are neither read nor modified.
 # 2. Renders it with kustomize (the engine of `kubectl kustomize`).
 # 3. Validates the rendered manifests with `kubeconform -strict` against the
-#    Kubernetes schemas of KUBERNETES_VERSION.
+#    Kubernetes schemas of KUBERNETES_VERSION. When the only problem is that
+#    schemas could not be downloaded, it waits and tries again (4 attempts,
+#    about two minutes at most).
 #
 # Tools are downloaded once, at pinned versions with pinned SHA-256 checksums,
 # into a cache directory (K8S_TOOLS_DIR, default ~/.cache/allo-scrapper/k8s-tools).
@@ -99,7 +101,15 @@ kubeconform="$(install_tool kubeconform "$KUBECONFORM_VERSION" \
 
 # ------------------------------------------------------------------ render
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# kubeconform runs in the background, where Ctrl-C does not reach it: stop it
+# with the script. The exit code of the script, or its signal, is unchanged.
+cleanup() {
+  local pids
+  pids="$(jobs -p)"
+  if [[ -n "$pids" ]]; then kill $pids 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 # Only the committed template files: never the filled-in app.env / secrets.env.
 cp "$template_dir"/*.yaml "$work"/
@@ -111,4 +121,48 @@ log "rendering deploy/k8s with kustomize $KUSTOMIZE_VERSION"
 
 # --------------------------------------------------------------- validate
 log "validating with kubeconform $KUBECONFORM_VERSION -strict (Kubernetes $KUBERNETES_VERSION)"
-"$kubeconform" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" "$work/rendered.yaml"
+mkdir "$work/schemas"
+
+# Runs kubeconform once, prints its report and returns its exit code. A run
+# stuck on the network is stopped after 15 s (exit code 143, SIGTERM); macOS has
+# no `timeout`. Schemas already downloaded are kept for the next run.
+validate() {
+  "$kubeconform" -strict -summary -cache "$work/schemas" \
+    -kubernetes-version "$KUBERNETES_VERSION" "$work/rendered.yaml" > "$work/report" &
+  local pid=$! start=$SECONDS status=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( SECONDS - start >= 15 )) && kill "$pid" 2>/dev/null; then
+      log "kubeconform was still waiting for the network after 15 s: stopped"
+      break
+    fi
+    sleep 0.1
+  done
+  wait "$pid" || status=$?
+  cat "$work/report"
+  return "$status"
+}
+
+# True when failed downloads are the only thing the failed run reported. A
+# missing schema ("could not find schema") or an invalid manifest is final.
+only_downloads_failed() {
+  local download_error='^[^:]* failed validation: (failed downloading schema at|error while downloading schema at|failed parsing schema from) '
+  if grep -vE "$download_error|^Summary: " "$work/report" >/dev/null; then return 1; fi
+  [[ "$1" -eq 143 ]] || grep -qE "$download_error" "$work/report"
+}
+
+for delay in 10 20 30 0; do
+  status=0
+  validate || status=$?
+  if [[ "$status" -eq 0 ]]; then
+    # Exit code 0 alone is not enough: every resource must have been validated.
+    grep -qE 'Valid: [1-9][0-9]*, Invalid: 0, Errors: 0, Skipped: 0$' "$work/report" ||
+      die "kubeconform exited with 0 but did not report that every resource is valid"
+    exit 0
+  fi
+  only_downloads_failed "$status" || exit 1
+  if [[ "$delay" -gt 0 ]]; then
+    log "schema download failed (network or server problem), trying again in ${delay} s"
+    sleep "$delay"
+  fi
+done
+die "some schemas could not be downloaded after 4 attempts, so the validation is incomplete: this is a download problem, not a verdict on the manifests"
