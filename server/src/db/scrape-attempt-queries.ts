@@ -42,9 +42,11 @@ export interface ScrapeAttemptWithTheater extends ScrapeAttempt {
 /**
  * Attempt statuses a Resume re-scrapes: the single definition of
  * "resumable", shared by `getPendingScrapeAttempts` (what a Resume sends)
- * and the report details' `resumable_count` (what the UI offers).
+ * and the report details' `resumable_count` (what the UI offers). The whole
+ * date of a `partial` attempt is re-scraped, not only its failed movies.
  */
 export const RESUMABLE_ATTEMPT_STATUSES = [
+  'partial',
   'failed',
   'rate_limited',
   'not_attempted',

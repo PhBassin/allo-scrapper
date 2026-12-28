@@ -162,10 +162,11 @@ describe('Routes - Reports', () => {
       });
     });
 
-    it('counts as resumable exactly the failed, rate_limited and not_attempted attempts', async () => {
+    it('counts as resumable exactly the partial, failed, rate_limited and not_attempted attempts', async () => {
       mockReq = { params: { id: '20' }, app: mockApp };
       const statuses = [
         'success', 'success', 'success',
+        'partial', 'partial',
         'failed',
         'rate_limited',
         'not_attempted', 'not_attempted', 'not_attempted',
@@ -187,7 +188,7 @@ describe('Routes - Reports', () => {
       await handler(mockReq, mockRes, mockNext);
 
       const { data } = mockRes.json.mock.calls[0][0];
-      expect(data.resumable_count).toBe(5);
+      expect(data.resumable_count).toBe(7);
       expect(data.attempts['C000'][0].theater_name).toBe('Cinéma 0');
     });
 

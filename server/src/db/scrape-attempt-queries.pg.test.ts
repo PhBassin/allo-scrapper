@@ -10,6 +10,7 @@ import type { DB } from './index.js';
 import { runMigrations } from './migrations.js';
 import {
   createScrapeAttempt,
+  getPendingScrapeAttempts,
   getScrapeAttempt,
   getScrapeAttemptsByReport,
   updateScrapeAttempt,
@@ -87,6 +88,16 @@ describe.skipIf(!databaseUrl)('scrape attempts (PostgreSQL)', () => {
       'SELECT status, failed_movies IS NULL AS cleared FROM scrape_attempts WHERE id = $1', [id]
     );
     expect(rows).toEqual([{ status: 'success', cleared: true }]);
+  });
+
+  it('lists a partial attempt among those to resume, but not a success', async () => {
+    await create('2026-12-26', 'success');
+    await create('2026-12-27', 'partial');
+    await create('2026-12-28', 'failed');
+
+    const pending = await getPendingScrapeAttempts(db, reportId);
+
+    expect(pending.map((a) => `${a.date}:${a.status}`)).toEqual(['2026-12-27:partial', '2026-12-28:failed']);
   });
 
   it('stores a failed movie whose text holds characters JSONB refuses', async () => {

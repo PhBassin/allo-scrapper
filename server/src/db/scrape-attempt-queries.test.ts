@@ -129,7 +129,7 @@ describe('Scrape Attempt Queries', () => {
   });
 
   describe('getPendingScrapeAttempts', () => {
-    it('should return failed, rate_limited, and not_attempted attempts', async () => {
+    it('should return the resumable attempts', async () => {
       const mockAttempts: ScrapeAttempt[] = [
         {
           id: 1,
@@ -181,7 +181,7 @@ describe('Scrape Attempt Queries', () => {
       expect(result).toEqual(mockAttempts);
       expect(mockDb.query).toHaveBeenCalledWith(
         expect.stringContaining('status = ANY($2)'),
-        [1, ['failed', 'rate_limited', 'not_attempted']]
+        [1, ['partial', 'failed', 'rate_limited', 'not_attempted']]
       );
     });
 
@@ -253,11 +253,12 @@ describe('Scrape Attempt Queries', () => {
   });
 
   describe('RESUMABLE_ATTEMPT_STATUSES', () => {
-    it('is exactly failed, rate_limited and not_attempted', () => {
-      expect([...RESUMABLE_ATTEMPT_STATUSES]).toEqual(['failed', 'rate_limited', 'not_attempted']);
+    it('is exactly partial, failed, rate_limited and not_attempted', () => {
+      expect([...RESUMABLE_ATTEMPT_STATUSES]).toEqual(['partial', 'failed', 'rate_limited', 'not_attempted']);
     });
 
     it.each([
+      ['partial', true],
       ['failed', true],
       ['rate_limited', true],
       ['not_attempted', true],
