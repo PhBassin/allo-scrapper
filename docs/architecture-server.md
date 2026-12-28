@@ -142,9 +142,8 @@ server/src/
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection string |
 | `JWT_SECRET` | JWT signing secret |
-| `JWT_REFRESH_SECRET` | Refresh token secret |
-| `PORT` | Server port (default: 3001) |
-| `CORS_ORIGIN` | Allowed CORS origins |
+| `PORT` | Server port (default: 3000) |
+| `ALLOWED_ORIGINS` | Allowed CORS origins (comma-separated) |
 | `NODE_ENV` | Environment (development/production) |
 
 ---
