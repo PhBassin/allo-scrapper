@@ -107,7 +107,7 @@ Stores individual screening times.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| `id` | TEXT | PRIMARY KEY | Composite unique ID (`{theater_id}-{movie_id}-{date}-{time}`) |
+| `id` | TEXT | PRIMARY KEY | Composite unique ID (`{theater_id}_{movie_id}_{date}_{time}_{version}_{format}`) |
 | `movie_id` | INTEGER | FOREIGN KEY → `movies.id` | Movie being screened |
 | `theater_id` | TEXT | FOREIGN KEY → `theaters.id` | Theater screening the movie |
 | `date` | TEXT | NOT NULL | Date in `YYYY-MM-DD` format |

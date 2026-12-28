@@ -158,7 +158,7 @@ Individual screening times linking movies to theaters.
 
 - `experiences` stores JSON like `["IMAX", "3D", "Dolby Atmos"]`
 - `week_start` is always the Monday of the week containing the showtime
-- `id` is typically generated as `${theater_id}-${movie_id}-${datetime_iso}`
+- `id` is `{theater_id}_{movie_id}_{date}_{time}_{version}_{format}` (`format` may be empty). Entries of the source page with the same id are saved as one showtime, with the union of their `experiences`
 - Deleting a theater cascades to showtimes; deleting a movie does NOT
 
 **Sample Queries:**
