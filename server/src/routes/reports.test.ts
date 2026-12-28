@@ -152,6 +152,7 @@ describe('Routes - Reports', () => {
           summary: {
             total_attempts: 5,
             successful: 2,
+            partial: 0,
             failed: 1,
             rate_limited: 1,
             not_attempted: 0,
@@ -190,6 +191,27 @@ describe('Routes - Reports', () => {
       const { data } = mockRes.json.mock.calls[0][0];
       expect(data.resumable_count).toBe(7);
       expect(data.attempts['C000'][0].theater_name).toBe('Cinéma 0');
+    });
+
+    it('counts the partial attempts apart and returns what each one missed', async () => {
+      mockReq = { params: { id: '22' }, app: mockApp };
+      const failed_movies = [{ movie_id: 7, title: 'Film', error: 'boom' }];
+      const mockAttempts = [
+        { id: 1, report_id: 22, theater_id: 'C0001', date: '2026-03-10', status: 'success', movies_found: 5, failed_movies: null },
+        { id: 2, report_id: 22, theater_id: 'C0001', date: '2026-03-11', status: 'partial', movies_found: 14, failed_movies },
+      ];
+      vi.mocked(reportQueries.getScrapeReport).mockResolvedValue({ id: 22, status: 'partial_success' } as any);
+      const { getScrapeAttemptsByReport } = await import('../db/scrape-attempt-queries.js');
+      vi.mocked(getScrapeAttemptsByReport).mockResolvedValue(mockAttempts as any);
+
+      const handler = getRouteHandler(router, '/:id/details', 'get');
+      await handler(mockReq, mockRes, mockNext);
+
+      const { data } = mockRes.json.mock.calls[0][0];
+      expect(data.summary).toEqual({
+        total_attempts: 2, successful: 1, partial: 1, failed: 0, rate_limited: 0, not_attempted: 0, pending: 0,
+      });
+      expect(data.attempts.C0001[1]).toMatchObject({ movies_found: 14, failed_movies });
     });
 
     it('reports zero resumable attempts for a report without attempts', async () => {
