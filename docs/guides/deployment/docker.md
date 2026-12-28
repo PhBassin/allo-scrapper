@@ -186,8 +186,11 @@ npm run dev
 
 **Services:**
 - `db`: PostgreSQL 15
-- `server`: Express API with nodemon (port 3000)
-- `client`: Vite dev server (port 5173)
+- `redis`: Redis 7 (port 6379, on `127.0.0.1` only)
+- `server`: Express API with `tsx watch` (port 3000)
+- `client`: Vite dev server (port 5173), which forwards `/api` to `server`
+
+The scraper is not included: scrape jobs stay queued until you [run it on your machine](../development/setup.md#running-the-scraper).
 
 **Features:**
 - Hot-reload for both server and client
@@ -408,7 +411,8 @@ Kubernetes users: [`deploy/k8s/`](../../../deploy/k8s/README.md) transposes `doc
 
 ### docker-compose.dev.yml (Development)
 
-- Local builds with hot-reload
+- Runs the mounted sources in stock Node 24 images (nothing is built), with hot-reload
+- Services: db, redis, server, client; no scraper
 - Separate Vite dev server
 - Source maps enabled
 - Volume mounts for live code updates

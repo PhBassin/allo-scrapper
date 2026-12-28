@@ -105,8 +105,10 @@ Edit `.env` and set the required secrets:
 
 ```bash
 POSTGRES_PASSWORD=yourpassword
-JWT_SECRET=$(openssl rand -base64 64)
+JWT_SECRET=<output of: openssl rand -base64 48>
 ```
+
+Paste the value itself, on one line. `.env` is not a shell script: `JWT_SECRET=$(openssl ...)` is not run, its text becomes the secret, which anyone can guess.
 
 All other variables (POSTGRES_HOST, PORT, NODE_ENV, TZ, SCRAPE_DAYS, etc.) are already set by `.env.dev.example`. See [.env.dev.example](../../../.env.dev.example) for the full list.
 
@@ -157,7 +159,7 @@ POSTGRES_PASSWORD=your_password
 **Option 1: Full Stack with Docker (Easiest)**
 
 ```bash
-# Start all services (database, server, client)
+# Start the database, Redis, the server and the client
 npm run dev
 
 # View logs
@@ -169,8 +171,13 @@ npm run dev:down
 
 This starts:
 - PostgreSQL on port 5432
+- Redis on port 6379 (reachable from your machine only)
 - Express API on port 3000
-- React dev server (Vite) on port 5173
+- React dev server (Vite) on port 5173, which forwards `/api` to the API
+
+It does **not** start the scraper: scrape jobs stay queued until you [run it](#running-the-scraper). The ports come from `SERVER_PORT`, `CLIENT_PORT`, `POSTGRES_PORT` and `REDIS_PORT` in `.env`.
+
+If you already had this stack running on Node 20, see [Update a Stack Started Before Node 24](../../getting-started/quick-start.md#update-a-stack-started-before-node-24).
 
 **Access the app**: http://localhost:5173
 
@@ -197,21 +204,21 @@ cd client && npm run dev
 
 ### Running the Scraper
 
-**In-process scraper (default)**:
+The API never scrapes: it queues jobs in Redis, and the scraper microservice runs them.
+
+**Queue a scrape**:
 ```bash
-# Trigger a scrape via API
 curl -X POST http://localhost:3000/api/scraper/trigger \
   -H "Authorization: Bearer <token>"
 ```
 
-**Scraper microservice** (always included in Docker):
+**Run the scraper microservice** (not part of `npm run dev`, which provides its database and Redis):
 ```bash
-# Start Redis
-docker compose up -d ics-redis
-
-# Start scraper microservice
-cd scraper && npm run dev
+cp .env scraper/.env    # the scraper reads its own .env
+cd scraper && RUN_MODE=consumer npm run dev
 ```
+
+Without `RUN_MODE=consumer`, it takes one job from the queue and stops. If you changed `REDIS_PORT`, also set `REDIS_URL=redis://localhost:<REDIS_PORT>` in `scraper/.env`.
 
 ---
 
@@ -370,12 +377,12 @@ rm -rf node_modules/.vite
 npm run dev
 ```
 
-**Nodemon not restarting**:
+**Server not restarting** (`tsx watch`):
 ```bash
-# Check nodemon.json configuration
-cat server/nodemon.json
+# With the Docker stack
+docker compose -f docker-compose.dev.yml restart server
 
-# Restart manually
+# Without Docker
 cd server && npm run dev
 ```
 
@@ -386,9 +393,7 @@ cd server && npm run dev
 After first startup, the system creates a default admin user:
 
 - **Username**: `admin`
-- **Password**: `admin`
-
-**⚠️ Change these immediately in production!**
+- **Password**: random, logged once by the server at its first startup (`docker compose -f docker-compose.dev.yml logs server | grep "Password:"`)
 
 Access the admin panel at: http://localhost:5173/admin
 
@@ -421,9 +426,7 @@ cd server && npm test
 git checkout develop
 git checkout -b feature/<issue-number>-description
 
-# Default login
-# Username: admin
-# Password: admin
+# Default login: admin, password in the server's first startup logs
 ```
 
 ---

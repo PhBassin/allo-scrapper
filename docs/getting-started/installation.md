@@ -99,7 +99,7 @@ nano .env
 #### 4. Start Services
 
 ```bash
-# Development mode (hot-reload enabled)
+# Development mode (hot-reload enabled): db, redis, server, client; no scraper
 npm run dev
 
 # Production mode (optimized builds)

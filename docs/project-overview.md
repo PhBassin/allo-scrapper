@@ -60,18 +60,15 @@
 # Clone and install
 git clone <repo-url>
 cd allo-scrapper
-npm install
 
-# Start infrastructure
-docker compose up -d postgres redis
+# Configure: then set JWT_SECRET and POSTGRES_PASSWORD in .env
+cat .env.example .env.dev.example > .env
 
-# Run database migrations
-cd server && npm run db:migrate
-
-# Start services
-npm run dev    # starts server + scraper
-cd client && npm run dev  # starts frontend
+# Start the development stack (Docker): PostgreSQL, Redis, server, client
+npm run dev
 ```
+
+The scraper is not started: see [Running the Scraper](./guides/development/setup.md#running-the-scraper).
 
 ---
 
