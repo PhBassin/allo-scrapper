@@ -261,7 +261,7 @@ The account is the username of the request, trimmed and lowercased, then hashed;
 **Reservation.** An attempt is counted *before* its password is checked, and taken back on success (`LoginAttempt.succeeded`): counting after the failure would let parallel guesses through. Each step is one Lua script, run by `RedisClient.runScript`. A refused attempt is not counted; it throws a `TooManyRequestsError` (`server/src/utils/errors.ts`), which the error handler turns into a 429 with `Retry-After`. If Redis is not ready, or silent for one second, the login goes on without the throttle and a warning is logged.
 
 **What the Login throttle is *not*:**
-- Not the `authLimiter` of *RateLimitConfig*: that one counts the failures of an IP on any account, in memory, and runs first.
+- Not the `authLimiter` of *RateLimitConfig*: that one counts the failed requests of an IP to login, refresh and change-password together, whatever the account, in memory, and runs before the throttle.
 - Not an account lock: nothing is stored on the user, and the block ends by itself.
 - Not applied to the current-password check of `AuthService.changePassword`, which needs a *Session*.
 

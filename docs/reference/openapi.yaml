@@ -429,14 +429,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: >-
-            Too many requests or failed logins, from one of three limits: the
-            general API rate limiter, on all requests of the IP (plain message, with
-            `Retry-After`); the authentication rate limiter, on the failed logins of
-            the IP (plain message, without `Retry-After`); the login throttle, on the
-            failed logins of the account (JSON body, with `Retry-After`).
+            Refused by one of three limits: the general rate limiter, per IP (plain
+            message, with `Retry-After`); the authentication rate limiter, on the
+            failed requests of the IP to login, session refresh and password change
+            (plain message, without `Retry-After`); the login throttle, on the failed
+            logins of the account (JSON body, with `Retry-After`).
           headers:
             Retry-After:
-              description: Seconds to wait. Sent by the general API rate limiter and the login throttle, not by the authentication rate limiter.
+              description: Seconds to wait. Sent by the general rate limiter and the login throttle, not by the authentication rate limiter.
               required: false
               schema:
                 type: integer

@@ -58,7 +58,7 @@ Use `-b cookies.txt` on later requests, and add `-H "X-CSRF-Token: $CSRF"` to ev
 POST /api/auth/login
 ```
 
-**Rate limit:** `authLimiter` (failed attempts only, per IP), then the [login throttle](./rate-limiting.md#login-throttle-per-account) (failed attempts per account). No CSRF header needed.
+**Rate limit:** `authLimiter` (failed requests only, per IP, shared with refresh and password change), then the [login throttle](./rate-limiting.md#login-throttle-per-account) (failed attempts per account). No CSRF header needed.
 
 **Request body:** `{ "username": "admin", "password": "<your-password>" }`
 

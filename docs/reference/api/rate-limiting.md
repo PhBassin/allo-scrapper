@@ -163,7 +163,7 @@ Content-Type: application/json; charset=utf-8
 }
 ```
 
-**With the authentication limiter**: that limiter runs first and counts the failures of an IP on *any* account. With the default settings it also stops an IP after 5 failures, for up to 15 minutes, so someone who mistypes their password usually meets it before the shorter delays above. A `429` from the throttle counts as a failure for that limiter. The throttle takes over when the guesses come from many IPs, after a server restart (which empties the limiter), or when `RATE_LIMIT_AUTH_MAX` is raised.
+**With the authentication limiter**: that limiter runs before the throttle and counts the failed requests of an IP to login, session refresh and password change, whatever the account. With the default settings it also stops an IP after 5 failures, for up to 15 minutes, so someone who mistypes their password usually meets it before the shorter delays above. A `429` from the throttle counts as a failure for that limiter. The throttle takes over when the guesses come from many IPs, after a server restart (which empties the limiter), or when `RATE_LIMIT_AUTH_MAX` is raised.
 
 **To unblock an account at once**, delete its counters. This clears the throttle of every account:
 
