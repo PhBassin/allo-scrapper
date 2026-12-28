@@ -217,6 +217,10 @@ function buildShowtimeEntry(
   };
 }
 
+/**
+ * One Showtime per id: PostgreSQL refuses an upsert that touches the same row
+ * twice. The first screening listed gives the merged Showtime its place.
+ */
 function mapShowtimes(
   group: AllocineShowtimesGroup,
   movieId: number,
@@ -224,12 +228,12 @@ function mapShowtimes(
   date: string
 ): Showtime[] {
   const context = { movieId, theaterId, date };
-  const showtimes: Showtime[] = [];
+  const showtimesById = new Map<string, Showtime>();
   for (const { showtime, version } of flattenShowtimes(group)) {
     const entry = buildShowtimeEntry(showtime, version, context);
-    if (entry) showtimes.push(entry);
+    if (entry && !showtimesById.has(entry.id)) showtimesById.set(entry.id, entry);
   }
-  return showtimes;
+  return [...showtimesById.values()];
 }
 
 // ── Main parser ───────────────────────────────────────────────────────────────
