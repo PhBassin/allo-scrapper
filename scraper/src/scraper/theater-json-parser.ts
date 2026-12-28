@@ -217,9 +217,14 @@ function buildShowtimeEntry(
   };
 }
 
+function mergeExperiences(first: Showtime, repeated: Showtime): Showtime {
+  return { ...first, experiences: [...new Set([...first.experiences, ...repeated.experiences])] };
+}
+
 /**
  * One Showtime per id: PostgreSQL refuses an upsert that touches the same row
- * twice. The first screening listed gives the merged Showtime its place.
+ * twice. The first entry of the page gives the merged Showtime its place and
+ * its fields; only the experiences of the repeated ones are added.
  */
 function mapShowtimes(
   group: AllocineShowtimesGroup,
@@ -231,7 +236,9 @@ function mapShowtimes(
   const showtimesById = new Map<string, Showtime>();
   for (const { showtime, version } of flattenShowtimes(group)) {
     const entry = buildShowtimeEntry(showtime, version, context);
-    if (entry && !showtimesById.has(entry.id)) showtimesById.set(entry.id, entry);
+    if (!entry) continue;
+    const first = showtimesById.get(entry.id);
+    showtimesById.set(entry.id, first ? mergeExperiences(first, entry) : entry);
   }
   return [...showtimesById.values()];
 }
