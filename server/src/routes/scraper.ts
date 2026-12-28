@@ -7,9 +7,7 @@ import { scraperLimiter } from '../middleware/rate-limit.js';
 import { ScraperService } from '../services/scraper-service.js';
 import { attachProgressStream } from '../services/sse-bridge.js';
 import { progressTracker } from '../services/progress-tracker.js';
-import { AuthError, NotFoundError, ValidationError } from '../utils/errors.js';
-import { getScrapeReport } from '../db/report-queries.js';
-import { getPendingScrapeAttempts } from '../db/scrape-attempt-queries.js';
+import { AuthError, ValidationError } from '../utils/errors.js';
 import type { PermissionName } from '../types/role.js';
 
 /**
@@ -83,11 +81,10 @@ router.post('/trigger', scraperLimiter, requireAuth, async (req: AuthRequest, re
   }
 });
 
-// POST /api/scraper/resume/:reportId - Resume a failed or rate-limited scrape
+// POST /api/scraper/resume/:reportId - Resume a finished report, at most once
 router.post('/resume/:reportId', scraperLimiter, requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const scraperService = scraperServiceFromRequest(req);
-    const dbConn: DB = req.app.get('db');
 
     const reportId = parseStrictInt(req.params.reportId);
 
@@ -102,31 +99,14 @@ router.post('/resume/:reportId', scraperLimiter, requireAuth, async (req: AuthRe
       return next(err);
     }
 
-    // Get the parent report to verify it exists
-    const parentReport = await getScrapeReport(dbConn, reportId);
-    if (!parentReport) {
-      return next(new NotFoundError('Report not found'));
-    }
-
-    // Get pending attempts (failed, rate_limited, or not_attempted)
-    const pendingAttempts = await getPendingScrapeAttempts(dbConn, reportId);
-
-    if (pendingAttempts.length === 0) {
-      return next(new ValidationError('No pending attempts to resume'));
-    }
-
-    // Trigger a new scrape in resume mode
-    const { reportId: newReportId, queueDepth } = await scraperService.triggerResume(
-      reportId,
-      pendingAttempts
-    );
+    const { reportId: newReportId, queueDepth, pendingAttempts } = await scraperService.triggerResume(reportId);
 
     const response: ApiResponse = {
       success: true,
       data: {
         reportId: newReportId,
         parentReportId: reportId,
-        pendingAttempts: pendingAttempts.length,
+        pendingAttempts,
         message: 'Resume job queued for microservice',
         queueDepth,
       },

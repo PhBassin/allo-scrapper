@@ -29,6 +29,18 @@ export class AuthError extends AppError {
   }
 }
 
+export class ConflictError extends AppError {
+  constructor(message: string = 'Conflict', details?: any[]) {
+    super(message, 409, details);
+  }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string = 'Service unavailable') {
+    super(message, 503);
+  }
+}
+
 export class TheaterNotFoundError extends AppError {
   constructor(theaterId: string) {
     super(`Theater not found: ${theaterId}`, 404);

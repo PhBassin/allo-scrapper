@@ -8,6 +8,11 @@ const DATE_FORMATTER = new Intl.DateTimeFormat('fr-FR', {
   minute: '2-digit',
 });
 
+/** Path of a report's page, in the admin reports tab. */
+export function reportPath(reportId: number): string {
+  return `/admin?tab=rapports&reportId=${reportId}`;
+}
+
 export function useDateFormatter() {
   return useMemo(() => DATE_FORMATTER, []);
 }

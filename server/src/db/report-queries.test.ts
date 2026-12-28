@@ -116,7 +116,7 @@ describe('Report Queries', () => {
       );
       expect(mockDb.query).toHaveBeenNthCalledWith(
         2,
-        expect.stringContaining('SELECT * FROM scrape_reports'),
+        expect.stringContaining('FROM scrape_reports'),
         [5, 2]
       );
     });

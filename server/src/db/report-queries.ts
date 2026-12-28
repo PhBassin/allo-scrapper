@@ -17,12 +17,27 @@ export interface ScrapeReport {
   total_showtimes_scraped?: number;
   errors?: unknown[];
   progress_log?: unknown[];
-  parent_report_id?: number;
+  /** The report this one resumes, if any. */
+  parent_report_id?: number | null;
+  /** The report that resumed this one, if any (see `getResumeReportId`). */
+  resumed_by_report_id?: number | null;
 }
+
+// Reports with their `resumed_by_report_id`. The children are grouped once for
+// the whole page, not looked up per report: parent_report_id has no index.
+const SELECT_REPORTS = `
+  SELECT sr.*, child.resumed_by_report_id
+  FROM scrape_reports sr
+  LEFT JOIN (
+    SELECT parent_report_id, MAX(id) AS resumed_by_report_id
+    FROM scrape_reports
+    WHERE parent_report_id IS NOT NULL
+    GROUP BY parent_report_id
+  ) child ON child.parent_report_id = sr.id`;
 
 // Create a new scrape report
 export async function createScrapeReport(
-  db: DB,
+  db: Pick<DB, 'query'>,
   triggerType: 'manual' | 'cron',
   parentReportId?: number
 ): Promise<number> {
@@ -35,10 +50,54 @@ export async function createScrapeReport(
   return result.rows[0].id;
 }
 
+/**
+ * Lock a report's row until the caller's transaction ends, so that concurrent
+ * resumes of the same report take turns. Takes a transaction client: on the
+ * pool, the lock would end with the statement.
+ */
+export async function lockScrapeReport(
+  tx: Pick<DB, 'query'> & { transaction?: never },
+  reportId: number
+): Promise<Pick<ScrapeReport, 'id' | 'status'> | undefined> {
+  const result = await tx.query<Pick<ScrapeReport, 'id' | 'status'>>(
+    'SELECT id, status FROM scrape_reports WHERE id = $1 FOR UPDATE',
+    [reportId]
+  );
+  return result.rows[0];
+}
+
+/**
+ * Id of the report that resumed this one, or null. Reports resumed several
+ * times before the chain rule have several children: the latest one counts.
+ */
+export async function getResumeReportId(db: Pick<DB, 'query'>, reportId: number): Promise<number | null> {
+  const result = await db.query<{ id: number | null }>(
+    'SELECT MAX(id) AS id FROM scrape_reports WHERE parent_report_id = $1',
+    [reportId]
+  );
+  return result.rows[0].id;
+}
+
+/**
+ * Delete a report no run has touched: still `running`, without any attempt.
+ * One statement, to leave a starting run as little room as possible.
+ * Returns whether the report was deleted.
+ */
+export async function deleteUntouchedScrapeReport(db: Pick<DB, 'query'>, reportId: number): Promise<boolean> {
+  const result = await db.query(
+    `DELETE FROM scrape_reports
+     WHERE id = $1
+       AND status = 'running'
+       AND NOT EXISTS (SELECT 1 FROM scrape_attempts WHERE report_id = $1)`,
+    [reportId]
+  );
+  return result.rowCount === 1;
+}
+
 // Get a scrape report by ID
 export async function getScrapeReport(db: DB, reportId: number): Promise<ScrapeReport | undefined> {
   const result = await db.query<ScrapeReport>(
-    'SELECT * FROM scrape_reports WHERE id = $1',
+    `${SELECT_REPORTS} WHERE sr.id = $1`,
     [reportId]
   );
   return result.rows[0];
@@ -81,7 +140,7 @@ export async function getScrapeReports(
       countParams
     ),
     db.query<ScrapeReport>(
-      `SELECT * FROM scrape_reports 
+      `${SELECT_REPORTS}
        ${whereClause}
        ORDER BY started_at DESC 
        LIMIT $${paramIndex++} OFFSET $${paramIndex++}`,

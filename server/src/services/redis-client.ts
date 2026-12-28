@@ -47,6 +47,30 @@ export class RedisClient {
     return this.publisher.rpush('scrape:jobs', JSON.stringify(job));
   }
 
+  /**
+   * Whether Redis answers the publisher within `timeoutMs`. While Redis is
+   * down, a command does not fail: it waits in the ioredis offline queue, for a
+   * minute or more, and is sent if Redis comes back. Ask here first when a job
+   * must be queued now or not at all. A PING rather than the connection status:
+   * it waits for a first connection in progress, and it notices a Redis that
+   * is connected but silent.
+   */
+  async isAvailable(timeoutMs = 1_000): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    });
+    const answered = this.publisher.ping().then(
+      () => true,
+      () => false
+    );
+    try {
+      return await Promise.race([answered, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Return the current depth of the scrape:jobs queue. */
   async getQueueDepth(): Promise<number> {
     return this.publisher.llen('scrape:jobs');

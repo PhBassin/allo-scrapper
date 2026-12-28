@@ -1,4 +1,4 @@
-import apiClient from './core';
+import apiClient, { ApiError } from './core';
 import type { ApiResponse, ScrapeReport, PaginatedResponse } from '../types';
 
 export interface ScrapeAttempt {
@@ -59,6 +59,16 @@ export async function getReportDetails(id: number): Promise<ReportDetails> {
     throw new Error(response.error || 'Failed to fetch report details');
   }
   return response.data;
+}
+
+/**
+ * The child report named by a 409 of `resumeScrape`: the report was already
+ * resumed (double click, another tab). `null` for any other error.
+ */
+export function getExistingResumeId(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const id: unknown = error.data?.details?.[0]?.resumedByReportId;
+  return typeof id === 'number' ? id : null;
 }
 
 export async function resumeScrape(reportId: number): Promise<{ reportId: number; parentReportId: number; pendingAttempts: number; message: string }> {

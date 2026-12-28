@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { ScrapeReport } from '../types/index.js';
 import { useReportsData } from '../hooks/useReportsData.js';
-import { useDateFormatter, formatDate } from '../utils/reports.js';
+import { useDateFormatter, formatDate, reportPath } from '../utils/reports.js';
 import { LoadingSpinner, ErrorMessage } from '../components/ui/PageStates.js';
 import { ReportListItem } from './ReportsPage/ReportListItem.js';
 import { ReportSummary } from './ReportsPage/ReportSummary.js';
@@ -10,7 +10,7 @@ import { ReportResumeAction } from './ReportsPage/ReportResumeAction.js';
 import { ReportDetailsSection } from './ReportsPage/ReportDetailsSection.js';
 import { ReportErrorsSection, ReportProgressLog } from './ReportsPage/ReportExtras.js';
 
-function ReportsBreadcrumb({ reportId }: { reportId: number }) {
+function ReportsBreadcrumb({ reportId }: { reportId: number | string }) {
   return (
     <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
       <Link to="/admin?tab=rapports" className="hover:text-primary hover:underline">← Rapports</Link>
@@ -82,7 +82,9 @@ function ReportsDetailView() {
   const {
     selectedReport,
     reportDetails,
+    reportId,
     isLoading,
+    error,
     isLoadingDetails,
     detailsError,
     isResuming,
@@ -99,7 +101,15 @@ function ReportsDetailView() {
     );
   }
 
-  if (!selectedReport) return null;
+  if (!selectedReport) {
+    if (!reportId || !error) return null;
+    return (
+      <div>
+        <ReportsBreadcrumb reportId={reportId} />
+        <ErrorMessage message={error} />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -109,10 +119,19 @@ function ReportsDetailView() {
         <div>
           <h1 className="text-3xl md:text-4xl font-bold mb-2">Rapport #{selectedReport.id}</h1>
           <p className="text-gray-600">{formatDate(selectedReport.started_at, formatter)}</p>
+          {selectedReport.parent_report_id && (
+            <Link
+              to={reportPath(selectedReport.parent_report_id)}
+              className="text-sm text-gray-500 hover:text-primary hover:underline"
+            >
+              {`Reprise du rapport #${selectedReport.parent_report_id}`}
+            </Link>
+          )}
         </div>
         <ReportResumeAction
           reportId={selectedReport.id}
           reportStatus={selectedReport.status}
+          resumedByReportId={selectedReport.resumed_by_report_id ?? null}
           resumableCount={reportDetails?.resumable_count ?? 0}
           isResuming={isResuming}
           resumeError={resumeError}
