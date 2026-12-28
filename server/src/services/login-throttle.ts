@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { ipKeyGenerator } from 'express-rate-limit';
 import { getRedisClient } from './redis-client.js';
 import { TooManyRequestsError } from '../utils/errors.js';
 
@@ -74,10 +75,12 @@ export interface LoginAttempt {
 
 function throttleKeys(username: string, ip: string): string[] {
   // Hashed: the username is whatever the request carries, of any length
-  const account = createHash('sha256').update(username).digest('hex');
+  const account = createHash('sha256').update(username.trim().toLowerCase()).digest('hex');
+  // IPv6 grouped by subnet, as in the HTTP rate limiters: one client owns a whole range
+  const client = ipKeyGenerator(ip);
   return [
-    `login-throttle:ip:${account}:${ip}`,
-    `login-throttle:block:${account}:${ip}`,
+    `login-throttle:ip:${account}:${client}`,
+    `login-throttle:block:${account}:${client}`,
     `login-throttle:account:${account}`,
   ];
 }
