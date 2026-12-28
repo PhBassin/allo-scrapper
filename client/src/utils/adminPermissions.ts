@@ -7,8 +7,8 @@ import type { PermissionName } from '../types/role';
  * the admin page. The AdminPage component will dynamically show/hide tabs
  * based on individual tab permissions.
  * 
- * This list includes all admin-related permissions (read, list, create, update, delete)
- * for all admin resources.
+ * This list includes the admin-related permissions (read, list, create, update, delete)
+ * that open at least one tab.
  */
 export const ADMIN_PERMISSIONS: PermissionName[] = [
   // Theater permissions
@@ -51,11 +51,8 @@ export const ADMIN_PERMISSIONS: PermissionName[] = [
   'scraper:trigger',
   'scraper:trigger_single',
   
-  // Schedule permissions
+  // Schedule permissions (the others open no tab without the list)
   'scraper:schedules:list',
-  'scraper:schedules:create',
-  'scraper:schedules:update',
-  'scraper:schedules:delete',
   
   // Rate limit permissions
   'ratelimits:read',
