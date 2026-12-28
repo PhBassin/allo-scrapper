@@ -38,6 +38,7 @@ const STATUS_COLOR_MAP: Record<string, string> = {
   success: 'bg-green-100 text-green-800 border-green-300',
   partial_success: 'bg-yellow-100 text-yellow-800 border-yellow-300',
   failed: 'bg-red-100 text-red-800 border-red-300',
+  queued: 'bg-indigo-100 text-indigo-800 border-indigo-300',
   running: 'bg-blue-100 text-blue-800 border-blue-300',
   rate_limited: 'bg-orange-100 text-orange-800 border-orange-300',
 };
@@ -50,6 +51,7 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   success: 'Succès',
   partial_success: 'Succès partiel',
   failed: 'Échec',
+  queued: 'En attente',
   running: 'En cours',
   rate_limited: 'Rate limité',
 };
@@ -92,7 +94,7 @@ export function getAttemptStatusLabel(status: string): string {
   return ATTEMPT_STATUS_LABEL_MAP[status] ?? status;
 }
 
-/** Labels for the `error_type` values the scraper writes (`classifyError`). */
+/** Labels for the `error_type` values of `classifyError` and of the orphan sweep. */
 const ERROR_TYPE_LABEL_MAP: Record<string, string> = {
   http_429: 'Limite de débit (429)',
   http_5xx: 'Erreur serveur',
@@ -100,6 +102,8 @@ const ERROR_TYPE_LABEL_MAP: Record<string, string> = {
   network: 'Erreur réseau',
   parse: "Erreur d'analyse",
   timeout: 'Délai dépassé',
+  interrupted: 'Interrompue',
+  lost: 'Tâche perdue',
 };
 
 export function getErrorTypeLabel(errorType: string): string {

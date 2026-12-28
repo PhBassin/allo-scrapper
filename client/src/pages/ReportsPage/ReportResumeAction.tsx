@@ -23,7 +23,7 @@ function resumeLabel(count: number): string {
 /**
  * Report-level Resume action. Offered whenever the report has resumable
  * attempts and the user may trigger scrapes, whatever the report's final
- * status — but not while the run is still in progress. A report is resumed at
+ * status — but not while the run is still queued or in progress. A report is resumed at
  * most once: when it already was, everyone who sees it gets a link to the child
  * report instead.
  */
@@ -42,6 +42,7 @@ export function ReportResumeAction({
     isAuthenticated &&
     hasPermission('scraper:trigger') &&
     resumableCount > 0 &&
+    reportStatus !== 'queued' &&
     reportStatus !== 'running';
 
   let action = null;

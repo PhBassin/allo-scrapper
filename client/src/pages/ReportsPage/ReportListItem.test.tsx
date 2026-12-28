@@ -29,6 +29,12 @@ describe('ReportListItem', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', '/admin?tab=rapports&reportId=21');
   });
 
+  it('shows a report whose job waits in the queue as « En attente »', () => {
+    renderItem({ status: 'queued' });
+
+    expect(screen.getByText('En attente')).toBeInTheDocument();
+  });
+
   it('does not tag a report that resumes nothing', () => {
     renderItem({ resumed_by_report_id: 22 });
 

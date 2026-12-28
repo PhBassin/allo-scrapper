@@ -1,4 +1,5 @@
 import type { ScrapeReport } from '../../types/index.js';
+import { getErrorTypeLabel } from '../../utils/reports.js';
 
 export function ReportErrorsSection({ report }: { report: ScrapeReport }) {
   if (!report.errors || report.errors.length === 0) return null;
@@ -8,7 +9,9 @@ export function ReportErrorsSection({ report }: { report: ScrapeReport }) {
       <div className="space-y-3">
         {report.errors.map((err, index) => (
           <div key={index} className="bg-red-50 border border-red-200 rounded p-3">
-            <p className="font-semibold text-red-900">{err.theater_name}</p>
+            <p className="font-semibold text-red-900">
+              {err.error_type ? `${err.theater_name} · ${getErrorTypeLabel(err.error_type)}` : err.theater_name}
+            </p>
             <p className="text-sm text-red-700 mt-1">{err.error}</p>
           </div>
         ))}

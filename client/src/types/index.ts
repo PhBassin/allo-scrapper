@@ -77,7 +77,9 @@ export interface ScrapeReport {
   id: number;
   started_at: string;
   completed_at?: string;
-  status: 'running' | 'success' | 'partial_success' | 'failed' | 'rate_limited';
+  status: 'queued' | 'running' | 'success' | 'partial_success' | 'failed' | 'rate_limited';
+  /** Last sign of life of the run; `null` while queued, and on older reports. */
+  heartbeat_at?: string | null;
   trigger_type: 'manual' | 'cron';
   total_theaters?: number;
   successful_theaters?: number;
@@ -89,7 +91,7 @@ export interface ScrapeReport {
     theater_id?: string;
     date?: string;
     error: string;
-    error_type?: 'http_429' | 'http_5xx' | 'http_4xx' | 'network' | 'parse' | 'timeout';
+    error_type?: 'http_429' | 'http_5xx' | 'http_4xx' | 'network' | 'parse' | 'timeout' | 'interrupted' | 'lost';
     http_status_code?: number;
   }>;
   progress_log?: Array<{ timestamp: string; message: string; level: string; type?: string }>;
