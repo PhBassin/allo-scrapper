@@ -26,20 +26,13 @@ function scraperServiceFromRequest(req: AuthRequest): ScraperService {
   return new ScraperService(dbConn);
 }
 
-/**
- * Throw an AuthError if the request user is not an admin AND lacks the
- * required permission. Returns true when the check passes.
- */
-function ensureScraperPermission(
-  req: AuthRequest,
-  permission: PermissionName
-): boolean {
-  if (isAdminUser(req.user)) return true;
+/** Throw a 403 unless the user is the administrator or has one of the permissions. */
+function ensureAnyPermission(req: AuthRequest, ...permissions: PermissionName[]): void {
+  if (isAdminUser(req.user)) return;
   const userPermissions = new Set(req.user?.permissions || []);
-  if (!userPermissions.has(permission)) {
+  if (!permissions.some((permission) => userPermissions.has(permission))) {
     throw new AuthError('Permission denied', 403);
   }
-  return true;
 }
 
 // POST /api/scraper/trigger - Start a manual scrape (delegates to Redis microservice)
@@ -50,19 +43,12 @@ router.post('/trigger', scraperLimiter, requireAuth, async (req: AuthRequest, re
     // Extract and validate theaterId and movieId from request body
     const { theaterId, movieId } = (req.body ?? {}) as { theaterId?: string; movieId?: number };
 
-    // Permission check: scraper:trigger for all-theater scrape, scraper:trigger_single for single-theater
-    // scraper:trigger is a superset (allows both all-theater and single-theater)
-    const requiredPermission = theaterId ? 'scraper:trigger_single' : 'scraper:trigger';
-
-    try {
-      if (
-        !ensureScraperPermission(req, requiredPermission) &&
-        !ensureScraperPermission(req, 'scraper:trigger')
-      ) {
-        return next(new AuthError('Permission denied', 403));
-      }
-    } catch (err) {
-      return next(err);
+    // scraper:trigger allows any scrape, scraper:trigger_single only that of one theater.
+    // Same truthiness test as the service: an empty theaterId means all theaters.
+    if (theaterId) {
+      ensureAnyPermission(req, 'scraper:trigger_single', 'scraper:trigger');
+    } else {
+      ensureAnyPermission(req, 'scraper:trigger');
     }
 
     const { reportId, queueDepth } = await scraperService.triggerScrape({ theaterId, movieId });
@@ -93,11 +79,7 @@ router.post('/resume/:reportId', scraperLimiter, requireAuth, async (req: AuthRe
     }
 
     // Permission check: resuming requires scraper:trigger permission
-    try {
-      ensureScraperPermission(req, 'scraper:trigger');
-    } catch (err) {
-      return next(err);
-    }
+    ensureAnyPermission(req, 'scraper:trigger');
 
     const { reportId: newReportId, queueDepth, pendingAttempts } = await scraperService.triggerResume(reportId);
 
