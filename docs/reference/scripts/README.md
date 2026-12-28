@@ -248,6 +248,9 @@ Type 'RESTORE PRODUCTION' to confirm:
 
 **Purpose:** Pull latest Docker image and restart services. It does not update the compose file: run [`deploy-update.sh`](#deploy-updatesh) first when the tag is a new release.
 
+If the update brings migration 028, do not use this script: start `ics-web` before the scrapers, see
+[Update that brings migration 028](../../guides/deployment/production.md#update-that-brings-migration-028).
+
 **Usage:**
 ```bash
 ./scripts/pull-and-deploy.sh [tag]

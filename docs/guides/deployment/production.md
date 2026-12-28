@@ -821,6 +821,7 @@ sudo ufw status
 sudo apt update && sudo apt upgrade -y
 
 # Update Docker images
+# For the release with migration 028, see "Update that brings migration 028" above
 docker pull ghcr.io/phbassin/allo-scrapper:stable
 docker compose down && docker compose up -d
 
