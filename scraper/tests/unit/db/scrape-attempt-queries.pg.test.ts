@@ -4,9 +4,11 @@
  * They run only when SCRAPER_TEST_DATABASE_URL points at a server where the
  * test may create and drop databases (see theater-queries.pg.test.ts).
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import {
+  createAttemptPlan,
   createScrapeAttempt,
+  deleteUnpublishedAttempts,
   getScrapeAttempt,
   getScrapeAttemptsByReport,
   updateScrapeAttempt,
@@ -86,6 +88,82 @@ describe.skipIf(!databaseUrl)('scrape attempts (PostgreSQL)', () => {
     expect(await stored()).toMatchObject({
       status: 'partial',
       failed_movies: [{ movie_id: 1, title: 'Fi\ufffdlm \ufffd 🎬', error: 'bad \ufffd byte \ufffd' }],
+    });
+  });
+
+  describe('the plan of a run', () => {
+    const PLAN = ['2026-12-28', '2026-12-29', '2026-12-30'].map((date) => ({ theater_id: 'C0072', date }));
+    const statuses = async () =>
+      (await getScrapeAttemptsByReport(database.db, reportId)).map((a) => `${a.date}:${a.status}`);
+
+    it('is inserted as not_attempted, in one statement', async () => {
+      const query = vi.fn(database.db.query);
+
+      await createAttemptPlan({ query } as never, reportId, PLAN);
+
+      expect(await statuses()).toEqual(PLAN.map(({ date }) => `${date}:not_attempted`));
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the attempts already there as they are', async () => {
+      await updateScrapeAttempt(database.db, await createPending(), { status: 'success' });
+
+      await createAttemptPlan(database.db, reportId, PLAN);
+
+      expect((await statuses())[0]).toBe('2026-12-28:success');
+    });
+
+    it('asks nothing of the database when it is empty', async () => {
+      const query = vi.fn();
+
+      await createAttemptPlan({ query } as never, reportId, []);
+
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it('moves a pair from not_attempted to pending when its date starts', async () => {
+      await createAttemptPlan(database.db, reportId, PLAN);
+      await database.client.query(`UPDATE scrape_attempts SET attempted_at = NOW() - INTERVAL '1 hour'`);
+
+      await createPending();
+
+      expect(await statuses()).toEqual(['2026-12-28:pending', '2026-12-29:not_attempted', '2026-12-30:not_attempted']);
+      const { rows } = await database.client.query(
+        `SELECT attempted_at > NOW() - INTERVAL '1 minute' AS restamped FROM scrape_attempts ORDER BY date LIMIT 1`
+      );
+      expect(rows[0].restamped).toBe(true);
+    });
+
+    it('loses only the unpublished dates not attempted yet', async () => {
+      await createAttemptPlan(database.db, reportId, PLAN);
+      await updateScrapeAttempt(database.db, await createPending(), { status: 'success' });
+
+      await deleteUnpublishedAttempts(database.db, reportId, 'C0072', ['2026-12-28', '2026-12-30']);
+      await deleteUnpublishedAttempts(database.db, reportId, 'C9999', ['2026-12-29']);
+
+      expect(await statuses()).toEqual(['2026-12-28:success', '2026-12-29:not_attempted']);
+    });
+  });
+
+  describe('an attempt that already has an error', () => {
+    const ERROR = { error_type: 'http_5xx', error_message: 'HTTP 503', http_status_code: 503 };
+    const NO_ERROR = { error_type: null, error_message: null, http_status_code: null };
+
+    it('loses it when its date starts again', async () => {
+      await updateScrapeAttempt(database.db, await createPending(), { status: 'failed', ...ERROR });
+
+      await createPending();
+
+      expect(await stored()).toMatchObject({ status: 'pending', ...NO_ERROR });
+    });
+
+    it('can be cleared by an update', async () => {
+      const id = await createPending();
+      await updateScrapeAttempt(database.db, id, { status: 'failed', ...ERROR });
+
+      await updateScrapeAttempt(database.db, id, { status: 'success', ...NO_ERROR });
+
+      expect(await stored()).toMatchObject({ status: 'success', ...NO_ERROR });
     });
   });
 });

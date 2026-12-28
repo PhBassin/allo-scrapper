@@ -33,6 +33,9 @@ const mockGetTheaterConfigs = vi.fn();
 const mockGetTheaters = vi.fn();
 const mockCreateScrapeAttempt = vi.fn();
 const mockUpdateScrapeAttempt = vi.fn();
+const mockCreateAttemptPlan = vi.fn();
+const mockDeleteUnpublishedAttempts = vi.fn();
+const mockTouchHeartbeat = vi.fn();
 
 vi.mock('../../../src/db/theater-queries.js', () => ({
   upsertTheater: vi.fn(),
@@ -43,9 +46,15 @@ vi.mock('../../../src/db/theater-queries.js', () => ({
 vi.mock('../../../src/db/scrape-attempt-queries.js', () => ({
   createScrapeAttempt: (...args: any[]) => mockCreateScrapeAttempt(...args),
   updateScrapeAttempt: (...args: any[]) => mockUpdateScrapeAttempt(...args),
+  createAttemptPlan: (...args: any[]) => mockCreateAttemptPlan(...args),
+  deleteUnpublishedAttempts: (...args: any[]) => mockDeleteUnpublishedAttempts(...args),
   getScrapeAttemptsByReport: vi.fn(),
   getScrapeAttempt: vi.fn(),
   hasSuccessfulAttempt: vi.fn(),
+}));
+
+vi.mock('../../../src/db/report-queries.js', () => ({
+  touchHeartbeat: (...args: any[]) => mockTouchHeartbeat(...args),
 }));
 
 vi.mock('../../../src/db/movie-queries.js', () => ({
@@ -147,6 +156,47 @@ describe('ScrapeRun.prepare', () => {
     expect(run.summary.total_theaters).toBe(1);
   });
 
+  describe('the plan', () => {
+    it('holds every pair of the run', async () => {
+      await createRun().prepare({ reportId: 42 });
+
+      expect(mockCreateAttemptPlan.mock.calls).toEqual([[MOCK_DB, 42, [
+        { theater_id: 'C0072', date: '2026-03-10' },
+        { theater_id: 'C0072', date: '2026-03-11' },
+        { theater_id: 'W7504', date: '2026-03-10' },
+        { theater_id: 'W7504', date: '2026-03-11' },
+      ]]]);
+    });
+
+    it('of a resume only holds the pending pairs it can scrape', async () => {
+      await createRun().prepare({
+        reportId: 42,
+        resumeMode: true,
+        pendingAttempts: [
+          { theater_id: 'W7504', date: '2026-03-11' },
+          { theater_id: 'C0072', date: '2026-03-01' }, // out of the scrape window
+          { theater_id: 'C9999', date: '2026-03-10' }, // no longer configured
+        ],
+      });
+
+      expect(mockCreateAttemptPlan.mock.calls).toEqual([
+        [MOCK_DB, 42, [{ theater_id: 'W7504', date: '2026-03-11' }]],
+      ]);
+    });
+
+    it('is not recorded without a report', async () => {
+      await createRun().prepare({});
+
+      expect(mockCreateAttemptPlan).not.toHaveBeenCalled();
+    });
+
+    it('does not stop the run when it cannot be recorded', async () => {
+      mockCreateAttemptPlan.mockRejectedValueOnce(new Error('db down'));
+
+      expect((await createRun().prepare({ reportId: 42 })).theaters).toHaveLength(2);
+    });
+  });
+
   it('populates summary.total_theaters and total_dates', async () => {
     const run = createRun();
 
@@ -189,7 +239,7 @@ describe('ScrapeRun.runTheater', () => {
   it('aggregates scraped counts into the run summary on full success', async () => {
     const run = createRun();
 
-    const result = await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    const result = await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -211,7 +261,7 @@ describe('ScrapeRun.runTheater', () => {
       .mockRejectedValueOnce(new Error('HTTP 500'));
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10', '2026-03-11']);
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11']);
 
     expect(run.summary).toMatchObject({
       successful_theaters: 1,
@@ -225,7 +275,7 @@ describe('ScrapeRun.runTheater', () => {
     mockStrategy.loadTheaterMetadata.mockRejectedValueOnce(new Error('boom'));
     const run = createRun();
 
-    const result = await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10']);
+    const result = await run.runTheater(THEATER_A, 0, ['2026-03-10']);
 
     expect(result.rateLimited).toBe(false);
     expect(run.summary.failed_theaters).toBe(1);
@@ -240,7 +290,7 @@ describe('ScrapeRun.runTheater', () => {
     );
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10', '2026-03-11'], { reportId: 42 });
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], { reportId: 42 });
 
     expect(mockCreateScrapeAttempt).toHaveBeenCalledTimes(2);
     for (const date of ['2026-03-10', '2026-03-11']) {
@@ -262,7 +312,7 @@ describe('ScrapeRun.runTheater', () => {
     mockStrategy.loadTheaterMetadata.mockRejectedValueOnce(new Error('boom'));
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10']);
+    await run.runTheater(THEATER_A, 0, ['2026-03-10']);
 
     expect(mockCreateScrapeAttempt).not.toHaveBeenCalled();
   });
@@ -271,7 +321,7 @@ describe('ScrapeRun.runTheater', () => {
     mockStrategy.loadTheaterMetadata.mockRejectedValueOnce(new Error('network down'));
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], ['2026-03-10', '2026-03-11'], {
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], {
       reportId: 42,
       resumeMode: true,
       pendingAttempts: [
@@ -287,40 +337,50 @@ describe('ScrapeRun.runTheater', () => {
     );
   });
 
-  it('in resume mode, the rate-limit cascade only marks pending pairs as not_attempted', async () => {
-    const { RateLimitError } = await import('../../../src/utils/errors.js');
-    mockStrategy.scrapeTheater.mockRejectedValueOnce(
-      new RateLimitError('rate limit', 429, 'https://example.com')
-    );
+  it('takes the unpublished dates out of the plan, once the published ones are known', async () => {
+    mockStrategy.loadTheaterMetadata.mockResolvedValueOnce({
+      theater: THEATER_A,
+      availableDates: ['2026-03-10'],
+    });
     const run = createRun();
 
-    await run.runTheater(
-      THEATER_A,
-      0,
-      [THEATER_A, THEATER_B],
-      ['2026-03-10', '2026-03-11'],
-      {
-        reportId: 42,
-        resumeMode: true,
-        pendingAttempts: [
-          { theater_id: 'C0072', date: '2026-03-10' },
-          { theater_id: 'W7504', date: '2026-03-11' },
-        ],
-      }
-    );
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], { reportId: 42 });
 
-    const created = mockCreateScrapeAttempt.mock.calls.map(([, input]) => input);
-    expect(created).toEqual([
-      { report_id: 42, theater_id: 'C0072', date: '2026-03-10', status: 'pending' },
-      { report_id: 42, theater_id: 'W7504', date: '2026-03-11', status: 'not_attempted' },
-    ]);
+    expect(mockDeleteUnpublishedAttempts.mock.calls).toEqual([[MOCK_DB, 42, 'C0072', ['2026-03-11']]]);
+    expect(mockDeleteUnpublishedAttempts.mock.invocationCallOrder[0])
+      .toBeLessThan(mockCreateScrapeAttempt.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    ['every date is published', { reportId: 42 }, ['2026-03-10', '2026-03-11']],
+    ['the run has no report', {}, ['2026-03-10']],
+  ])('leaves the plan alone when %s', async (_case, options, availableDates) => {
+    mockStrategy.loadTheaterMetadata.mockResolvedValueOnce({ theater: THEATER_A, availableDates });
+    const run = createRun();
+
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], options);
+
+    expect(mockDeleteUnpublishedAttempts).not.toHaveBeenCalled();
+  });
+
+  it('scrapes the theater even if its unpublished dates cannot be taken out of the plan', async () => {
+    mockStrategy.loadTheaterMetadata.mockResolvedValueOnce({
+      theater: THEATER_A,
+      availableDates: ['2026-03-10'],
+    });
+    mockDeleteUnpublishedAttempts.mockRejectedValueOnce(new Error('db down'));
+    const run = createRun();
+
+    await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], { reportId: 42 });
+
+    expect(run.summary.successful_theaters).toBe(1);
   });
 
   it('marks the theater as failed when every date fails non-rate-limit', async () => {
     mockStrategy.scrapeTheater.mockRejectedValue(new Error('network'));
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -337,7 +397,7 @@ describe('ScrapeRun.runTheater', () => {
     );
     const run = createRun();
 
-    const result = await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    const result = await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -346,55 +406,20 @@ describe('ScrapeRun.runTheater', () => {
     expect(run.summary.status).toBe('rate_limited');
   });
 
-  it('on rate limit with reportId, cascades not_attempted to remaining theaters', async () => {
+  it('writes no row for the pairs a rate limit leaves out: the plan already holds them', async () => {
     const { RateLimitError } = await import('../../../src/utils/errors.js');
     mockStrategy.scrapeTheater.mockRejectedValueOnce(
       new RateLimitError('rate limit', 429, 'https://example.com')
     );
-
     const run = createRun();
 
-    const THEATER_B_CASCADE = {
-      id: 'C0099',
-      name: 'Theater B',
-      url: 'https://example.com/b',
-      source: 'allocine',
-    };
-
-    const result = await run.runTheater(
-      THEATER_A,
-      0,
-      [THEATER_A, THEATER_B_CASCADE],
-      ['2026-03-10', '2026-03-11'],
-      { reportId: 42 }
-    );
+    const result = await run.runTheater(THEATER_A, 0, ['2026-03-10', '2026-03-11'], { reportId: 42 });
 
     expect(result.rateLimited).toBe(true);
-
-    expect(mockCreateScrapeAttempt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        theater_id: 'C0072',
-        date: '2026-03-11',
-        status: 'not_attempted',
-      })
-    );
-    expect(mockCreateScrapeAttempt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        theater_id: 'C0099',
-        date: '2026-03-10',
-        status: 'not_attempted',
-      })
-    );
-    expect(mockCreateScrapeAttempt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        theater_id: 'C0099',
-        date: '2026-03-11',
-        status: 'not_attempted',
-      })
-    );
+    const created = mockCreateScrapeAttempt.mock.calls.map(([, input]) => input);
+    expect(created).toEqual([
+      { report_id: 42, theater_id: 'C0072', date: '2026-03-10', status: 'pending' },
+    ]);
   });
 
   it('restricts scraping to dates that are actually published', async () => {
@@ -404,7 +429,7 @@ describe('ScrapeRun.runTheater', () => {
     });
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -415,7 +440,7 @@ describe('ScrapeRun.runTheater', () => {
   it('in resume mode, restricts scraping to pendingAttempts for that theater', async () => {
     const run = createRun();
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ], {
@@ -430,7 +455,7 @@ describe('ScrapeRun.runTheater', () => {
     const publisher = { emit: vi.fn().mockResolvedValue(undefined) };
     const run = createRun(publisher);
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -447,7 +472,7 @@ describe('ScrapeRun.runTheater', () => {
     const publisher = { emit: vi.fn().mockResolvedValue(undefined) };
     const run = createRun(publisher);
 
-    await run.runTheater(THEATER_A, 0, [THEATER_A], [
+    await run.runTheater(THEATER_A, 0, [
       '2026-03-10',
       '2026-03-11',
     ]);
@@ -539,7 +564,7 @@ describe('ScrapeRun.runDate', () => {
     });
     const run = createRun();
 
-    const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], {});
+    const result = await run.runDate(THEATER_A, '2026-03-10', {});
 
     expect(result.status).toBe('success');
     expect(result.moviesCount).toBe(3);
@@ -551,6 +576,9 @@ describe('ScrapeRun.runDate', () => {
       { movie_id: 7, title: 'Film', error: 'boom' },
       { movie_id: 8, title: 'Autre film', error: 'boom again' },
     ];
+
+    /** Clears what a sweep by mistake may have written meanwhile. */
+    const NO_ERROR = { error_type: null, error_message: null, http_status_code: null };
 
     beforeEach(() => {
       mockUpdateScrapeAttempt.mockReset();
@@ -564,7 +592,7 @@ describe('ScrapeRun.runDate', () => {
       mockStrategy.scrapeTheater.mockResolvedValueOnce({ ...counts, failedMovies: FAILED });
       const run = createRun();
 
-      const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+      const result = await run.runDate(THEATER_A, '2026-03-10', { reportId: 42 });
 
       expect(result).toEqual({
         status: 'partial',
@@ -577,6 +605,7 @@ describe('ScrapeRun.runDate', () => {
         showtimes_scraped: counts.showtimesCount,
         movies_found: counts.moviesFound,
         failed_movies: FAILED,
+        ...NO_ERROR,
       }]]);
     });
 
@@ -587,7 +616,7 @@ describe('ScrapeRun.runDate', () => {
       mockStrategy.scrapeTheater.mockResolvedValueOnce({ ...counts, failedMovies: [] });
       const run = createRun();
 
-      const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+      const result = await run.runDate(THEATER_A, '2026-03-10', { reportId: 42 });
 
       expect(result.status).toBe('success');
       expect(mockUpdateScrapeAttempt.mock.calls).toEqual([[MOCK_DB, 55, {
@@ -596,6 +625,7 @@ describe('ScrapeRun.runDate', () => {
         showtimes_scraped: counts.showtimesCount,
         movies_found: counts.moviesFound,
         failed_movies: null,
+        ...NO_ERROR,
       }]]);
     });
 
@@ -603,7 +633,7 @@ describe('ScrapeRun.runDate', () => {
       mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 503'));
       const run = createRun();
 
-      await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], { reportId: 42 });
+      await run.runDate(THEATER_A, '2026-03-10', { reportId: 42 });
 
       expect(mockUpdateScrapeAttempt).toHaveBeenCalledTimes(1);
       const [, , update] = mockUpdateScrapeAttempt.mock.calls[0];
@@ -612,11 +642,55 @@ describe('ScrapeRun.runDate', () => {
     });
   });
 
+  describe('heartbeat', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockCreateScrapeAttempt.mockResolvedValue(55);
+    });
+
+    it.each([
+      ['success', () => mockStrategy.scrapeTheater.mockResolvedValueOnce({
+        moviesCount: 1, showtimesCount: 1, moviesFound: 1, failedMovies: [],
+      })],
+      ['failure', () => mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 500'))],
+    ])('is refreshed when the attempt starts and when it ends in %s', async (_case, scrape) => {
+      scrape();
+
+      await createRun().runDate(THEATER_A, '2026-03-10', { reportId: 42 });
+
+      const [started, ended] = mockTouchHeartbeat.mock.invocationCallOrder;
+      const [scraped] = mockStrategy.scrapeTheater.mock.invocationCallOrder;
+      expect(started).toBeLessThan(scraped);
+      expect(ended).toBeGreaterThan(scraped);
+      expect(mockTouchHeartbeat.mock.calls).toEqual([[MOCK_DB, 42], [MOCK_DB, 42]]);
+    });
+
+    it('does not fail the date when it cannot be refreshed', async () => {
+      mockTouchHeartbeat.mockRejectedValue(new Error('db down'));
+      mockStrategy.scrapeTheater.mockResolvedValueOnce({
+        moviesCount: 1, showtimesCount: 1, moviesFound: 1, failedMovies: [],
+      });
+
+      const result = await createRun().runDate(THEATER_A, '2026-03-10', { reportId: 42 });
+
+      expect(result.status).toBe('success');
+      mockTouchHeartbeat.mockReset();
+    });
+
+    it('is left alone without a report', async () => {
+      mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 500'));
+
+      await createRun().runDate(THEATER_A, '2026-03-10', {});
+
+      expect(mockTouchHeartbeat).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns "error" on a non-rate-limit failure and pushes the error to summary', async () => {
     mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 500'));
     const run = createRun();
 
-    const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], {});
+    const result = await run.runDate(THEATER_A, '2026-03-10', {});
 
     expect(result.status).toBe('error');
     expect(run.summary.errors).toHaveLength(1);
@@ -634,12 +708,7 @@ describe('ScrapeRun.runDate', () => {
     );
     const run = createRun();
 
-    const result = await run.runDate(
-      THEATER_A,
-      '2026-03-10',
-      ['2026-03-10'],
-      { reportId: 7 }
-    );
+    const result = await run.runDate(THEATER_A, '2026-03-10', { reportId: 7 });
 
     expect(result.status).toBe('rate_limited');
     expect(run.summary.status).toBe('rate_limited');
@@ -649,56 +718,12 @@ describe('ScrapeRun.runDate', () => {
     });
   });
 
-  it('on rate limit with reportId and cascade, marks remaining theater dates as not_attempted', async () => {
-    const { RateLimitError } = await import('../../../src/utils/errors.js');
-    mockStrategy.scrapeTheater.mockRejectedValueOnce(
-      new RateLimitError('429', 429, 'https://example.com')
-    );
-    const run = createRun();
-
-    const result = await run.runDate(
-      THEATER_A,
-      '2026-03-10',
-      ['2026-03-10', '2026-03-11'],
-      { reportId: 42 },
-      {
-        allTheaters: [THEATER_A, THEATER_B],
-        theaterIndex: 0,
-        datesToScrape: ['2026-03-10', '2026-03-11'],
-      }
-    );
-
-    expect(result.status).toBe('rate_limited');
-
-    expect(mockCreateScrapeAttempt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        theater_id: 'C0072',
-        date: '2026-03-11',
-        status: 'not_attempted',
-      })
-    );
-    expect(mockCreateScrapeAttempt).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        theater_id: 'W7504',
-        date: '2026-03-10',
-        status: 'not_attempted',
-      })
-    );
-  });
-
   it('on non-rate-limit error with reportId, updates the attempt as failed', async () => {
     mockStrategy.scrapeTheater.mockRejectedValueOnce(new Error('HTTP 500'));
     const run = createRun();
     mockUpdateScrapeAttempt.mockClear();
 
-    const result = await run.runDate(
-      THEATER_A,
-      '2026-03-10',
-      ['2026-03-10'],
-      { reportId: 7 }
-    );
+    const result = await run.runDate(THEATER_A, '2026-03-10', { reportId: 7 });
 
     expect(result.status).toBe('error');
     expect(mockUpdateScrapeAttempt).toHaveBeenCalledWith(
@@ -714,7 +739,7 @@ describe('ScrapeRun.runDate', () => {
     mockUpdateScrapeAttempt.mockClear();
     mockCreateScrapeAttempt.mockRejectedValue(new Error('db down'));
 
-    const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], {});
+    const result = await run.runDate(THEATER_A, '2026-03-10', {});
 
     expect(result.status).toBe('error');
     expect(run.summary.errors[0].error).toBe('boom');
@@ -729,7 +754,7 @@ describe('ScrapeRun.runDate', () => {
     const run = createRun();
     mockUpdateScrapeAttempt.mockClear();
 
-    const result = await run.runDate(THEATER_A, '2026-03-10', ['2026-03-10'], {});
+    const result = await run.runDate(THEATER_A, '2026-03-10', {});
 
     expect(result.status).toBe('rate_limited');
     expect(mockUpdateScrapeAttempt).not.toHaveBeenCalled();
