@@ -35,12 +35,19 @@ The project uses **4 environment files** for different purposes:
 
 - **Use the same options as at the first start.** If you start the app with `-f` or `--env-file` options, give the same ones to **every** `docker compose` command in these guides. On a server set up with [`deploy/`](../../deploy/README.md#daily-operations), use its `dc` alias: a plain `docker compose up -d` would remove the HTTPS routing and publish port 3000 without encryption.
 - **Save the first admin password before.** Recreating `ics-web` deletes its logs, the only place where [that password](./installation.md#1-log-in-as-admin) is written.
-- **Expect an update to undo a change in `docker-compose.yaml`.** `scripts/deploy-update.sh` replaces this file: make the change again afterwards. `git pull` refuses to run instead: set the change aside, then put it back (if git reports a conflict, edit the file by hand):
+- **Expect an update to undo a change in `docker-compose.yaml`.** `scripts/deploy-update.sh` replaces this file: make the change again afterwards. `git pull` refuses to run instead: set the change aside, then put it back:
 
   ```bash
   git stash push docker-compose.yaml
   git pull origin main
   git stash pop
+  ```
+
+  If `git stash pop` reports a conflict, edit the file by hand to remove the `<<<<<<<`, `=======` and `>>>>>>>` marks, then finish, or the next update is blocked:
+
+  ```bash
+  git restore --staged docker-compose.yaml
+  git stash drop
   ```
 
 Then:
