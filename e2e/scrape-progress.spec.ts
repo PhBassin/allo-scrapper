@@ -86,14 +86,19 @@ test.describe('Scrape Progress Visibility', () => {
     await expect(runningPanel(page)).toBeVisible();
     // The button shows its success message for 3 seconds
     const secondTrigger = page.waitForResponse('**/api/scraper/trigger');
+    // The stream of the first scrape is already open: this is the next one
+    const reopenedStream = page.waitForResponse('**/api/scraper/progress', { timeout: 15_000 });
 
     await page.getByTestId('scrape-all-button').click();
 
     expect((await secondTrigger).ok()).toBeTruthy();
     await expect(page.getByText('Erreur lors du démarrage du scraping')).toHaveCount(0);
-    // The second trigger ends the event stream, and only the end of a scrape closes the
-    // panel: it stays there for good unless the browser gets the events again.
-    // "Scraping terminé" is too brief to check here: the queued scrape starts at once.
+    // The second trigger ends the event stream: the browser opens it again after a few
+    // seconds, and the next event clears the "Connection lost" error shown meanwhile
+    expect((await reopenedStream).ok()).toBeTruthy();
+    await expect(runningPanel(page).filter({ hasNotText: 'Erreur:' })).toBeVisible();
+    // Only the end of a scrape closes the panel. "Scraping terminé" is too brief to
+    // check here: the queued scrape starts at once.
     await expect(progressPanel(page)).toHaveCount(0, { timeout: 30_000 });
   });
 });
