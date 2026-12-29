@@ -641,6 +641,138 @@ describe('apiClient', () => {
     });
   });
 
+  describe('wrong password (INVALID_CREDENTIALS)', () => {
+    const body = { success: false, error: 'Current password is incorrect', code: 'INVALID_CREDENTIALS' };
+    const wrongPassword: MockResponse = { status: 401, body };
+    const expired: MockResponse = { status: 401, body: { success: false, error: 'Invalid or expired token.' } };
+    const renewed: MockResponse = { status: 200, body: { success: true } };
+    const listener = vi.fn();
+
+    // See `renewSession` above: start and end with an expiry not yet reported.
+    async function renewSession() {
+      mockFetchSequence([expired, renewed, { status: 200, body: {} }]);
+      await apiClient.get('/protected');
+    }
+
+    beforeEach(async () => {
+      await renewSession();
+      listener.mockClear();
+      window.addEventListener('auth:unauthorized', listener);
+    });
+
+    afterEach(async () => {
+      window.removeEventListener('auth:unauthorized', listener);
+      await renewSession();
+    });
+
+    it.each([
+      { name: 'at once', responses: [wrongPassword] },
+      { name: 'after a refresh', responses: [expired, renewed, wrongPassword] },
+      { name: 'after the last refresh', responses: [expired, renewed, expired, renewed, wrongPassword] },
+    ])('throws the server error without ending the session, when answered $name', async ({ responses }) => {
+      const { calls } = mockFetchSequence([...responses, { status: 500, body: { error: 'unexpected fetch' } }]);
+
+      await expect(apiClient.post('/auth/change-password', {})).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 401,
+        message: 'Current password is incorrect',
+        data: body,
+      });
+
+      expect(calls).toHaveLength(responses.length);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it.each<{ name: string; response: MockResponse }>([
+      { name: 'an empty body', response: { status: 401 } },
+      { name: 'a text body', response: { status: 401, body: 'Unauthorized', contentType: 'text/plain' } },
+      { name: 'invalid JSON', response: { status: 401, body: '{"code":"INVALID_CRED', contentType: 'application/json' } },
+      { name: 'a null JSON body', response: { status: 401, body: 'null', contentType: 'application/json' } },
+      { name: 'another code', response: { status: 401, body: { error: 'no', code: 'OTHER' } } },
+    ])('still handles a 401 with $name as an expired session', async ({ response }) => {
+      const { calls } = mockFetchSequence([response, { status: 401, body: { error: 'refresh failed' } }]);
+
+      await expect(apiClient.post('/auth/change-password', {})).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 401,
+        message: 'Unauthorized',
+      });
+
+      expect(calls.map((c) => c.url)).toEqual(['/api/auth/change-password', '/api/auth/refresh']);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the body of the 401 never arrives', () => {
+      let failBody: (reason: unknown) => void;
+
+      /** A first 401 with headers only, then a renewed session. As in a browser, aborting the request fails its body. */
+      function stubStalled401() {
+        let refreshed = false;
+        const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(input) === '/api/auth/refresh') {
+            refreshed = true;
+            return new Response(JSON.stringify({ success: true }), { status: 200 });
+          }
+          if (refreshed) return new Response(null, { status: 204 });
+          const stalled = new ReadableStream({
+            start: (stream) => {
+              failBody = (reason) => stream.error(reason);
+            },
+          });
+          init?.signal?.addEventListener('abort', () => failBody(init.signal?.reason));
+          return new Response(stalled, { status: 401, headers: { 'content-type': 'application/json' } });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return () => fetchMock.mock.calls.map(([url]) => url);
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('gives up reading it after 3 s and refreshes the session', async () => {
+        const fetchedUrls = stubStalled401();
+        const succeeded = vi.fn();
+        void apiClient.get('/protected').then(succeeded);
+
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(fetchedUrls()).toEqual(['/api/protected']);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await vi.waitFor(() => expect(succeeded).toHaveBeenCalledTimes(1));
+        expect(fetchedUrls()).toEqual(['/api/protected', '/api/auth/refresh', '/api/protected']);
+        expect(listener).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+
+        // The connection drops at last: nobody waits for that body any more, and
+        // Vitest fails the run on an unhandled rejection.
+        failBody(new TypeError('terminated'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      it('stops at once, without a refresh, when the request is aborted meanwhile', async () => {
+        const fetchedUrls = stubStalled401();
+        const controller = new AbortController();
+        const failed = vi.fn();
+        apiClient.get('/protected', undefined, { signal: controller.signal }).catch(failed);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(failed).not.toHaveBeenCalled();
+
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: 'ApiError', status: 0 }));
+        expect(fetchedUrls()).toEqual(['/api/protected']);
+        expect(listener).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+  });
+
   it('wraps network errors as ApiError with status 0', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new TypeError('Failed to fetch');

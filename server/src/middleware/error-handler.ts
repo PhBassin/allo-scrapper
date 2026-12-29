@@ -47,6 +47,8 @@ function formatErrorResponse(
         success: false,
         error: isProd && is5xx ? 'Internal server error' : error.message,
         ...((!isProd || !is5xx) && error.details ? { details: error.details } : {}),
+        // Only our own codes: a system or library error may carry an internal one
+        ...(err instanceof AppError && err.code ? { code: err.code } : {}),
       },
     };
   }

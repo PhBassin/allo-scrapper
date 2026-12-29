@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { errorHandler } from './error-handler.js';
-import { AppError, ValidationError, TheaterNotFoundError, TooManyRequestsError } from '../utils/errors.js';
+import { AppError, AuthError, InvalidCredentialsError, ValidationError, TheaterNotFoundError, TooManyRequestsError } from '../utils/errors.js';
 
 describe('Error Handler Middleware', () => {
   let app: express.Application;
@@ -43,6 +43,37 @@ describe('Error Handler Middleware', () => {
       const response = await request(app).get('/error-400');
 
       expect(response.headers['retry-after']).toBeUndefined();
+    });
+  });
+
+  describe('error code', () => {
+    it('tells a wrong password apart from the other 401s', async () => {
+      app.get('/wrong-password', (_req, _res, next) => next(new InvalidCredentialsError('Invalid credentials')));
+      app.get('/no-session', (_req, _res, next) => next(new AuthError('User not authenticated')));
+      app.use(errorHandler);
+
+      const wrongPassword = await request(app).get('/wrong-password');
+      expect(wrongPassword.status).toBe(401);
+      expect(wrongPassword.body).toEqual({
+        success: false,
+        error: 'Invalid credentials',
+        code: 'INVALID_CREDENTIALS',
+      });
+
+      const noSession = await request(app).get('/no-session');
+      expect(noSession.status).toBe(401);
+      expect(noSession.body).toEqual({ success: false, error: 'User not authenticated' });
+    });
+
+    it('does not expose the code of an error that is not ours', async () => {
+      app.get('/foreign', (_req, _res, next) => {
+        next(Object.assign(new Error('Bad request'), { statusCode: 400, code: 'ECONNRESET' }));
+      });
+      app.use(errorHandler);
+
+      const response = await request(app).get('/foreign');
+
+      expect(response.body).toEqual({ success: false, error: 'Bad request' });
     });
   });
 

@@ -1,6 +1,8 @@
 export class AppError extends Error {
   public statusCode: number;
   public details?: any[];
+  /** Stable identifier sent to the client, when it must tell this error from others of the same status. */
+  public code?: string;
 
   constructor(message: string, statusCode: number, details?: any[]) {
     super(message);
@@ -26,6 +28,17 @@ export class ValidationError extends AppError {
 export class AuthError extends AppError {
   constructor(message: string = 'Unauthorized', statusCode: number = 401) {
     super(message, statusCode);
+  }
+}
+
+/** Error `code` of a 401 that means "wrong password", not "no valid session". */
+export const INVALID_CREDENTIALS_CODE = 'INVALID_CREDENTIALS';
+
+/** The submitted password is wrong: refreshing the session cannot help. */
+export class InvalidCredentialsError extends AuthError {
+  constructor(message: string) {
+    super(message);
+    this.code = INVALID_CREDENTIALS_CODE;
   }
 }
 

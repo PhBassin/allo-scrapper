@@ -305,7 +305,7 @@ Keep it short: the client refreshes the access token silently with the refresh-t
 ### Client Behavior
 
 The React client renews the access token silently (`client/src/api/core.ts`):
-- On a `401`, it calls `POST /api/auth/refresh` with the refresh-token cookie, then retries the request once
+- On a `401`, it calls `POST /api/auth/refresh` with the refresh-token cookie, then retries the request. A `401` with `code: "INVALID_CREDENTIALS"` (wrong password) is not an expiry: it is shown as an ordinary error
 - Refreshes are serialized across tabs with the Web Locks API (lock `auth-refresh`)
 - Only when the refresh itself fails (refresh token expired or revoked) is the user sent to the login page, with the message "Votre session a expiré. Veuillez vous reconnecter."
 
