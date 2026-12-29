@@ -19,6 +19,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { DB } from './index.js';
+import { dropTestDatabase } from '../test-utils/pg-database.js';
 import { UserService } from '../services/user-service.js';
 import { getRateLimitAuditLog } from './rate-limit-queries.js';
 import { getAllSchedules, getScheduleById, updateSchedule } from './schedule-queries.js';
@@ -42,11 +43,7 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     // broken connection never leaves throwaway databases behind.
     const errors: unknown[] = [];
     for (const { name, clients } of created.splice(0)) {
-      for (const client of clients) {
-        await client.end().catch((error: unknown) => errors.push(error));
-      }
-      // WITH (FORCE) also ends a connection a failed client.end() left open.
-      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch((error: unknown) => errors.push(error));
+      await dropTestDatabase(admin, name, clients).catch((error: unknown) => errors.push(error));
     }
     if (errors.length > 0) throw errors[0];
   });
