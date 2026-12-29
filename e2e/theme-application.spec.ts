@@ -130,19 +130,18 @@ test.describe('White-Label Theme Application', () => {
   });
 
   test.describe('Theme colors', () => {
+    test.afterEach(async ({ request }) => {
+      await (await adminApi(request)).resetSettings();
+    });
+
     // As a visitor: a browser that already has theme.css keeps it for an hour
     test('should apply custom colors from settings', async ({ page, request }) => {
-      const admin = await adminApi(request);
-      await admin.updateSettings({ color_primary: '#123456', color_secondary: '#654321' });
+      await (await adminApi(request)).updateSettings({ color_primary: '#123456', color_secondary: '#654321' });
 
-      try {
-        await page.goto('/');
+      await page.goto('/');
 
-        await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(101, 67, 33)');
-        await expect(page.getByRole('link', { name: 'Connexion' })).toHaveCSS('background-color', 'rgb(18, 52, 86)');
-      } finally {
-        await admin.resetSettings();
-      }
+      await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(101, 67, 33)');
+      await expect(page.getByRole('link', { name: 'Connexion' })).toHaveCSS('background-color', 'rgb(18, 52, 86)');
     });
 
     test('should keep the default colors when the settings and the theme fail to load', async ({ page }) => {
