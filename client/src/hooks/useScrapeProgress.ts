@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { subscribeToProgress } from '../api/client';
 import type { ProgressEvent } from '../types';
+import { opensNewRun } from '../utils/scrapeProgress.js';
 
 export interface ProgressState {
   events: ProgressEvent[];
@@ -29,8 +30,7 @@ export function useScrapeProgress(onComplete?: (success: boolean) => void) {
       (event: ProgressEvent) => {
         setState((prev) => ({
           ...prev,
-          // `started` opens a new run, or a replay of the current one by the server
-          events: event.type === 'started' ? [event] : [...prev.events, event],
+          events: opensNewRun(prev.latestEvent, event) ? [event] : [...prev.events, event],
           latestEvent: event,
           isConnected: true,
           error: undefined,

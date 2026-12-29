@@ -10,6 +10,18 @@ export function deriveProgressState(
   return 'running';
 }
 
+/**
+ * Whether `event` belongs to another run than `previousEvent`, or restarts the
+ * same one (the server replays its events on every SSE connection).
+ * Adding a theater emits no `started`: any event after the end of a run counts.
+ */
+export function opensNewRun(
+  previousEvent: ProgressEvent | undefined,
+  event: ProgressEvent
+): boolean {
+  return event.type === 'started' || deriveProgressState(previousEvent) !== 'running';
+}
+
 export function selectCurrentTheater(
   latestEvent: ProgressEvent | undefined
 ): string | undefined {

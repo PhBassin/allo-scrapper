@@ -111,6 +111,18 @@ describe('ScrapeProgress counters', () => {
     expectCounters('1 / 5', '0 / 0');
   });
 
+  // Adding a theater by URL scrapes it without any `started` event
+  it.each<[string, ProgressEvent]>([
+    ['completed', completed(1)],
+    ['failed', { type: 'failed', error: 'boom' }],
+  ])('starts again from zero when a run without `started` follows a %s run', (_end, endOfRun) => {
+    emit(started(1), movieStarted(1), movieCompleted(1), movieStarted(2), theaterCompleted('A'), endOfRun);
+    emit(movieStarted(3), movieCompleted(3));
+
+    expect(screen.getByText('Scraping en cours')).toBeInTheDocument();
+    expectCounters('0 / 0', '1 / 1');
+  });
+
   it('does not count twice the events replayed by the server on reconnection', () => {
     const run = [started(3), movieStarted(1), movieCompleted(1), theaterCompleted('A')];
     emit(...run);
