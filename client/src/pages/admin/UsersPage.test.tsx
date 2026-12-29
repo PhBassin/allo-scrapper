@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UsersPage from './UsersPage';
@@ -393,6 +393,95 @@ describe('UsersPage', () => {
 
       await act(async () => answer.resolve([mockUsers[0]]));
       expect(screen.queryByText('Loading users...')).not.toBeInTheDocument();
+      expect(screen.queryByText('user1')).not.toBeInTheDocument();
+    });
+  });
+
+  // Only `fetch` is simulated here: the real API functions read the real answers.
+  describe('Delete User Flow, with the real API client', () => {
+    const jsonResponse = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    /** Serves the user list, and removes the user when the deletion answers 204. */
+    const stubServer = (answerDelete: () => Response) => {
+      let serverUsers = mockUsers;
+      const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+        if (init.method === 'GET' && url === '/api/users') {
+          return jsonResponse(200, { success: true, data: serverUsers });
+        }
+        if (init.method === 'DELETE' && url === '/api/users/2') {
+          const response = answerDelete();
+          if (response.status === 204) serverUsers = serverUsers.filter((u) => u.id !== 2);
+          return response;
+        }
+        throw new Error(`unexpected fetch: ${init.method} ${url}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+    };
+
+    const confirmDeletionOfUser1 = async () => {
+      const user = userEvent.setup();
+      await user.click(await screen.findByTestId('delete-user-2'));
+      await user.click(within(screen.getByTestId('dialog-backdrop')).getByRole('button', { name: 'Delete' }));
+    };
+
+    beforeEach(async () => {
+      const realUsersApi = await vi.importActual<typeof usersApi>('../../api/users');
+      vi.mocked(usersApi.getUsers).mockImplementation(realUsersApi.getUsers);
+      vi.mocked(usersApi.deleteUser).mockImplementation(realUsersApi.deleteUser);
+    });
+
+    afterEach(() => {
+      vi.mocked(usersApi.deleteUser).mockReset();
+      vi.unstubAllGlobals();
+    });
+
+    it('should close the dialog and remove the user when the server answers 204', async () => {
+      stubServer(() => new Response(null, { status: 204 }));
+      renderWithAuth(<UsersPage />);
+
+      await confirmDeletionOfUser1();
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('dialog-backdrop')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByTestId('delete-user-1')).toBeInTheDocument();
+      expect(screen.queryByText('user1')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [403, 'Cannot delete the last admin user'],
+      [404, 'User not found'],
+      [500, 'Internal server error'],
+    ])('should keep the dialog open with the server message on a %i: %s', async (status, message) => {
+      stubServer(() => jsonResponse(status, { success: false, error: message }));
+      renderWithAuth(<UsersPage />);
+
+      await confirmDeletionOfUser1();
+
+      const dialog = screen.getByTestId('dialog-backdrop');
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+      expect(screen.getByTestId('delete-user-2')).toBeInTheDocument();
+    });
+
+    it('should delete the user on a second try after a server error', async () => {
+      const answers = [
+        jsonResponse(500, { success: false, error: 'Internal server error' }),
+        new Response(null, { status: 204 }),
+      ];
+      stubServer(() => answers.shift()!);
+      renderWithAuth(<UsersPage />);
+
+      await confirmDeletionOfUser1();
+      const dialog = screen.getByTestId('dialog-backdrop');
+      await within(dialog).findByText('Internal server error');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('dialog-backdrop')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByTestId('delete-user-1')).toBeInTheDocument();
       expect(screen.queryByText('user1')).not.toBeInTheDocument();
     });
   });
