@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { triggerScrape, triggerTheaterScrape, getScrapeStatus } from '../api/client';
+import { getScrapeTriggerError } from '../utils/scrapeError';
 
 /**
  * Tracks the visibility of the scrape progress panel and orchestrates the
@@ -12,6 +13,7 @@ import { triggerScrape, triggerTheaterScrape, getScrapeStatus } from '../api/cli
 export function useScrapeTracking() {
   const queryClient = useQueryClient();
   const [showProgress, setShowProgress] = useState(false);
+  const [singleScrapeError, setSingleScrapeError] = useState<string | null>(null);
 
   // Restore panel if a scrape is already running when the page mounts
   useEffect(() => {
@@ -36,11 +38,19 @@ export function useScrapeTracking() {
   }, [queryClient]);
 
   const triggerAll = async () => {
+    setSingleScrapeError(null);
     await triggerScrape();
   };
 
+  // Never rejects: a refusal is reported through `singleScrapeError`
   const triggerSingle = async (theaterId: string) => {
-    await triggerTheaterScrape(theaterId).then(() => handleScrapeStart());
+    setSingleScrapeError(null);
+    try {
+      await triggerTheaterScrape(theaterId);
+      handleScrapeStart();
+    } catch (error) {
+      setSingleScrapeError(getScrapeTriggerError(error));
+    }
   };
 
   return {
@@ -50,5 +60,6 @@ export function useScrapeTracking() {
     handleScrapeComplete,
     triggerAll,
     triggerSingle,
+    singleScrapeError,
   };
 }

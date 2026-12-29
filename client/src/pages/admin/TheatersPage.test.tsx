@@ -4,6 +4,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import TheatersPage from './TheatersPage';
 import * as theatersApi from '../../api/theaters';
 import * as clientApi from '../../api/client';
+import { ApiError } from '../../api/core';
 import { AuthContext } from '../../contexts/AuthContext';
 import type { PermissionName } from '../../types/role';
 
@@ -248,6 +249,60 @@ describe('TheatersPage - Per-theater scrape button', () => {
       expect(screen.getByTestId('scrape-progress')).toBeInTheDocument();
     });
   });
+});
+
+describe('TheatersPage - refused per-theater scrape', () => {
+  const DEFAULT_ERROR = 'Erreur lors du démarrage du scraping';
+
+  beforeEach(() => {
+    vi.mocked(theatersApi.getTheaters).mockResolvedValue(mockTheaters);
+    vi.mocked(clientApi.getScrapeStatus).mockResolvedValue({ isRunning: false });
+    vi.mocked(clientApi.triggerScrape).mockResolvedValue({ reportId: 1, message: 'ok' });
+    vi.mocked(clientApi.triggerTheaterScrape).mockResolvedValue({ reportId: 2, message: 'ok' });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    {
+      name: "the server's message",
+      error: new ApiError('HTTP 500', 500, { error: 'Simulated server error' }),
+      expected: 'Simulated server error',
+    },
+    { name: 'a default message when the server gives none', error: new ApiError('HTTP 500', 500), expected: DEFAULT_ERROR },
+    {
+      name: 'a default message when the server gives an empty one',
+      error: new ApiError('HTTP 500', 500, { error: '' }),
+      expected: DEFAULT_ERROR,
+    },
+    { name: 'a default message on a network error', error: new ApiError('Failed to fetch', 0), expected: DEFAULT_ERROR },
+    { name: 'a default message on an unexpected error', error: new Error('boom'), expected: DEFAULT_ERROR },
+  ])('shows $name', async ({ error, expected }) => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(error);
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await screen.findByTestId('scrape-theater-C0153'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByTestId('scrape-progress')).not.toBeInTheDocument();
+  });
+
+  it.each(['scrape-theater-C0002', 'scrape-all-button'])(
+    'clears the error on the next attempt, from %s',
+    async (nextButton) => {
+      vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValueOnce(new ApiError('HTTP 500', 500));
+      renderWithAuth(<TheatersPage />);
+
+      fireEvent.click(await screen.findByTestId('scrape-theater-C0153'));
+      await screen.findByText(DEFAULT_ERROR);
+      fireEvent.click(screen.getByTestId(nextButton));
+
+      expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+      expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+    }
+  );
 });
 
 describe('TheatersPage - Scraping buttons not on public pages', () => {

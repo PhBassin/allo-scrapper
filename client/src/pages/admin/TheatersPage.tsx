@@ -61,7 +61,7 @@ const TheatersPage: React.FC = () => {
         </div>
       )}
 
-      <TheatersMessages successMessage={crud.successMessage} errorMessage={error} />
+      <TheatersMessages successMessage={crud.successMessage} errorMessage={scrape.singleScrapeError ?? error} />
 
       <TheaterSearch value={searchQuery} onChange={setSearchQuery} />
 
