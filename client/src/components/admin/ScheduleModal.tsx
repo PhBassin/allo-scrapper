@@ -78,15 +78,13 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
   // What the form was last filled for: null while closed.
   const [filledFor, setFilledFor] = useState<{ schedule: ScrapeSchedule | null | undefined } | null>(null);
 
-  /** Show a cron in simple mode. */
+  /**
+   * Show a cron in simple mode. The cron itself is kept: the simple controls may
+   * only approximate it ("every 6 hours"), so they rebuild it only when changed.
+   */
   const loadCron = (cron: string) => {
-    const next = cronToState(cron);
-    const nextCron = stateToCron(next);
-    // The simple controls rewrite the cron as soon as they change, even one
-    // they cannot represent, such as "every 6 hours".
-    const controlsUnchanged = mode === 'simple' && nextCron === stateToCron(simple);
-    setSimple(next);
-    setCronExpression(controlsUnchanged ? cron : nextCron);
+    setSimple(cronToState(cron));
+    setCronExpression(cron);
     setMode('simple');
   };
 
