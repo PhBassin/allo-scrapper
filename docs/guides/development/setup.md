@@ -250,10 +250,13 @@ cd client && npm test
 # Scraper microservice tests
 cd scraper && npm test
 
-# E2E tests (Playwright)
+# E2E tests (Playwright), see CONTRIBUTING.md → E2E tests
+export E2E_PORT=3300               # Port 3000 is taken when the app runs
+npm run e2e:stack:up               # Build, start and seed their own Docker stack
 npm run e2e                        # Headless
 npm run e2e:headed                 # With browser
 npm run e2e:ui                     # Interactive UI
+npm run e2e:stack:down             # Remove the stack, its data and its images
 ```
 
 ---

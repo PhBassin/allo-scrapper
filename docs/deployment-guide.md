@@ -66,7 +66,7 @@ Most other config (PORT, POSTGRES_HOST, TZ, etc.) is hardcoded in `docker-compos
 GitHub Actions workflows:
 - **Docker Build** — Builds and pushes images on merge to main
 - **Version Tag** — Auto-versioning based on PR labels
-- **Tests** — Vitest + Playwright on every PR
+- **Tests** — type-checks and Vitest on every PR. The Playwright suite (`e2e/`) does not run in CI
 
 ## Health Checks
 

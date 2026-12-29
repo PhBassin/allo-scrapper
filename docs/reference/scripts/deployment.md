@@ -30,7 +30,7 @@ Allo-Scrapper provides **deployment and setup scripts** for various tasks:
 | `install-hooks.sh` | Install git pre-push hooks | Initial setup, development |
 | `deploy-update.sh` | Install a release's compose files, recreate changed services | Every production release |
 | `pull-and-deploy.sh` | Pull and restart Docker containers | Production deployments |
-| `integration-test.sh` | Run integration tests | CI/CD, testing |
+| `integration-test.sh` | Run the E2E suite on a fresh stack | Local testing |
 
 ---
 
@@ -316,7 +316,7 @@ docker compose logs -f ics-web
 
 **Location**: `scripts/integration-test.sh`
 
-**Purpose**: Run full integration test suite (start containers, run tests, cleanup).
+**Purpose**: Run the whole Playwright suite on its own Docker stack, then remove the stack.
 
 ### Usage
 
@@ -324,70 +324,33 @@ docker compose logs -f ics-web
 ./scripts/integration-test.sh
 ```
 
-No arguments needed - handles full test lifecycle.
-
 ---
 
 ### What It Does
 
-1. Starts test environment (`docker compose -f docker-compose.test.yml up -d`)
-2. Waits for database to be ready
-3. Runs database migrations
-4. Runs integration tests (server + E2E)
-5. Stops and cleans up test containers
-6. Exits with test result code
+1. Builds the web and scraper images from the working tree
+2. Starts the e2e stack (`docker-compose.yaml` + `docker-compose.e2e.yml`) on an empty database, and seeds it
+3. Runs the Playwright suite. Arguments are passed on: `./scripts/integration-test.sh e2e/movie-search.spec.ts`
+4. Prints the last logs if the stack did not start or a test failed
+5. Removes the containers, volumes, images and secrets of the stack
 
----
-
-### Example Output
-
-```
-🚀 Starting integration test environment...
-[+] Running 2/2
- ✔ Container ics-db-test  Started
- ✔ Container ics-web-test Started
-
-⏳ Waiting for database to be ready...
-✅ Database is ready
-
-🔄 Running database migrations...
-Migrations applied successfully
-
-🧪 Running integration tests...
-✓ Server tests passed (569 tests)
-✓ E2E tests passed (12 tests)
-
-🧹 Cleaning up test environment...
-[+] Running 2/2
- ✔ Container ics-web-test Removed
- ✔ Container ics-db-test  Removed
-
-✅ Integration tests completed successfully!
-```
+Set `E2E_PORT` when port 3000 is already in use. To keep the stack between two runs, use the commands of [CONTRIBUTING.md → E2E tests](../../../CONTRIBUTING.md#e2e-tests) instead.
 
 ---
 
 ### Prerequisites
 
-- Docker and Docker Compose installed
-- `docker-compose.test.yml` exists (test environment configuration)
-- Playwright installed for E2E tests
+- Docker with Compose 2.24.4 or later
+- The npm dependencies, and `npx playwright install chromium`
 
 ---
 
-### Use in CI/CD
+### Exit codes
 
-This script is designed for **automated testing pipelines**:
-
-**GitHub Actions example**:
-```yaml
-- name: Run integration tests
-  run: ./scripts/integration-test.sh
-```
-
-**Exit codes**:
 - `0` - All tests passed
-- `1` - Tests failed or error occurred
+- `1` - A test failed, or the stack did not start
+
+CI does not run this script.
 
 ---
 

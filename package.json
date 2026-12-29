@@ -41,6 +41,9 @@
     "e2e": "playwright test",
     "e2e:headed": "playwright test --headed",
     "e2e:ui": "playwright test --ui",
+    "e2e:stack:up": "./scripts/e2e-stack.sh up",
+    "e2e:stack:down": "./scripts/e2e-stack.sh down",
+    "e2e:stack:logs": "./scripts/e2e-stack.sh logs",
     "integration-test": "./scripts/integration-test.sh",
     "prepare": "husky || true"
   },

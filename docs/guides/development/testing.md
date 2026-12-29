@@ -71,7 +71,7 @@ cd ../client && npm test
 - **Server**: ~569 passing tests + 13 skipped = 582 tests across 35 test files
 - **Scraper**: ~32 passing tests across 5 test files
 - **Client**: ~168 passing tests across 17 test files
-- **E2E**: 12 comprehensive Playwright test spec files
+- **E2E**: 14 Playwright spec files
 - **Total**: ~769 tests across 69+ test files (all packages combined)
 
 > **Note**: Test counts change frequently as the codebase evolves. Use the commands above to check current counts.
@@ -196,48 +196,28 @@ Run Playwright E2E tests when you modify:
 
 ### Running E2E Tests
 
-```bash
-# Full integration test (recommended)
-./scripts/integration-test.sh
+See [CONTRIBUTING.md → E2E tests](../../../CONTRIBUTING.md#e2e-tests): prerequisites, commands, running one spec, report. CI does not run these tests.
 
-# Or run manually:
-# 1. Ensure Docker is running
-docker compose up --build -d
-
-# 2. Wait for services to be ready
-sleep 10
-
-# 3. Run Playwright tests
-npx playwright test
-
-# 4. View test report (if failures)
-npx playwright show-report
-
-# 5. Run specific test
-npx playwright test --grep "test name"
-
-# 6. Debug mode
-npx playwright test --headed --debug
-```
+`./scripts/integration-test.sh` does it all in one command: it starts the stack, runs the suite and removes the stack. It reads `E2E_PORT` too, for when port 3000 is already in use.
 
 ### E2E Test Guidelines
 
-1. **Use real scrapes, not mocks** - Integration tests verify actual backend behavior
+1. **Use the seeded data** - The stack's scraper cannot reach the source site, so a scrape always fails there. Extend `server/scripts/e2e-seed.ts` when a spec needs more data
 2. **Run tests sequentially** - Config already set to `workers: 1` to avoid scrape conflicts
 3. **Use data-testid selectors** - More stable than text-based selectors
 4. **Handle timing** - Scrapes may complete quickly; use appropriate timeouts
-5. **Clean state** - Restart Docker between test sessions if needed: `docker compose restart ics-web`
+5. **Clean state** - `npm run e2e:stack:up` starts again from the seeded data
 
 ### Known Limitations
 
-- Scrapes complete quickly in Docker, so some timing-sensitive tests may need adjustments
-- Tests work best when run individually or after a clean Docker restart
-- If tests interfere with each other, restart services: `docker compose restart ics-web`
+- Some specs are out of date with the current UI and fail ([#1386](https://github.com/PhBassin/allo-scrapper/issues/1386))
+- If tests interfere with each other, run `npm run e2e:stack:up` again
 
 ### Test Locations
 
 ```
-e2e/                              # Playwright E2E tests (12 comprehensive specs)
+e2e/                              # Playwright E2E tests (14 specs)
+├── add-theater.spec.ts           # Adding a theater
 ├── admin-system.spec.ts          # Admin system information dashboard
 ├── auth-flow.spec.ts             # Authentication workflows
 ├── change-password.spec.ts       # Password change functionality
@@ -247,12 +227,16 @@ e2e/                              # Playwright E2E tests (12 comprehensive specs
 ├── movie-search.spec.ts           # Movie search features
 ├── reports-navigation.spec.ts    # Reports page navigation
 ├── scrape-progress.spec.ts       # Scrape progress monitoring
+├── seeded-data.spec.ts           # What the E2E stack promises to the other specs
 ├── showtime-buttons.spec.ts      # Showtime button interactions
 ├── theme-application.spec.ts     # Theme customization
 └── user-management.spec.ts       # User CRUD operations
 
 playwright.config.ts              # Playwright configuration
-scripts/integration-test.sh       # Automated full-stack test script
+docker-compose.e2e.yml            # E2E stack, on top of docker-compose.yaml
+scripts/e2e-stack.sh              # Starts, seeds and removes the E2E stack
+server/scripts/e2e-seed.ts        # Seeded data
+scripts/integration-test.sh       # Stack + suite + cleanup in one command
 ```
 
 ### Example E2E Test
@@ -261,7 +245,7 @@ scripts/integration-test.sh       # Automated full-stack test script
 import { test, expect } from '@playwright/test';
 
 test('should display theaters list', async ({ page }) => {
-  await page.goto('http://localhost:3000');
+  await page.goto('/');
   
   // Wait for theaters to load
   await expect(page.getByTestId('theater-list')).toBeVisible();
@@ -615,10 +599,10 @@ export default defineConfig({
 
 #### E2E tests fail with "Connection refused"
 ```bash
-# Ensure Docker services are running
-docker compose up -d
-sleep 10 # Wait for services to start
-npx playwright test
+# Start the E2E stack first, on another port if the app already uses 3000
+export E2E_PORT=3300
+npm run e2e:stack:up
+npm run e2e
 ```
 
 #### Coverage below threshold
