@@ -4,7 +4,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import TheatersPage from './TheatersPage';
 import * as theatersApi from '../../api/theaters';
 import * as clientApi from '../../api/client';
-import { ApiError } from '../../api/core';
+import { ApiError } from '../../api/core.js';
 import { AuthContext } from '../../contexts/AuthContext';
 import type { PermissionName } from '../../types/role';
 

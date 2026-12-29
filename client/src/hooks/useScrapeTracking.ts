@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { triggerScrape, triggerTheaterScrape, getScrapeStatus } from '../api/client';
-import { getScrapeTriggerError } from '../utils/scrapeError';
+import { getScrapeTriggerError } from '../utils/scrapeError.js';
 
 /**
  * Tracks the visibility of the scrape progress panel and orchestrates the

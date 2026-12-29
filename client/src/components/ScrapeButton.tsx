@@ -1,6 +1,6 @@
 import { useState, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
-import { getScrapeTriggerError } from '../utils/scrapeError';
+import { getScrapeTriggerError } from '../utils/scrapeError.js';
 
 interface ScrapeButtonProps {
   onTrigger: () => Promise<void>;

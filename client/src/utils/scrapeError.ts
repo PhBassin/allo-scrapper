@@ -1,4 +1,4 @@
-import { ApiError } from '../api/core';
+import { ApiError } from '../api/core.js';
 
 const DEFAULT_MESSAGE = 'Erreur lors du démarrage du scraping';
 
