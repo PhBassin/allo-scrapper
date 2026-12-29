@@ -74,6 +74,8 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
 
   const [simple, setSimple] = useState<SimpleScheduleState>(DEFAULT_SIMPLE_STATE);
+  // The cron to go back to when leaving the advanced mode; set when entering it.
+  const [simpleModeCron, setSimpleModeCron] = useState(DEFAULT_CRON);
 
   // What the form was last filled for: null while closed.
   const [filledFor, setFilledFor] = useState<{ schedule: ScrapeSchedule | null | undefined } | null>(null);
@@ -112,8 +114,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
     // A click on the current tab must not queue an update: React could replay it
     // over the reset made while rendering, when the schedule changes.
     if (next === mode) return;
-    // Leaving the advanced mode goes back to the cron of the simple controls.
-    if (next === 'simple') setCronExpression(stateToCron(simple));
+    // Leaving the advanced mode drops the cron typed there. The previous one is
+    // restored as it was: the simple controls may only approximate it.
+    if (next === 'advanced') setSimpleModeCron(cronExpression);
+    else setCronExpression(simpleModeCron);
     setMode(next);
   };
 
