@@ -24,28 +24,43 @@ export function useSystemData(): SystemData {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const load = useCallback(
+    () =>
+      Promise.all([
+        canViewInfo ? getSystemInfo() : null,
+        canViewMigrations ? getMigrations() : null,
+        canViewHealth ? getSystemHealth() : null,
+      ])
+        .then(([infoData, migrationsData, healthData]) => {
+          setSystemInfo(infoData);
+          setMigrations(migrationsData);
+          setHealth(healthData);
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : 'Failed to load system information');
+        })
+        .finally(() => setIsLoading(false)),
+    [canViewInfo, canViewHealth, canViewMigrations]
+  );
+
   const reload = useCallback(async () => {
     setIsLoading(true);
     setError(null);
-    try {
-      const [infoData, migrationsData, healthData] = await Promise.all([
-        canViewInfo ? getSystemInfo() : Promise.resolve(null),
-        canViewMigrations ? getMigrations() : Promise.resolve(null),
-        canViewHealth ? getSystemHealth() : Promise.resolve(null),
-      ]);
-      setSystemInfo(infoData);
-      setMigrations(migrationsData);
-      setHealth(healthData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load system information');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [canViewInfo, canViewHealth, canViewMigrations]);
+    await load();
+  }, [load]);
+
+  // A permission change loads the data again (effect below): show it as loading.
+  const access = [canViewInfo, canViewHealth, canViewMigrations].join();
+  const [loadedAccess, setLoadedAccess] = useState(access);
+  if (access !== loadedAccess) {
+    setLoadedAccess(access);
+    setIsLoading(true);
+    setError(null);
+  }
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void load();
+  }, [load]);
 
   return { systemInfo, migrations, health, isLoading, error, reload };
 }

@@ -18,22 +18,28 @@ const SchedulesPage: React.FC = () => {
   const canUpdate = hasPermission('scraper:schedules:update');
   const canDelete = hasPermission('scraper:schedules:delete');
 
-  const fetchSchedules = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await getSchedules();
-      setSchedules(data);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch schedules');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadSchedules = useCallback(
+    () =>
+      getSchedules()
+        .then((data) => {
+          setSchedules(data);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : 'Failed to fetch schedules');
+        })
+        .finally(() => setLoading(false)),
+    []
+  );
+
+  const fetchSchedules = async () => {
+    setLoading(true);
+    await loadSchedules();
+  };
 
   useEffect(() => {
-    fetchSchedules();
-  }, [fetchSchedules]);
+    void loadSchedules();
+  }, [loadSchedules]);
 
   const handleCreate = async (data: CreateSchedulePayload) => {
     await createSchedule(data);

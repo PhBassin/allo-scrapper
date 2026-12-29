@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UsersPage from './UsersPage';
 import * as usersApi from '../../api/users';
@@ -7,6 +7,7 @@ import * as rolesApi from '../../api/roles';
 import type { UserPublic } from '../../api/users';
 import type { RoleWithPermissions, PermissionName } from '../../types/role';
 import { AuthContext } from '../../contexts/AuthContext';
+import { deferred } from '../../test/deferred';
 
 // Mock the APIs
 vi.mock('../../api/users');
@@ -375,6 +376,24 @@ describe('UsersPage', () => {
       await waitFor(() => {
         expect(usersApi.getUsers).toHaveBeenCalledTimes(2);
       });
+    });
+
+    it('should load once on mount, and show the loading again during the refresh', async () => {
+      const user = userEvent.setup();
+      vi.mocked(usersApi.deleteUser).mockResolvedValue(undefined);
+      renderWithAuth(<UsersPage />);
+      await user.click(await screen.findByTestId('delete-user-2'));
+      expect(usersApi.getUsers).toHaveBeenCalledTimes(1);
+      const answer = deferred<UserPublic[]>();
+      vi.mocked(usersApi.getUsers).mockReturnValue(answer.promise);
+
+      const dialog = screen.getByRole('heading', { name: /delete user/i }).closest('div[class*="fixed"]') as HTMLElement;
+      await user.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+      expect(await screen.findByText('Loading users...')).toBeInTheDocument();
+
+      await act(async () => answer.resolve([mockUsers[0]]));
+      expect(screen.queryByText('Loading users...')).not.toBeInTheDocument();
+      expect(screen.queryByText('user1')).not.toBeInTheDocument();
     });
   });
 

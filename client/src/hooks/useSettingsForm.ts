@@ -61,9 +61,11 @@ export function useSettingsForm(): UseSettingsFormResult {
   }, [refreshAdminSettings]);
 
   // Update form data when settings load
-  useEffect(() => {
+  const [formSettings, setFormSettings] = useState(adminSettings);
+  if (adminSettings !== formSettings) {
+    setFormSettings(adminSettings);
     setFormData(getInitialFormData(adminSettings));
-  }, [adminSettings]);
+  }
 
   // Auto-dismiss "success" status
   useEffect(() => {

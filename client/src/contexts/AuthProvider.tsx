@@ -26,10 +26,13 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-    const [user, setUser] = useState<User | null>(readStoredUser);
+    // The user stored by an earlier visit, as read on mount: the one that the
+    // Session check validates, whoever logs in or out afterwards.
+    const [initialUser] = useState(readStoredUser);
+    const [user, setUser] = useState(initialUser);
     // Nothing to validate without a stored user: the Session check is only
     // pending when a `localStorage` user awaits confirmation by /auth/me.
-    const [sessionChecked, setSessionChecked] = useState(() => user === null);
+    const [sessionChecked, setSessionChecked] = useState(initialUser === null);
 
     useEffect(() => {
         localStorage.removeItem('token');
@@ -65,11 +68,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
                 // Not the /auth/me body, which only carries { id, username }: a
                 // refresh stores the full, up-to-date user, even when the check
                 // fails afterwards.
-                setUser(rereadStoredUser(user));
+                setUser(rereadStoredUser(initialUser));
             }
             setSessionChecked(true);
         }
-        if (user) {
+        if (initialUser) {
             validateSession();
         }
         return () => {
@@ -77,7 +80,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             clearTimeout(timeoutId);
             controller.abort();
         };
-    }, []);
+    }, [initialUser]);
 
     const isSessionLoading = !sessionChecked;
     const isAuthenticated = sessionChecked ? !!user : false;

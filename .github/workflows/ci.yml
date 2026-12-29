@@ -75,6 +75,10 @@ jobs:
         run: npx tsc -b
         working-directory: client
 
+      # Errors and warnings both fail the job (--max-warnings 0 in the script).
+      - name: ESLint (client)
+        run: npm run lint --workspace=client
+
       - name: TypeScript type-check (scraper)
         run: npx tsc --noEmit
         working-directory: scraper

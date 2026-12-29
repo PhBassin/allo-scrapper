@@ -26,25 +26,32 @@ interface SettingsProviderProps {
 export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) => {
     const [publicSettings, setPublicSettings] = useState<AppSettingsPublic | null>(null);
     const [adminSettings, setAdminSettings] = useState<AppSettings | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
+    // The public settings start loading on mount.
+    const [isLoading, setIsLoading] = useState(true);
     const [isLoadingPublic, setIsLoadingPublic] = useState(true);
     const [error, setError] = useState<string | null>(null);
+
+    const loadPublicSettings = useCallback(
+        () =>
+            getPublicSettings()
+                .then(setPublicSettings)
+                .catch((err: unknown) => {
+                    const message = err instanceof Error ? err.message : 'Failed to load settings';
+                    setError(message);
+                    console.error('Error loading public settings:', err);
+                })
+                .finally(() => {
+                    setIsLoading(false);
+                    setIsLoadingPublic(false);
+                }),
+        []
+    );
 
     const refreshPublicSettings = useCallback(async () => {
         setIsLoading(true);
         setError(null);
-        try {
-            const settings = await getPublicSettings();
-            setPublicSettings(settings);
-        } catch (err) {
-            const message = err instanceof Error ? err.message : 'Failed to load settings';
-            setError(message);
-            console.error('Error loading public settings:', err);
-        } finally {
-            setIsLoading(false);
-            setIsLoadingPublic(false);
-        }
-    }, []);
+        await loadPublicSettings();
+    }, [loadPublicSettings]);
 
     const refreshAdminSettings = useCallback(async () => {
         setIsLoading(true);
@@ -80,8 +87,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     }, []);
 
     useEffect(() => {
-        refreshPublicSettings();
-    }, [refreshPublicSettings]);
+        void loadPublicSettings();
+    }, [loadPublicSettings]);
 
     return (
         <SettingsContext.Provider

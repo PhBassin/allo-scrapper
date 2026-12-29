@@ -37,7 +37,7 @@ export async function getUsers(params?: {
   offset?: number
 }): Promise<UserPublic[]> {
   const response = await apiClient.get<ApiResponse<UserPublic[]>>('/users', {
-    ...params as any,
+    ...params,
   });
 
   if (!response.success || !response.data) {

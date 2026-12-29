@@ -57,3 +57,29 @@ describe('EditTheaterModal scrape hint', () => {
     expect(screen.getByText(HINT)).toBeInTheDocument();
   });
 });
+
+describe('EditTheaterModal isOpen change on a mounted modal', () => {
+  const modal = (isOpen: boolean) => (
+    <EditTheaterModal isOpen={isOpen} theater={theater} onClose={vi.fn()} onSave={vi.fn()} />
+  );
+
+  it('renders nothing while closed, then opens with the theater values', () => {
+    const { container, rerender } = render(modal(false));
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(modal(true));
+
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Le Grand Action');
+  });
+
+  it('closes, then reopens without the unsaved edits', () => {
+    const { container, rerender } = render(modal(true));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Unsaved' } });
+
+    rerender(modal(false));
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(modal(true));
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Le Grand Action');
+  });
+});

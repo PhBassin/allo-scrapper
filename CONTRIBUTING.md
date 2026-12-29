@@ -101,9 +101,9 @@ A `pre-push` Git hook runs most of the checks for you and **blocks the push if a
 3. Run the server tests (`npm run test:run`) and the coverage check (`npm run test:coverage`), both in `server/`.
 4. Run the scraper tests with their coverage check (`npm run test:coverage` in `scraper/`).
 
-The hook does **not check the client**. CI runs the client type-check, but neither the hook nor CI runs the client tests. If you changed anything in `client/`, run `cd client && npx tsc -b` and `npm run test:run --workspace=client` yourself before pushing.
+The hook does **not check the client**. CI runs the client type-check and lint, but neither the hook nor CI runs the client tests. If you changed anything in `client/`, run `cd client && npx tsc -b`, `npm run lint --workspace=client` (a warning fails it too) and `npm run test:run --workspace=client` yourself before pushing.
 
-In a real emergency you can skip the hook with `git push --no-verify`. CI re-runs every check of the hook (plus the client type-check and the scraper-protocol coverage), so a skipped check still fails the PR.
+In a real emergency you can skip the hook with `git push --no-verify`. CI re-runs every check of the hook (plus the client type-check, the client lint and the scraper-protocol coverage), so a skipped check still fails the PR.
 
 ## Open a pull request
 

@@ -28,9 +28,11 @@ interface EditTheaterModalProps {
   onSave: (id: string, updates: TheaterUpdate) => Promise<void>;
 }
 
-const EditTheaterModal: React.FC<EditTheaterModalProps> = ({ isOpen, theater, onClose, onSave }) => {
-  if (!isOpen) return null;
+const EditTheaterModal: React.FC<EditTheaterModalProps> = ({ isOpen, ...dialogProps }) =>
+  isOpen ? <EditTheaterDialog {...dialogProps} /> : null;
 
+/** The open modal: mounted only while open, so each opening starts from the theater's values. */
+function EditTheaterDialog({ theater, onClose, onSave }: Omit<EditTheaterModalProps, 'isOpen'>) {
   const {
     name, setName,
     url, setUrl,
@@ -201,6 +203,6 @@ const EditTheaterModal: React.FC<EditTheaterModalProps> = ({ isOpen, theater, on
       </div>
     </div>
   );
-};
+}
 
 export default EditTheaterModal;

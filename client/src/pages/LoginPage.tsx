@@ -1,6 +1,6 @@
 import React, { useState, useContext } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { AuthContext } from '../contexts/AuthContext';
+import { AuthContext, type User } from '../contexts/AuthContext';
 import apiClient from '../api/client';
 
 interface LoginLocationState {
@@ -9,6 +9,10 @@ interface LoginLocationState {
     };
     reason?: 'session_expired';
 }
+
+type LoginResponse =
+    | { success: true; data: { user: User } }
+    | { success: false; error?: string };
 
 const LoginPage: React.FC = () => {
     const [username, setUsername] = useState('');
@@ -30,10 +34,10 @@ const LoginPage: React.FC = () => {
         setIsLoading(true);
 
         try {
-            const response = await apiClient.post<any>('/auth/login', { username, password });
+            const response = await apiClient.post<LoginResponse>('/auth/login', { username, password });
 
             if (response.success) {
-                // API returns { success: true, data: { token, user } }
+                // API returns { success: true, data: { user } }
                 const { user } = response.data;
                 login(user);
                 navigate(from, { replace: true });

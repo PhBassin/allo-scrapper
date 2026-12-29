@@ -42,24 +42,30 @@ export function useRateLimits(): UseRateLimitsResult {
   const [auditLog, setAuditLog] = useState<RateLimitAuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const load = useCallback(
+    () =>
+      getRateLimits()
+        .then((data) => {
+          setConfig(data);
+          setFormData(data.config);
+        })
+        .catch((error: unknown) => {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Failed to load rate limit configuration'
+          );
+        })
+        .finally(() => setIsLoading(false)),
+    []
+  );
+
   const reload = useCallback(async () => {
     setIsLoading(true);
-    try {
-      const data = await getRateLimits();
-      setConfig(data);
-      setFormData(data.config);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Failed to load rate limit configuration'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    await load();
+  }, [load]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void load();
+  }, [load]);
 
   const applyResponse = (updated: RateLimitConfigResponse) => {
     setConfig(updated);

@@ -74,7 +74,12 @@ export function useReportsData(): UseReportsDataResult {
     enabled: !!reportId,
   });
 
-  const resumeMutation = useMutation({
+  const {
+    mutate: resume,
+    reset: resetResume,
+    isPending: isResuming,
+    error: resumeError,
+  } = useMutation({
     mutationFn: resumeOrFindChild,
     onSuccess: (childReportId: number) => {
       // Open the child report.
@@ -90,7 +95,6 @@ export function useReportsData(): UseReportsDataResult {
 
   // A resume error belongs to the report it was raised on: drop it when the
   // same mounted page switches to another report (e.g. the browser's Back).
-  const { reset: resetResume } = resumeMutation;
   useEffect(() => {
     resetResume();
   }, [reportId, resetResume]);
@@ -114,10 +118,10 @@ export function useReportsData(): UseReportsDataResult {
       isLoadingDetails: detailsQuery.isLoading,
       detailsError: detailsErrorMessage,
       error: errorMessage,
-      isResuming: resumeMutation.isPending,
-      resumeError: resumeMutation.error,
+      isResuming,
+      resumeError,
       setPage: (next: number) => setParam('page', next),
-      resume: (id: number) => resumeMutation.mutate(id),
+      resume,
     }),
     [
       reportId,
@@ -130,9 +134,9 @@ export function useReportsData(): UseReportsDataResult {
       detailsErrorMessage,
       isLoading,
       errorMessage,
-      resumeMutation.isPending,
-      resumeMutation.error,
-      resumeMutation,
+      isResuming,
+      resumeError,
+      resume,
       setParam,
     ]
   );

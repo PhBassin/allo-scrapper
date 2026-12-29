@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import LoginPage from './LoginPage';
+import apiClient from '../api/client';
 import { AuthContext, type User } from '../contexts/AuthContext';
 
 vi.mock('../api/client', () => ({
@@ -36,6 +37,7 @@ function renderLoginWithState(state?: { reason?: 'session_expired'; from?: { pat
       <MemoryRouter initialEntries={[{ pathname: '/login', state }]}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/admin" element={<p>Admin home</p>} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>
@@ -53,5 +55,36 @@ describe('LoginPage', () => {
     renderLoginWithState();
 
     expect(screen.queryByText('Your session expired. Please sign in again.')).not.toBeInTheDocument();
+  });
+
+  function submitCredentials() {
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+  }
+
+  it('logs the returned user in and goes back to the requested page', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ success: true, data: { user: mockUser } });
+    renderLoginWithState({ from: { pathname: '/admin' } });
+
+    submitCredentials();
+
+    expect(await screen.findByText('Admin home')).toBeInTheDocument();
+    expect(apiClient.post).toHaveBeenCalledWith('/auth/login', { username: 'test', password: 'secret' });
+    expect(authValue.login).toHaveBeenCalledWith(mockUser);
+  });
+
+  it.each([
+    { response: { success: false, error: 'Account locked' }, message: 'Account locked' },
+    { response: { success: false }, message: 'Login failed' },
+  ])('shows "$message" when the API refuses the login', async ({ response, message }) => {
+    authValue.login.mockClear();
+    vi.mocked(apiClient.post).mockResolvedValue(response);
+    renderLoginWithState();
+
+    submitCredentials();
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
+    expect(authValue.login).not.toHaveBeenCalled();
   });
 });

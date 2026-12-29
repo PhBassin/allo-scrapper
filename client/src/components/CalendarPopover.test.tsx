@@ -74,6 +74,7 @@ describe('CalendarPopover', () => {
     render(
       <CalendarPopover
         showtime={showtime}
+        showtimes={[showtime]}
         movie={movie}
         theater={theater}
         anchorRef={{ current: anchorButton }}
@@ -90,6 +91,7 @@ describe('CalendarPopover', () => {
     render(
       <CalendarPopover
         showtime={showtime}
+        showtimes={[showtime]}
         movie={movie}
         theater={theater}
         anchorRef={{ current: anchorButton }}
@@ -112,6 +114,7 @@ describe('CalendarPopover', () => {
     render(
       <CalendarPopover
         showtime={showtime}
+        showtimes={[showtime]}
         movie={movie}
         theater={theater}
         anchorRef={{ current: anchorButton }}

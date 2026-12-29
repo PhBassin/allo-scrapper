@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import * as client from '../api/client.js';
@@ -43,5 +43,38 @@ describe('useReportsData - setPage', () => {
     expect(params.getAll('page')).toEqual(['3']);
     expect(params.get('tab')).toBe('rapports');
     expect(params.get('foo')).toBe('bar');
+  });
+});
+
+describe('useReportsData - resume', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reports the resume as pending until the server answers, then opens the child report', async () => {
+    let answer!: (value: Awaited<ReturnType<typeof client.resumeScrape>>) => void;
+    vi.mocked(client.resumeScrape).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { result } = renderReportsData('/admin?reportId=20');
+    expect(result.current.data.isResuming).toBe(false);
+
+    await act(async () => result.current.data.resume(20));
+    expect(result.current.data.isResuming).toBe(true);
+
+    await act(async () => answer({ reportId: 21, parentReportId: 20, pendingAttempts: 4, message: 'queued' }));
+
+    expect(result.current.data.isResuming).toBe(false);
+    expect(result.current.data.resumeError).toBeNull();
+    expect(result.current.data.reportId).toBe('21');
+  });
+
+  it('exposes the error of a failed resume', async () => {
+    vi.mocked(client.resumeScrape).mockRejectedValue(new Error('Network error'));
+    const { result } = renderReportsData('/admin?reportId=20');
+
+    await act(async () => result.current.data.resume(20));
+
+    await waitFor(() => expect(result.current.data.resumeError).toEqual(new Error('Network error')));
+    expect(result.current.data.isResuming).toBe(false);
+    expect(result.current.data.reportId).toBe('20');
   });
 });

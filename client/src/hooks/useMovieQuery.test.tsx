@@ -51,7 +51,7 @@ describe('useMovieQuery', () => {
       source_url: 'https://example.com',
       theaters: [],
     };
-    vi.mocked(clientApi.getMovieById).mockResolvedValue(movie as any);
+    vi.mocked(clientApi.getMovieById).mockResolvedValue(movie);
 
     const { result } = renderHook(() => useMovieQuery('1'), {
       wrapper: createWrapper(),
