@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { DB } from '../../src/db/client.js';
@@ -12,7 +13,8 @@ export interface TestDatabase {
   /** Another connection to the same database, as another container has. */
   connect: () => Promise<DB>;
   url: string;
-  drop: () => Promise<void>;
+  /** Drops the database once its connections are closed, or at the deadline, which is then reported. */
+  drop: (timeoutMs?: number) => Promise<void>;
 }
 
 /** The scraper's `db`, on one connection instead of a pool. */
@@ -31,6 +33,28 @@ function dbOn(client: pg.Client): DB {
       }
     },
   } as unknown as DB;
+}
+
+/**
+ * Waits until nobody is connected to the database, and returns how many still
+ * are at the deadline. The `end()` of a pool resolves before its connections are
+ * closed, so only PostgreSQL knows.
+ */
+async function waitForDisconnection(admin: pg.Client, name: string, timeoutMs: number): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { rows } = await admin.query<{ open: number }>(
+      `SELECT count(*)::int AS open FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend'`,
+      [name]
+    );
+    if (rows[0].open === 0 || Date.now() >= deadline) return rows[0].open;
+    await sleep(10);
+  }
+}
+
+function throwAll(errors: unknown[]): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, errors.map(String).join('; '));
 }
 
 /**
@@ -56,13 +80,19 @@ export async function createMigratedDatabase(serverUrl: string, prefix: string):
     return dbOn(other);
   }
 
-  async function drop(): Promise<void> {
+  async function drop(timeoutMs = 5_000): Promise<void> {
     for (const connection of [client, ...others]) {
       await connection.end().catch(() => undefined);
     }
-    // WITH (FORCE) also ends a connection a failed client.end() left open.
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-    await admin.end();
+    // The database is dropped even when a step fails; every failure is then reported.
+    const errors: unknown[] = [];
+    const collect = (error: unknown) => { errors.push(error); };
+    const open = await waitForDisconnection(admin, name, timeoutMs).catch(collect);
+    if (open) errors.push(new Error(`${open} connection(s) still open on ${name} after ${timeoutMs} ms`));
+    // WITH (FORCE) is the last resort for a connection that is still open.
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(collect);
+    await admin.end().catch(collect);
+    throwAll(errors);
   }
 
   try {
@@ -72,7 +102,7 @@ export async function createMigratedDatabase(serverUrl: string, prefix: string):
       await client.query(await fs.readFile(path.join(migrationsDir, file), 'utf8'));
     }
   } catch (error) {
-    await drop();
+    await drop().catch((cleanupError: unknown) => throwAll([error, cleanupError]));
     throw error;
   }
 

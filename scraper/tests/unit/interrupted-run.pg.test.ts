@@ -72,7 +72,8 @@ describe.skipIf(!databaseUrl)('a run and its report (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await db?.end();
+    // Not awaited: it never resolves if a run kept a client. drop() waits for the connections, and reports them.
+    db?.end().catch(() => undefined);
     await database?.drop();
   });
 
