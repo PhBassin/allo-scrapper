@@ -13,6 +13,7 @@ import { getScrapeReports } from '../src/db/report-queries.js';
 import { getTheaterConfigs } from '../src/db/theater-queries.js';
 import { getUserByUsername } from '../src/db/user-queries.js';
 import { DEFAULT_CONFIG } from '../src/services/rate-limit-source.js';
+import { dropTestDatabase } from '../src/test-utils/pg-database.js';
 import { comparePassword } from '../src/utils/password.js';
 import { seedE2e } from './e2e-seed.js';
 
@@ -51,8 +52,7 @@ describe.skipIf(!databaseUrl)('e2e seed (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await db?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+    await dropTestDatabase(admin, databaseName, [db]);
     await admin?.end();
   });
 

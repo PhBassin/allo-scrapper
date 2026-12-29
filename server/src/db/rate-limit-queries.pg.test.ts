@@ -9,6 +9,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import pg from 'pg';
 import type { DB } from './index.js';
 import { DEFAULT_CONFIG } from '../services/rate-limit-source.js';
+import { dropTestDatabase } from '../test-utils/pg-database.js';
 import { resetRateLimits, updateRateLimits } from './rate-limit-queries.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
@@ -45,9 +46,7 @@ describe.skipIf(!databaseUrl)('rate-limit configuration (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await db?.end();
-    await client?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+    await dropTestDatabase(admin, databaseName, [db, client]);
     await admin?.end();
   });
 

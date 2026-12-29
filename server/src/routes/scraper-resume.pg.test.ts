@@ -15,6 +15,7 @@ import pg from 'pg';
 import type { DB } from '../db/index.js';
 import type { ScrapeReport } from '../db/report-queries.js';
 import type { ScrapeAttempt } from '../db/scrape-attempt-queries.js';
+import { dropTestDatabase } from '../test-utils/pg-database.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const publishJob = vi.fn();
@@ -77,9 +78,7 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await db?.end();
-    await client?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+    await dropTestDatabase(admin, databaseName, [db, client]);
     await admin?.end();
   });
 
