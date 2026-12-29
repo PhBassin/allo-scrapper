@@ -152,6 +152,8 @@ test.describe('User Management', () => {
   test.describe('Actions on the admin account', () => {
     test('displays error when trying to change last admin role', async ({ page }) => {
       await openUsersTab(page);
+      // With another admin left by an interrupted run, this would really demote the shared account
+      await expect(page.getByRole('row').filter({ hasText: '👑 admin' })).toHaveCount(1);
       await userRow(page, 'admin').getByRole('button', { name: 'Change Role' }).click();
 
       await page.getByLabel('Select new role').selectOption('operator');
