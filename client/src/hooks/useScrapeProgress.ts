@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { subscribeToProgress } from '../api/client';
 import type { ProgressEvent } from '../types';
+import { opensNewRun } from '../utils/scrapeProgress.js';
 
 export interface ProgressState {
   events: ProgressEvent[];
@@ -29,21 +30,13 @@ export function useScrapeProgress(onComplete?: (success: boolean) => void) {
       (event: ProgressEvent) => {
         setState((prev) => ({
           ...prev,
-          events: [...prev.events, event],
+          events: opensNewRun(prev.latestEvent, event) ? [event] : [...prev.events, event],
           latestEvent: event,
           isConnected: true,
           error: undefined,
         }));
 
         if (event.type === 'completed') {
-          // Reset events array to avoid accumulation
-          setTimeout(() => {
-            setState((prev) => ({
-              ...prev,
-              events: [event],
-            }));
-          }, 100);
-          
           onCompleteRef.current?.(true);
           
           // Close SSE connection after completion to avoid flickering
