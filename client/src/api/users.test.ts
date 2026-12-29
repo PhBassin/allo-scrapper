@@ -270,41 +270,26 @@ describe('Users API Client', () => {
   });
 
   describe('deleteUser', () => {
-    it('should delete user successfully', async () => {
-      vi.mocked(apiClient.delete).mockResolvedValueOnce({
-        success: true,
-      });
+    it('should resolve when the server answers 204 without a body', async () => {
+      // The API client returns undefined on a 204
+      vi.mocked(apiClient.delete).mockResolvedValueOnce(undefined);
 
-      await deleteUser(2);
+      await expect(deleteUser(2)).resolves.toBeUndefined();
 
       expect(apiClient.delete).toHaveBeenCalledWith('/users/2');
     });
 
-    it('should throw error when trying to delete self', async () => {
-      vi.mocked(apiClient.delete).mockResolvedValueOnce({
-        success: false,
-        error: 'Cannot delete your own account',
-      });
+    it.each([
+      [403, 'Cannot delete your own account'],
+      [403, 'Cannot delete the last admin user'],
+      [404, 'User not found'],
+      [500, 'Internal server error'],
+    ])('should pass on the API client error: %i %s', async (status, message) => {
+      const { ApiError } = await vi.importActual<typeof import('./core')>('./core');
+      const refusal = new ApiError(message, status, { success: false, error: message });
+      vi.mocked(apiClient.delete).mockRejectedValueOnce(refusal);
 
-      await expect(deleteUser(1)).rejects.toThrow('Cannot delete your own account');
-    });
-
-    it('should throw error when trying to delete last admin', async () => {
-      vi.mocked(apiClient.delete).mockResolvedValueOnce({
-        success: false,
-        error: 'Cannot delete the last admin user',
-      });
-
-      await expect(deleteUser(1)).rejects.toThrow('Cannot delete the last admin user');
-    });
-
-    it('should throw error when user not found', async () => {
-      vi.mocked(apiClient.delete).mockResolvedValueOnce({
-        success: false,
-        error: 'User not found',
-      });
-
-      await expect(deleteUser(999)).rejects.toThrow('User not found');
+      await expect(deleteUser(2)).rejects.toBe(refusal);
     });
   });
 });
