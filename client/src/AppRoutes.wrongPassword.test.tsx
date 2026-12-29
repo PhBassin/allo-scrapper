@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { AppRoutes } from './App';
 import apiClient from './api/client';
@@ -151,9 +151,9 @@ describe('AppRoutes: wrong password vs expired session', () => {
     await screen.findByRole('alert');
     await submitLogin('right');
 
-    expect(await screen.findByTestId('user-menu-button')).toBeInTheDocument();
+    expect(await screen.findByTestId(landing)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
-    expect(screen.getByTestId(landing)).toBeInTheDocument();
+    expect(screen.getByTestId('user-menu-button')).toBeInTheDocument();
   });
 
   it('refreshes an expired access token, then changes the password', async () => {
@@ -187,6 +187,7 @@ describe('AppRoutes: wrong password vs expired session', () => {
 
     expect(await screen.findByText(SESSION_EXPIRED_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
-    expect(screen.queryByTestId('user-menu-button')).not.toBeInTheDocument();
+    // The logout ends after the redirect: it waits for the server first.
+    await waitFor(() => expect(screen.queryByTestId('user-menu-button')).not.toBeInTheDocument());
   });
 });
