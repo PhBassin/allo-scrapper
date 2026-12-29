@@ -208,6 +208,34 @@ describe('ScheduleModal', () => {
     expect(screen.getByText('30 6 * * 5')).toBeInTheDocument();
   });
 
+  it.each([
+    { typed: 'nothing typed', edit: () => {} },
+    { typed: 'another cron typed', edit: () => fireEvent.change(cronInput(), { target: { value: '15 4 * * *' } }) },
+  ])('goes back to a cron the simple controls cannot represent when leaving the advanced mode ($typed)', async ({ edit }) => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 3-5' }) });
+    click('Advanced');
+    edit();
+
+    click('Simple');
+    expect(screen.getByText('0 3 * * 3-5')).toBeInTheDocument();
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: '0 3 * * 3-5' })));
+  });
+
+  it('goes back to the last cron of the simple mode, not to the one of the opened schedule', () => {
+    renderModal({ isOpen: true, schedule: makeSchedule() });
+    click('Every 6 hours');
+    click('Advanced');
+    click('Simple');
+    expect(screen.getByText('0 */6 * * *')).toBeInTheDocument();
+
+    selectOption('Daily', 'monthly');
+    click('Advanced');
+    click('Simple');
+    expect(screen.getByText('0 0 1 * *')).toBeInTheDocument();
+  });
+
   it('refuses an invalid cron and an empty name', () => {
     const { onSave } = renderModal({ isOpen: true });
     click('Advanced');
