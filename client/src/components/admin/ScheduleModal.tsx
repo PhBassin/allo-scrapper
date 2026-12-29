@@ -74,19 +74,19 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
 
   const [simple, setSimple] = useState<SimpleScheduleState>(DEFAULT_SIMPLE_STATE);
+  // The cron to go back to when leaving the advanced mode; set when entering it.
+  const [simpleModeCron, setSimpleModeCron] = useState(DEFAULT_CRON);
 
   // What the form was last filled for: null while closed.
   const [filledFor, setFilledFor] = useState<{ schedule: ScrapeSchedule | null | undefined } | null>(null);
 
-  /** Show a cron in simple mode. */
+  /**
+   * Show a cron in simple mode. The cron itself is kept: the simple controls may
+   * only approximate it ("every 6 hours"), so they rebuild it only when changed.
+   */
   const loadCron = (cron: string) => {
-    const next = cronToState(cron);
-    const nextCron = stateToCron(next);
-    // The simple controls rewrite the cron as soon as they change, even one
-    // they cannot represent, such as "every 6 hours".
-    const controlsUnchanged = mode === 'simple' && nextCron === stateToCron(simple);
-    setSimple(next);
-    setCronExpression(controlsUnchanged ? cron : nextCron);
+    setSimple(cronToState(cron));
+    setCronExpression(cron);
     setMode('simple');
   };
 
@@ -114,8 +114,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
     // A click on the current tab must not queue an update: React could replay it
     // over the reset made while rendering, when the schedule changes.
     if (next === mode) return;
-    // Leaving the advanced mode goes back to the cron of the simple controls.
-    if (next === 'simple') setCronExpression(stateToCron(simple));
+    // Leaving the advanced mode drops the cron typed there. The previous one is
+    // restored as it was: the simple controls may only approximate it.
+    if (next === 'advanced') setSimpleModeCron(cronExpression);
+    else setCronExpression(simpleModeCron);
     setMode(next);
   };
 
@@ -162,6 +164,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
     }
   };
 
+  // Once a save was refused, follow the current cron: a preset, a simple control
+  // or a change of mode can make it valid.
+  const shownCronError = errors.cron && validateCron(cronExpression);
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
       <div className="flex min-h-screen items-center justify-center p-4">
@@ -186,7 +192,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
               onToggleWeekday={toggleWeekday}
               onMonthDayChange={(monthDay) => updateSimple({ monthDay })}
               onPresetClick={loadCron}
-              cronError={errors.cron}
+              cronError={shownCronError}
               disabled={isSubmitting}
             />
 
@@ -268,7 +274,7 @@ interface ScheduleEditorProps {
   onToggleWeekday: (day: number) => void;
   onMonthDayChange: (day: number) => void;
   onPresetClick: (cron: string) => void;
-  cronError?: string;
+  cronError?: string | null;
   disabled: boolean;
 }
 
@@ -310,10 +316,11 @@ function ScheduleEditor({
         <AdvancedEditor
           cronExpression={cronExpression}
           onCronChange={onCronChange}
-          cronError={cronError}
+          hasError={!!cronError}
           disabled={disabled}
         />
       )}
+      {cronError && <p className="text-red-500 text-sm mt-1">{cronError}</p>}
     </div>
   );
 }
@@ -514,22 +521,21 @@ function CronPreview({ cronExpression }: { cronExpression: string }) {
 interface AdvancedEditorProps {
   cronExpression: string;
   onCronChange: (value: string) => void;
-  cronError?: string;
+  hasError: boolean;
   disabled: boolean;
 }
 
-function AdvancedEditor({ cronExpression, onCronChange, cronError, disabled }: AdvancedEditorProps) {
+function AdvancedEditor({ cronExpression, onCronChange, hasError, disabled }: AdvancedEditorProps) {
   return (
     <div>
       <input
         type="text"
         value={cronExpression}
         onChange={(e) => onCronChange(e.target.value)}
-        className={`w-full px-3 py-2 border rounded-md font-mono text-sm ${cronError ? 'border-red-500' : 'border-gray-300'}`}
+        className={`w-full px-3 py-2 border rounded-md font-mono text-sm ${hasError ? 'border-red-500' : 'border-gray-300'}`}
         placeholder="0 3 * * 3"
         disabled={disabled}
       />
-      {cronError && <p className="text-red-500 text-sm mt-1">{cronError}</p>}
       <p className="text-xs text-gray-500 mt-1">
         Format: minute hour day month weekday (0-7, 0 and 7 = Sunday)
       </p>

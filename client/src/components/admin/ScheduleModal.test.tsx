@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ScheduleModal from './ScheduleModal';
+import { CRON_PRESETS } from '../../utils/cron';
 import type { ScrapeSchedule } from '../../types';
 
 const makeSchedule = (overrides: Partial<ScrapeSchedule> = {}): ScrapeSchedule => ({
@@ -76,19 +77,34 @@ describe('ScheduleModal', () => {
     });
   });
 
-  // The simple controls cannot represent these crons. What happens to them is
-  // the existing behavior, not a goal: the second one loses its meaning.
-  it.each([
-    { cron: '0 3 * * 3-5', saved: '0 3 * * 3-5', case: 'keeps, as the controls do not change' },
-    { cron: '0 */6 * * *', saved: '0 0 * * *', case: 'rewrites from the controls, which change' },
-  ])('$case, the cron $cron saved without any edit', async ({ cron, saved }) => {
+  // The simple controls cannot represent these crons: saving must not rebuild
+  // them from the controls.
+  it.each(['0 */6 * * *', '0 3 * * 1-5', '0 3 * * 3-5'])('keeps the cron %s saved without any edit', async (cron) => {
     const { onSave, update } = renderModal({ isOpen: false, schedule: null });
     update({ isOpen: true, schedule: makeSchedule({ cron_expression: cron }) });
-    expect(screen.getByText(saved)).toBeInTheDocument();
+    expect(screen.getByText(cron)).toBeInTheDocument();
 
     click('Save');
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: saved })));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: cron })));
+  });
+
+  it('keeps a cron the simple controls cannot represent when only the other fields change', async () => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 1-5' }) });
+    fireEvent.change(nameInput(), { target: { value: 'Weekdays' } });
+    fireEvent.change(descriptionInput(), { target: { value: 'Working days' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+
+    click('Save');
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        name: 'Weekdays',
+        description: 'Working days',
+        cron_expression: '0 3 * * 1-5',
+        enabled: true,
+      })
+    );
   });
 
   it('drops the unsaved input, the errors and the advanced mode when reopened', () => {
@@ -153,6 +169,16 @@ describe('ScheduleModal', () => {
     expect(screen.getByText('15 7 * * *')).toBeInTheDocument();
   });
 
+  it('rebuilds from the controls a cron they cannot represent, as soon as one changes', async () => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 1-5' }) });
+
+    selectOption('00', '15');
+    expect(screen.getByText('15 3 * * 1')).toBeInTheDocument();
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: '15 3 * * 1' })));
+  });
+
   it('applies a preset to the cron and to the simple controls', () => {
     renderModal({ isOpen: true });
 
@@ -160,6 +186,15 @@ describe('ScheduleModal', () => {
 
     expect(screen.getByText('0 3 1 * *')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Monthly')).toBeInTheDocument();
+  });
+
+  it.each(CRON_PRESETS)('saves the exact cron of the preset "$label"', async ({ label, value }) => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule() });
+
+    click(label);
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: value })));
   });
 
   it('saves the cron typed in advanced mode', async () => {
@@ -183,6 +218,34 @@ describe('ScheduleModal', () => {
     expect(screen.getByText('30 6 * * 5')).toBeInTheDocument();
   });
 
+  it.each([
+    { typed: 'nothing typed', edit: () => {} },
+    { typed: 'another cron typed', edit: () => fireEvent.change(cronInput(), { target: { value: '15 4 * * *' } }) },
+  ])('goes back to a cron the simple controls cannot represent when leaving the advanced mode ($typed)', async ({ edit }) => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 3-5' }) });
+    click('Advanced');
+    edit();
+
+    click('Simple');
+    expect(screen.getByText('0 3 * * 3-5')).toBeInTheDocument();
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: '0 3 * * 3-5' })));
+  });
+
+  it('goes back to the last cron of the simple mode, not to the one of the opened schedule', () => {
+    renderModal({ isOpen: true, schedule: makeSchedule() });
+    click('Every 6 hours');
+    click('Advanced');
+    click('Simple');
+    expect(screen.getByText('0 */6 * * *')).toBeInTheDocument();
+
+    selectOption('Daily', 'monthly');
+    click('Advanced');
+    click('Simple');
+    expect(screen.getByText('0 0 1 * *')).toBeInTheDocument();
+  });
+
   it('refuses an invalid cron and an empty name', () => {
     const { onSave } = renderModal({ isOpen: true });
     click('Advanced');
@@ -193,6 +256,42 @@ describe('ScheduleModal', () => {
     expect(screen.getByText('Name is required')).toBeInTheDocument();
     expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('says in simple mode why an opened schedule with an invalid cron is not saved', () => {
+    const { onSave, update } = renderModal({ isOpen: true, schedule: makeSchedule() });
+    update({ isOpen: true, schedule: makeSchedule({ id: 2, cron_expression: '0 0 3 * * *' }) });
+
+    click('Save');
+
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+    expect(screen.getByText('0 0 3 * * *')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { fix: 'a preset is chosen', apply: () => click('Every 6 hours') },
+    { fix: 'a simple control changes', apply: () => selectOption('Weekly', 'daily') },
+  ])('drops the cron error of the simple mode once $fix', ({ apply }) => {
+    renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 0 3 * * *' }) });
+    click('Save');
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+
+    apply();
+
+    expect(screen.queryByText('Cron expression must have 5 parts')).not.toBeInTheDocument();
+  });
+
+  it('drops the error of the cron typed in advanced mode when going back to a valid simple one', () => {
+    renderModal({ isOpen: true, schedule: makeSchedule() });
+    click('Advanced');
+    fireEvent.change(cronInput(), { target: { value: '0 3 *' } });
+    click('Save');
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+
+    click('Simple');
+
+    expect(screen.queryByText('Cron expression must have 5 parts')).not.toBeInTheDocument();
   });
 
   it('stays open and shows the error when the save fails', async () => {
