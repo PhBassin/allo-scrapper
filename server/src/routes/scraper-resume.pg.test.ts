@@ -77,8 +77,11 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dropTestDatabase(admin, databaseName, [db, client]);
-    await admin?.end();
+    try {
+      await dropTestDatabase(admin, databaseName, [db, client]);
+    } finally {
+      await admin?.end();
+    }
   });
 
   beforeEach(async () => {

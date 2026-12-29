@@ -51,8 +51,11 @@ describe.skipIf(!databaseUrl)('e2e seed (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dropTestDatabase(admin, databaseName, [db]);
-    await admin?.end();
+    try {
+      await dropTestDatabase(admin, databaseName, [db]);
+    } finally {
+      await admin?.end();
+    }
   });
 
   /** Every seeded row, without what differs between two runs (password salt, serial timestamps). */
