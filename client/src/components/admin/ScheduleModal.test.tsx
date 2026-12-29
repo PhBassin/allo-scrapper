@@ -258,6 +258,42 @@ describe('ScheduleModal', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it('says in simple mode why an opened schedule with an invalid cron is not saved', () => {
+    const { onSave, update } = renderModal({ isOpen: true, schedule: makeSchedule() });
+    update({ isOpen: true, schedule: makeSchedule({ id: 2, cron_expression: '0 0 3 * * *' }) });
+
+    click('Save');
+
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+    expect(screen.getByText('0 0 3 * * *')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { fix: 'a preset is chosen', apply: () => click('Every 6 hours') },
+    { fix: 'a simple control changes', apply: () => selectOption('Weekly', 'daily') },
+  ])('drops the cron error of the simple mode once $fix', ({ apply }) => {
+    renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 0 3 * * *' }) });
+    click('Save');
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+
+    apply();
+
+    expect(screen.queryByText('Cron expression must have 5 parts')).not.toBeInTheDocument();
+  });
+
+  it('drops the error of the cron typed in advanced mode when going back to a valid simple one', () => {
+    renderModal({ isOpen: true, schedule: makeSchedule() });
+    click('Advanced');
+    fireEvent.change(cronInput(), { target: { value: '0 3 *' } });
+    click('Save');
+    expect(screen.getByText('Cron expression must have 5 parts')).toBeInTheDocument();
+
+    click('Simple');
+
+    expect(screen.queryByText('Cron expression must have 5 parts')).not.toBeInTheDocument();
+  });
+
   it('stays open and shows the error when the save fails', async () => {
     const { onSave, onClose } = renderModal({ isOpen: true, schedule: makeSchedule() });
     onSave.mockRejectedValue(new Error('Name already used'));
