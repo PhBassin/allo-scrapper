@@ -394,6 +394,62 @@ describe('TheatersPage - refused per-theater scrape', () => {
     expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
     expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
   });
+
+  it('clears the errors of the rows when all theaters are scraped', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(new ApiError('HTTP 500', 500));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    fireEvent.click(screen.getByTestId('scrape-theater-C0002'));
+    await waitFor(() => expect(screen.getAllByText(DEFAULT_ERROR)).toHaveLength(2));
+    fireEvent.click(screen.getByTestId('scrape-all-button'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
+  it('keeps the button of a pending row disabled when all theaters are scraped', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockReturnValue(new Promise(() => {}));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    fireEvent.click(screen.getByTestId('scrape-all-button'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('scrape-theater-C0153')).toBeDisabled();
+  });
+
+  describe('when the search hides the row during the request', () => {
+    const search = (value: string) =>
+      fireEvent.change(screen.getByTestId('theater-search-input'), { target: { value } });
+
+    let refuse!: (error: Error) => void;
+
+    beforeEach(async () => {
+      vi.mocked(clientApi.triggerTheaterScrape).mockReturnValue(
+        new Promise((_, reject) => { refuse = reject; })
+      );
+      renderWithAuth(<TheatersPage />);
+      fireEvent.click(await findScrapeButton('C0153'));
+      search('Wepler');
+      expect(screen.queryByTestId('scrape-theater-C0153')).not.toBeInTheDocument();
+    });
+
+    it('shows a refusal received meanwhile once the row is back', async () => {
+      await act(async () => refuse(new ApiError('HTTP 500', 500)));
+      search('');
+
+      expect(within(getRow('C0153')).getByText(DEFAULT_ERROR)).toBeInTheDocument();
+      expect(screen.getByTestId('scrape-theater-C0153')).toBeEnabled();
+    });
+
+    it('keeps the button disabled when the row is back before the answer', () => {
+      search('');
+
+      expect(screen.getByTestId('scrape-theater-C0153')).toBeDisabled();
+      expect(screen.getByTestId('scrape-theater-C0002')).toBeEnabled();
+    });
+  });
 });
 
 describe('TheatersPage - Scraping buttons not on public pages', () => {

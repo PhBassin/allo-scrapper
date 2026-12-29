@@ -8,7 +8,7 @@ import DeleteTheaterDialog from '../../components/admin/DeleteTheaterDialog';
 import ScrapeProgress from '../../components/ScrapeProgress';
 import { AuthContext } from '../../contexts/AuthContext';
 import { useTheatersCrud } from '../../hooks/useTheatersCrud';
-import { useScrapeTracking } from '../../hooks/useScrapeTracking';
+import { useScrapeTracking, type SingleScrapes } from '../../hooks/useScrapeTracking';
 import { TheatersToolbar } from '../../components/admin/TheatersToolbar';
 import { TheatersTable } from '../../components/admin/TheatersTable';
 import { TheatersMessages } from '../../components/admin/TheatersMessages';
@@ -71,6 +71,7 @@ const TheatersPage: React.FC = () => {
         canScrapeSingle={canScrapeSingle}
         canUpdate={canUpdate}
         canDelete={canDelete}
+        singleScrapes={scrape.singleScrapes}
         onScrapeSingle={scrape.triggerSingle}
         onEdit={crud.openEditModal}
         onDelete={crud.openDeleteDialog}
@@ -141,7 +142,8 @@ interface TheaterListProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  onScrapeSingle: (theaterId: string) => Promise<string | null>;
+  singleScrapes: SingleScrapes;
+  onScrapeSingle: (theaterId: string) => Promise<void>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }
@@ -152,6 +154,7 @@ function TheaterList({
   canScrapeSingle,
   canUpdate,
   canDelete,
+  singleScrapes,
   onScrapeSingle,
   onEdit,
   onDelete,
@@ -171,6 +174,7 @@ function TheaterList({
       canScrapeSingle={canScrapeSingle}
       canUpdate={canUpdate}
       canDelete={canDelete}
+      singleScrapes={singleScrapes}
       onScrapeSingle={onScrapeSingle}
       onEdit={onEdit}
       onDelete={onDelete}

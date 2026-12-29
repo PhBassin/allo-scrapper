@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import type { SingleScrapes, SingleScrapeState } from '../../hooks/useScrapeTracking.js';
 import type { Theater } from '../../types';
 import LinkButton from '../ui/LinkButton';
 import { AdminTable, type AdminTableColumn } from './AdminTable.js';
@@ -8,8 +8,8 @@ interface TheatersTableProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  /** Resolves to the message to show in the row when the scrape is refused, else to `null`. */
-  onScrapeSingle: (theaterId: string) => Promise<string | null>;
+  singleScrapes: SingleScrapes;
+  onScrapeSingle: (theaterId: string) => Promise<void>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }
@@ -26,6 +26,7 @@ export function TheatersTable({
   canScrapeSingle,
   canUpdate,
   canDelete,
+  singleScrapes,
   onScrapeSingle,
   onEdit,
   onDelete,
@@ -39,6 +40,7 @@ export function TheatersTable({
           canScrapeSingle={canScrapeSingle}
           canUpdate={canUpdate}
           canDelete={canDelete}
+          singleScrape={singleScrapes[theater.id]}
           onScrapeSingle={onScrapeSingle}
           onEdit={onEdit}
           onDelete={onDelete}
@@ -53,8 +55,8 @@ interface TheaterRowProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  /** Resolves to the message to show in the row when the scrape is refused, else to `null`. */
-  onScrapeSingle: (theaterId: string) => Promise<string | null>;
+  singleScrape?: SingleScrapeState;
+  onScrapeSingle: (theaterId: string) => Promise<void>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }
@@ -64,20 +66,11 @@ function TheaterRow({
   canScrapeSingle,
   canUpdate,
   canDelete,
+  singleScrape,
   onScrapeSingle,
   onEdit,
   onDelete,
 }: TheaterRowProps) {
-  const [isTriggering, setIsTriggering] = useState(false);
-  const [scrapeError, setScrapeError] = useState<string | null>(null);
-
-  const handleScrape = async () => {
-    setIsTriggering(true);
-    setScrapeError(null);
-    setScrapeError(await onScrapeSingle(theater.id));
-    setIsTriggering(false);
-  };
-
   return (
     <tr className="hover:bg-gray-50">
       <td className="px-6 py-4 whitespace-nowrap">
@@ -94,8 +87,8 @@ function TheaterRow({
           {canScrapeSingle && (
             <LinkButton
               variant="success"
-              onClick={handleScrape}
-              disabled={isTriggering}
+              onClick={() => { onScrapeSingle(theater.id); }}
+              disabled={singleScrape?.isPending}
               data-testid={`scrape-theater-${theater.id}`}
             >
               Scraper
@@ -119,9 +112,9 @@ function TheaterRow({
             </LinkButton>
           )}
         </div>
-        {scrapeError && (
+        {singleScrape?.error && (
           <p className="mt-1 ml-auto max-w-xs whitespace-normal break-words text-red-600">
-            {scrapeError}
+            {singleScrape.error}
           </p>
         )}
       </td>
