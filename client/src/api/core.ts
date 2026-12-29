@@ -5,6 +5,7 @@ const REFRESH_TIMEOUT_MS = 10000;
 const REFRESH_LOCK_NAME = 'auth-refresh';
 const REFRESH_RACE_CODE = 'REFRESH_RACE';
 const INVALID_CREDENTIALS_CODE = 'INVALID_CREDENTIALS';
+const ERROR_BODY_TIMEOUT_MS = 3000;
 const RACE_SETTLE_TIMEOUT_MS = 3000;
 const RACE_SETTLE_POLL_MS = 50;
 
@@ -23,13 +24,23 @@ function getCsrfToken(): string | null {
   return match ? match[1] : null;
 }
 
-/** Whether the JSON body carries this error `code`. The body stays readable. */
+/**
+ * Whether the JSON body carries this error `code`. The body stays readable.
+ * A body that has not arrived within the time limit counts as having no code,
+ * so that a stalled connection cannot hold back the refresh.
+ */
 async function hasErrorCode(response: Response, code: string): Promise<boolean> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeLimit = new Promise<undefined>((resolve) => {
+    timeoutId = setTimeout(() => resolve(undefined), ERROR_BODY_TIMEOUT_MS);
+  });
   try {
-    const data = await response.clone().json();
+    const data = await Promise.race([response.clone().json(), timeLimit]);
     return data?.code === code;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

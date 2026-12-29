@@ -701,6 +701,76 @@ describe('apiClient', () => {
       expect(calls.map((c) => c.url)).toEqual(['/api/auth/change-password', '/api/auth/refresh']);
       expect(listener).toHaveBeenCalledTimes(1);
     });
+
+    describe('when the body of the 401 never arrives', () => {
+      let failBody: (reason: unknown) => void;
+
+      /** A first 401 with headers only, then a renewed session. As in a browser, aborting the request fails its body. */
+      function stubStalled401() {
+        let refreshed = false;
+        const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(input) === '/api/auth/refresh') {
+            refreshed = true;
+            return new Response(JSON.stringify({ success: true }), { status: 200 });
+          }
+          if (refreshed) return new Response(null, { status: 204 });
+          const stalled = new ReadableStream({
+            start: (stream) => {
+              failBody = (reason) => stream.error(reason);
+            },
+          });
+          init?.signal?.addEventListener('abort', () => failBody(init.signal?.reason));
+          return new Response(stalled, { status: 401, headers: { 'content-type': 'application/json' } });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return () => fetchMock.mock.calls.map(([url]) => url);
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('gives up reading it after 3 s and refreshes the session', async () => {
+        const fetchedUrls = stubStalled401();
+        const succeeded = vi.fn();
+        void apiClient.get('/protected').then(succeeded);
+
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(fetchedUrls()).toEqual(['/api/protected']);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await vi.waitFor(() => expect(succeeded).toHaveBeenCalledTimes(1));
+        expect(fetchedUrls()).toEqual(['/api/protected', '/api/auth/refresh', '/api/protected']);
+        expect(listener).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+
+        // The connection drops at last: nobody waits for that body any more, and
+        // Vitest fails the run on an unhandled rejection.
+        failBody(new TypeError('terminated'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      it('stops at once, without a refresh, when the request is aborted meanwhile', async () => {
+        const fetchedUrls = stubStalled401();
+        const controller = new AbortController();
+        const failed = vi.fn();
+        apiClient.get('/protected', undefined, { signal: controller.signal }).catch(failed);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(failed).not.toHaveBeenCalled();
+
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: 'ApiError', status: 0 }));
+        expect(fetchedUrls()).toEqual(['/api/protected']);
+        expect(listener).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
   });
 
   it('wraps network errors as ApiError with status 0', async () => {
