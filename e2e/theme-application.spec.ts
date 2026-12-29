@@ -8,12 +8,12 @@ const DEFAULT_FOOTER_TEXT = 'Données fournies par le site source';
 const siteLink = (page: Page) => page.getByRole('banner').getByRole('link').first();
 const footer = (page: Page) => page.getByRole('contentinfo');
 
-/** The theme variables, in lower case: the build may change the case of the colors. */
-function themeColors(page: Page) {
+/** The brand colors the page styles use, in lower case: the build may change their case. */
+function brandColors(page: Page) {
   return page.evaluate(() => {
     const styles = getComputedStyle(document.documentElement);
-    const color = (name: string) => styles.getPropertyValue(`--theme-color-${name}`).trim().toLowerCase();
-    return { primary: color('primary'), secondary: color('secondary'), accent: color('accent') };
+    const color = (name: string) => styles.getPropertyValue(`--color-${name}`).trim().toLowerCase();
+    return { primary: color('primary'), secondary: color('secondary') };
   });
 }
 
@@ -130,12 +130,18 @@ test.describe('White-Label Theme Application', () => {
   });
 
   test.describe('Theme colors', () => {
-    test('should define the theme colors', async ({ page }) => {
-      await page.goto('/');
+    // As a visitor: a browser that already has theme.css keeps it for an hour
+    test('should apply custom colors from settings', async ({ page, request }) => {
+      const admin = await adminApi(request);
+      await admin.updateSettings({ color_primary: '#123456', color_secondary: '#654321' });
 
-      const { primary, secondary, accent } = await themeColors(page);
-      for (const color of [primary, secondary, accent]) {
-        expect(color).toMatch(/^#[0-9a-f]{3,8}$/);
+      try {
+        await page.goto('/');
+
+        await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(101, 67, 33)');
+        await expect(page.getByRole('link', { name: 'Connexion' })).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+      } finally {
+        await admin.resetSettings();
       }
     });
 
@@ -147,7 +153,7 @@ test.describe('White-Label Theme Application', () => {
 
       // The page still renders, with the defaults of client/src/index.css
       await expect(siteLink(page)).toBeVisible();
-      expect(await themeColors(page)).toMatchObject({ primary: '#fecc00', secondary: '#1f2937' });
+      expect(await brandColors(page)).toEqual({ primary: '#fecc00', secondary: '#1f2937' });
     });
   });
 });

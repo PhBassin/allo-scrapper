@@ -66,6 +66,9 @@ export async function adminApi(request: APIRequestContext) {
       const user = users.find((candidate) => candidate.username === username);
       if (user) await this.deleteUser(user.id);
     },
+    async updateSettings(settings: Record<string, string>): Promise<void> {
+      expect((await request.put('/api/settings', { headers, data: settings })).ok()).toBeTruthy();
+    },
     async resetSettings(): Promise<void> {
       expect((await request.post('/api/settings/reset', { headers })).ok()).toBeTruthy();
     },
