@@ -448,6 +448,42 @@ describe('UsersPage', () => {
       expect(await screen.findByTestId('delete-user-1')).toBeInTheDocument();
       expect(screen.queryByText('user1')).not.toBeInTheDocument();
     });
+
+    it.each([
+      [403, 'Cannot delete the last admin user'],
+      [404, 'User not found'],
+      [500, 'Internal server error'],
+    ])('should keep the dialog open with the server message on a %i: %s', async (status, message) => {
+      stubServer(() => jsonResponse(status, { success: false, error: message }));
+      renderWithAuth(<UsersPage />);
+
+      await confirmDeletionOfUser1();
+
+      const dialog = screen.getByTestId('dialog-backdrop');
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+      expect(screen.getByTestId('delete-user-2')).toBeInTheDocument();
+    });
+
+    it('should delete the user on a second try after a server error', async () => {
+      const answers = [
+        jsonResponse(500, { success: false, error: 'Internal server error' }),
+        new Response(null, { status: 204 }),
+      ];
+      stubServer(() => answers.shift()!);
+      renderWithAuth(<UsersPage />);
+
+      await confirmDeletionOfUser1();
+      const dialog = screen.getByTestId('dialog-backdrop');
+      await within(dialog).findByText('Internal server error');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('dialog-backdrop')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByTestId('delete-user-1')).toBeInTheDocument();
+      expect(screen.queryByText('user1')).not.toBeInTheDocument();
+    });
   });
 
   describe('Error Handling', () => {
