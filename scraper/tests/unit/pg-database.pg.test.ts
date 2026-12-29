@@ -22,19 +22,21 @@ describe.skipIf(!databaseUrl)('drop of a test database (PostgreSQL)', () => {
   let database: TestDatabase;
 
   beforeEach(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
+    const connection = new pg.Client({ connectionString: databaseUrl });
+    await connection.connect();
+    admin = connection;
     database = await createMigratedDatabase(databaseUrl!, 'test_scraper_drop');
-  });
+  }, 60_000);
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await admin.end();
+    if (database) await admin.query(`DROP DATABASE IF EXISTS ${databaseName()} WITH (FORCE)`);
+    await admin?.end();
   });
 
+  const databaseName = () => new URL(database.url).pathname.slice(1);
   const databaseExists = async () => {
-    const name = new URL(database.url).pathname.slice(1);
-    return (await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])).rows.length > 0;
+    return (await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [databaseName()])).rows.length > 0;
   };
 
   /** Makes the queries `shouldFail` selects fail, and gives the client that ran the last of them. */
@@ -92,5 +94,8 @@ describe.skipIf(!databaseUrl)('drop of a test database (PostgreSQL)', () => {
     await expect(createMigratedDatabase(databaseUrl!, 'test_scraper_setup')).rejects.toThrow(
       /refused on test_scraper_setup.*refused on (?!test_scraper_setup)/
     );
+
+    vi.restoreAllMocks();
+    await database.drop();
   });
 });
