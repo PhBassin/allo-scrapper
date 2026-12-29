@@ -164,6 +164,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
     }
   };
 
+  // Once a save was refused, follow the current cron: a preset, a simple control
+  // or a change of mode can make it valid.
+  const shownCronError = errors.cron && validateCron(cronExpression);
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
       <div className="flex min-h-screen items-center justify-center p-4">
@@ -188,7 +192,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
               onToggleWeekday={toggleWeekday}
               onMonthDayChange={(monthDay) => updateSimple({ monthDay })}
               onPresetClick={loadCron}
-              cronError={errors.cron}
+              cronError={shownCronError}
               disabled={isSubmitting}
             />
 
@@ -270,7 +274,7 @@ interface ScheduleEditorProps {
   onToggleWeekday: (day: number) => void;
   onMonthDayChange: (day: number) => void;
   onPresetClick: (cron: string) => void;
-  cronError?: string;
+  cronError?: string | null;
   disabled: boolean;
 }
 
@@ -312,10 +316,11 @@ function ScheduleEditor({
         <AdvancedEditor
           cronExpression={cronExpression}
           onCronChange={onCronChange}
-          cronError={cronError}
+          hasError={!!cronError}
           disabled={disabled}
         />
       )}
+      {cronError && <p className="text-red-500 text-sm mt-1">{cronError}</p>}
     </div>
   );
 }
@@ -516,22 +521,21 @@ function CronPreview({ cronExpression }: { cronExpression: string }) {
 interface AdvancedEditorProps {
   cronExpression: string;
   onCronChange: (value: string) => void;
-  cronError?: string;
+  hasError: boolean;
   disabled: boolean;
 }
 
-function AdvancedEditor({ cronExpression, onCronChange, cronError, disabled }: AdvancedEditorProps) {
+function AdvancedEditor({ cronExpression, onCronChange, hasError, disabled }: AdvancedEditorProps) {
   return (
     <div>
       <input
         type="text"
         value={cronExpression}
         onChange={(e) => onCronChange(e.target.value)}
-        className={`w-full px-3 py-2 border rounded-md font-mono text-sm ${cronError ? 'border-red-500' : 'border-gray-300'}`}
+        className={`w-full px-3 py-2 border rounded-md font-mono text-sm ${hasError ? 'border-red-500' : 'border-gray-300'}`}
         placeholder="0 3 * * 3"
         disabled={disabled}
       />
-      {cronError && <p className="text-red-500 text-sm mt-1">{cronError}</p>}
       <p className="text-xs text-gray-500 mt-1">
         Format: minute hour day month weekday (0-7, 0 and 7 = Sunday)
       </p>
