@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { loginAsAdmin } from './helpers/auth';
 
 /**
  * The state `npm run e2e:stack:up` promises to every other spec: the data of
@@ -17,11 +18,7 @@ test.describe('Seeded data', () => {
   });
 
   test('admin / admin logs in and sees scrape reports', async ({ page }) => {
-    await page.goto('/login');
-    await page.fill('#username', 'admin');
-    await page.fill('#password', 'admin');
-    await page.click('button[type="submit"]');
-    await expect(page.getByTestId('user-menu-button')).toBeVisible();
+    await loginAsAdmin(page);
 
     await page.goto('/admin?tab=rapports');
 
