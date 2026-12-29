@@ -15,7 +15,7 @@ import pg from 'pg';
 import type { DB } from '../db/index.js';
 import type { ScrapeReport } from '../db/report-queries.js';
 import type { ScrapeAttempt } from '../db/scrape-attempt-queries.js';
-import { dropTestDatabase } from '../test-utils/pg-database.js';
+import { connectClient, dropTestDatabase } from '../test-utils/pg-database.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 const publishJob = vi.fn();
@@ -51,8 +51,7 @@ describe.skipIf(!databaseUrl)('resume chain (PostgreSQL)', () => {
   let app: Express;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
+    admin = await connectClient(databaseUrl!);
     await admin.query(`CREATE DATABASE ${databaseName}`);
     const url = new URL(databaseUrl!);
     url.pathname = `/${databaseName}`;

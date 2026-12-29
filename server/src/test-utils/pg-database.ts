@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type pg from 'pg';
+import pg from 'pg';
 
 /** What a test opened on its database: a client, or the server's `db` and its pool. */
 interface Closable {
@@ -7,6 +7,13 @@ interface Closable {
 }
 
 const POLL_INTERVAL_MS = 10;
+
+/** Resolves once connected: a query on a client that failed to connect would wait forever. */
+export async function connectClient(connectionString: string): Promise<pg.Client> {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  return client;
+}
 
 /** Waits until nobody is connected to the database, and returns how many still are at the deadline. */
 async function waitForDisconnection(admin: pg.Client, databaseName: string, timeoutMs: number): Promise<number> {
