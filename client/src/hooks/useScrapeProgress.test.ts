@@ -121,5 +121,16 @@ describe('useScrapeProgress', () => {
       expect(result.current.isConnected).toBe(false);
       expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
     });
+
+    it('should drop the events of the previous run when a new one starts', () => {
+      const secondStart = { type: 'started', total_theaters: 5, total_dates: 1 };
+      const { result } = renderHook(() => useScrapeProgress());
+
+      emit({ type: 'started', total_theaters: 1, total_dates: 1 }, { type: 'completed', summary: {} });
+      emit(secondStart);
+
+      expect(result.current.events).toEqual([secondStart]);
+      expect(result.current.latestEvent).toEqual(secondStart);
+    });
   });
 });

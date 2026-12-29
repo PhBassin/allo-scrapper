@@ -29,7 +29,8 @@ export function useScrapeProgress(onComplete?: (success: boolean) => void) {
       (event: ProgressEvent) => {
         setState((prev) => ({
           ...prev,
-          events: [...prev.events, event],
+          // `started` opens a new run, or a replay of the current one by the server
+          events: event.type === 'started' ? [event] : [...prev.events, event],
           latestEvent: event,
           isConnected: true,
           error: undefined,

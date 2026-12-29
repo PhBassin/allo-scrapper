@@ -101,4 +101,31 @@ describe('ScrapeProgress counters', () => {
 
     expectCounters('2 / 3', '1 / 2');
   });
+
+  it('starts again from zero when a new run starts in the same panel', () => {
+    emit(started(3), movieStarted(1), movieCompleted(1), theaterCompleted('A'), completed(3));
+    emit(started(5), theaterCompleted('A'));
+    waitForAllDelays();
+
+    expect(screen.getByText('Scraping en cours')).toBeInTheDocument();
+    expectCounters('1 / 5', '0 / 0');
+  });
+
+  it('does not count twice the events replayed by the server on reconnection', () => {
+    const run = [started(3), movieStarted(1), movieCompleted(1), theaterCompleted('A')];
+    emit(...run);
+    emit(...run);
+
+    expectCounters('1 / 3', '1 / 1');
+  });
+
+  it('never goes back to the connecting state at the end of a run', () => {
+    emit(started(1), theaterCompleted('A'), completed(1));
+
+    for (let elapsed = 0; elapsed < AFTER_ALL_DELAYS_MS; elapsed += 100) {
+      act(() => vi.advanceTimersByTime(100));
+      expect(screen.queryByText('Connexion en cours...')).not.toBeInTheDocument();
+      expectCounters('1 / 1', '0 / 0');
+    }
+  });
 });
