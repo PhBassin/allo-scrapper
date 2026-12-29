@@ -52,6 +52,11 @@ async function waitForDisconnection(admin: pg.Client, name: string, timeoutMs: n
   }
 }
 
+function throwAll(errors: unknown[]): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, errors.map(String).join('; '));
+}
+
 /**
  * Creates a throwaway database holding the real schema: every file of
  * `migrations/`, in order. A database rather than a schema, because the
@@ -79,11 +84,15 @@ export async function createMigratedDatabase(serverUrl: string, prefix: string):
     for (const connection of [client, ...others]) {
       await connection.end().catch(() => undefined);
     }
-    const open = await waitForDisconnection(admin, name, timeoutMs);
+    // The database is dropped even when a step fails; every failure is then reported.
+    const errors: unknown[] = [];
+    const collect = (error: unknown) => { errors.push(error); };
+    const open = await waitForDisconnection(admin, name, timeoutMs).catch(collect);
+    if (open) errors.push(new Error(`${open} connection(s) still open on ${name} after ${timeoutMs} ms`));
     // WITH (FORCE) is the last resort for a connection that is still open.
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-    await admin.end();
-    if (open > 0) throw new Error(`${open} connection(s) still open on ${name} after ${timeoutMs} ms`);
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(collect);
+    await admin.end().catch(collect);
+    throwAll(errors);
   }
 
   try {
@@ -93,7 +102,7 @@ export async function createMigratedDatabase(serverUrl: string, prefix: string):
       await client.query(await fs.readFile(path.join(migrationsDir, file), 'utf8'));
     }
   } catch (error) {
-    await drop();
+    await drop().catch((cleanupError: unknown) => throwAll([error, cleanupError]));
     throw error;
   }
 

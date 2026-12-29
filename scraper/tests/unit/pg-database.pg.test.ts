@@ -4,7 +4,7 @@
  * Runs only when SCRAPER_TEST_DATABASE_URL points at a server where the test may
  * create and drop databases.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import pg from 'pg';
 import { createMigratedDatabase, type TestDatabase } from '../_helpers/pg-database.js';
 
@@ -28,6 +28,7 @@ describe.skipIf(!databaseUrl)('drop of a test database (PostgreSQL)', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await admin.end();
   });
 
@@ -35,6 +36,18 @@ describe.skipIf(!databaseUrl)('drop of a test database (PostgreSQL)', () => {
     const name = new URL(database.url).pathname.slice(1);
     return (await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])).rows.length > 0;
   };
+
+  /** Makes the queries `shouldFail` selects fail, and gives the client that ran the last of them. */
+  function failQueries(shouldFail: (client: pg.Client, text: string) => boolean) {
+    const failed: { client?: pg.Client } = {};
+    const query = pg.Client.prototype.query as (...args: any[]) => any;
+    vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (this: pg.Client, ...args: any[]) {
+      if (!shouldFail(this, args[0])) return query.apply(this, args);
+      failed.client = this;
+      return Promise.reject(new Error(`refused on ${this.database}`));
+    } as any);
+    return failed;
+  }
 
   it('waits for the connections of a pool to be closed', async () => {
     const poolErrors: Error[] = [];
@@ -61,5 +74,23 @@ describe.skipIf(!databaseUrl)('drop of a test database (PostgreSQL)', () => {
 
     expect(await databaseExists()).toBe(false);
     expect(await terminated).toMatchObject({ code: '57P01' });
+  });
+
+  it('drops the database and closes its own connection when the wait fails', async () => {
+    const failed = failQueries((_client, text) => text.includes('pg_stat_activity'));
+    const end = vi.spyOn(pg.Client.prototype, 'end');
+
+    await expect(database.drop()).rejects.toThrow('refused on');
+
+    expect(await databaseExists()).toBe(false);
+    expect(end.mock.contexts).toContain(failed.client);
+  });
+
+  it('keeps the error of the setup when the cleanup fails too', async () => {
+    failQueries((client, text) => client.database!.startsWith('test_scraper_setup') || text.includes('pg_stat_activity'));
+
+    await expect(createMigratedDatabase(databaseUrl!, 'test_scraper_setup')).rejects.toThrow(
+      /refused on test_scraper_setup.*refused on (?!test_scraper_setup)/
+    );
   });
 });
