@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import MovieSearchBar from './MovieSearchBar';
 import type { Movie } from '../types';
 
@@ -183,5 +183,105 @@ describe('MovieSearchBar — inline filter mode', () => {
 
     expect(input.value).toBe('');
     expect(screen.queryByTestId('search-results')).not.toBeInTheDocument();
+  });
+});
+
+describe('MovieSearchBar — Enter key', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function CurrentPath() {
+    return <div data-testid="current-path">{useLocation().pathname}</div>;
+  }
+
+  const expectPath = (path: string) =>
+    expect(screen.getByTestId('current-path')).toHaveTextContent(new RegExp(`^${path}$`));
+
+  /** Types "In" and waits for the two results. */
+  const searchTwoMovies = async () => {
+    (searchMovies as any).mockResolvedValue([makeMovie(11, 'Inception'), makeMovie(22, 'Interstellar')]);
+    render(
+      <MemoryRouter>
+        <MovieSearchBar />
+        <CurrentPath />
+      </MemoryRouter>
+    );
+    const input = screen.getByTestId('search-input');
+    await userEvent.type(input, 'In');
+    await screen.findByTestId('search-results');
+    return input;
+  };
+
+  it.each([
+    ['first', '{ArrowDown}', '/movie/11'],
+    ['second', '{ArrowDown}{ArrowDown}', '/movie/22'],
+  ])('opens the %s result when it is selected, and clears the search', async (_position, arrows, path) => {
+    const input = await searchTwoMovies();
+
+    await userEvent.type(input, `${arrows}{Enter}`);
+
+    expectPath(path);
+    expect(input).toHaveValue('');
+    expect(screen.queryByTestId('search-results')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['nothing was selected', ''],
+    ['the selection was removed', '{ArrowDown}{ArrowUp}'],
+    ['the list was closed', '{ArrowDown}{Escape}'],
+  ])('does not navigate when %s', async (_reason, keys) => {
+    const input = await searchTwoMovies();
+
+    await userEvent.type(input, `${keys}{Enter}`);
+
+    expectPath('/');
+    expect(input).toHaveValue('In');
+  });
+
+  it('does not navigate when the input was emptied', async () => {
+    const input = await searchTwoMovies();
+    await userEvent.type(input, '{ArrowDown}');
+    await userEvent.clear(input);
+
+    await userEvent.type(input, '{Enter}');
+
+    expectPath('/');
+  });
+
+  it('does not navigate when the search found nothing', async () => {
+    const input = await searchTwoMovies();
+    (searchMovies as any).mockResolvedValue([]);
+    await userEvent.type(input, '{ArrowDown}zzz');
+    await screen.findByTestId('no-results');
+
+    await userEvent.type(input, '{Enter}');
+
+    expectPath('/');
+  });
+
+  it('does not navigate when the search failed', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const input = await searchTwoMovies();
+    (searchMovies as any).mockRejectedValue(new Error('network down'));
+    await userEvent.type(input, '{ArrowDown}c');
+    await screen.findByTestId('no-results');
+
+    await userEvent.type(input, '{Enter}');
+
+    expectPath('/');
+    consoleError.mockRestore();
+  });
+
+  it('ignores the previous selection while a new search hides the list', async () => {
+    const input = await searchTwoMovies();
+    (searchMovies as any).mockReturnValue(new Promise(() => {}));
+    await userEvent.type(input, '{ArrowDown}c');
+    expect(screen.queryByTestId('search-results')).not.toBeInTheDocument();
+
+    await userEvent.type(input, '{Enter}');
+
+    expectPath('/');
+    expect(input).toHaveValue('Inc');
   });
 });
