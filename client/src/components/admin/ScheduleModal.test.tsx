@@ -76,6 +76,21 @@ describe('ScheduleModal', () => {
     });
   });
 
+  // The simple controls cannot represent these crons. What happens to them is
+  // the existing behavior, not a goal: the second one loses its meaning.
+  it.each([
+    { cron: '0 3 * * 3-5', saved: '0 3 * * 3-5', case: 'keeps, as the controls do not change' },
+    { cron: '0 */6 * * *', saved: '0 0 * * *', case: 'rewrites from the controls, which change' },
+  ])('$case, the cron $cron saved without any edit', async ({ cron, saved }) => {
+    const { onSave, update } = renderModal({ isOpen: false, schedule: null });
+    update({ isOpen: true, schedule: makeSchedule({ cron_expression: cron }) });
+    expect(screen.getByText(saved)).toBeInTheDocument();
+
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: saved })));
+  });
+
   it('drops the unsaved input, the errors and the advanced mode when reopened', () => {
     const { update } = renderModal({ isOpen: true });
     click('Create');
