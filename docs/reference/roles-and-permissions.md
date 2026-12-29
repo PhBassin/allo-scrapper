@@ -350,7 +350,7 @@ Permissions are baked into the JWT when it is minted, but no re-login is needed 
 
 The access token lives in an httpOnly `access_token` cookie that the client never reads. Expiry is handled reactively and silently by `client/src/api/core.ts`:
 
-1. **On a 401**, the client calls `POST /api/auth/refresh` (refresh-token cookie), then retries the original request once.
+1. **On a 401**, the client calls `POST /api/auth/refresh` (refresh-token cookie), then retries the original request. A `401` with `code: "INVALID_CREDENTIALS"` (wrong password) is not an expiry: it is shown as an ordinary error.
 2. **Across tabs**, refreshes are serialized with the Web Locks API (lock `auth-refresh`): a tab that waited for the lock and sees a new `csrf_token` cookie knows another tab already refreshed, and just retries.
 3. **A lost race** (`401` with `code: "REFRESH_RACE"`: another request rotated the same refresh token first) is treated as a success: the winner's response carries the fresh cookies.
 4. **Only when the refresh itself fails** (refresh token expired or revoked) does the client dispatch `auth:unauthorized`, and the login page shows "Votre session a expiré. Veuillez vous reconnecter."

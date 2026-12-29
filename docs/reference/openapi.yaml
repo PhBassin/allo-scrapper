@@ -1363,7 +1363,7 @@ components:
           description: Only on some errors
         code:
           type: string
-          description: Only on a refresh race, see /auth/refresh
+          description: 'Only on some 401 errors: `REFRESH_RACE` on a refresh race, see /auth/refresh; `INVALID_CREDENTIALS` on a wrong password, see /auth/login and /auth/change-password'
           example: REFRESH_RACE
 
   responses:
@@ -1482,6 +1482,7 @@ paths:
               example:
                 success: false
                 error: Invalid credentials
+                code: INVALID_CREDENTIALS
         '403':
           $ref: '#/components/responses/OriginError'
         '429':
@@ -1681,7 +1682,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Not logged in, or current password incorrect
+          description: 'Not logged in, or current password incorrect. Only the second has the code `INVALID_CREDENTIALS`: the session stays open.'
           content:
             application/json:
               schema:
@@ -1689,6 +1690,7 @@ paths:
               example:
                 success: false
                 error: Current password is incorrect
+                code: INVALID_CREDENTIALS
         '403':
           description: Origin not allowed, or CSRF token missing or invalid
           content:

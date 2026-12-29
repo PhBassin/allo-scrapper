@@ -84,7 +84,7 @@ POST /api/auth/login
 
 `permissions` lists every permission of the user's role (see [Roles API](./roles.md)).
 
-**Errors:** `400 Username and password are required` · `400 Username must be a string` · `401 Invalid credentials` · `429`, with `Retry-After` unless it comes from `authLimiter`. An unknown username gets the same answers as an existing one.
+**Errors:** `400 Username and password are required` · `400 Username must be a string` · `401 Invalid credentials` (`code: "INVALID_CREDENTIALS"`) · `429`, with `Retry-After` unless it comes from `authLimiter`. An unknown username gets the same answers as an existing one.
 
 A password longer than 4096 characters (UTF-16 code units) is answered with the same `401 Invalid credentials`, without being checked (see [password requirements](./users.md#password-requirements)). The current password of a [password change](#change-password) has the same bound.
 
@@ -98,7 +98,7 @@ POST /api/auth/refresh
 
 Uses the `refresh_token` cookie to issue a new access token. The refresh token is **rotated**: the old one is revoked and a new one is set. A new `csrf_token` is set too. Permissions are re-read from the database, so a role change takes effect here. No CSRF header needed.
 
-The web client calls this automatically when a request returns `401`, then retries the request once.
+The web client calls this automatically when a request returns `401`, then retries the request. It does not for a `401` with `code: "INVALID_CREDENTIALS"`: the password is wrong, the session is not in question.
 
 **Success (200 OK):** same body as login (`{ token, user }`) and the same three cookies.
 
@@ -164,7 +164,7 @@ The new password must meet the [password requirements](./users.md#password-requi
 
 **Success (200 OK):** `{ "success": true, "data": { "message": "Password changed successfully" } }`
 
-**Errors:** `400` missing fields or weak password · `401 Current password is incorrect` or no session · `403` missing CSRF token · `429`
+**Errors:** `400` missing fields or weak password · `401 Current password is incorrect` (`code: "INVALID_CREDENTIALS"`, the session stays open) · `401` without that code: no valid session · `403` missing CSRF token · `429`
 
 ```bash
 curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/auth/change-password \
@@ -195,6 +195,8 @@ All errors share this format:
   "error": "Error message description"
 }
 ```
+
+Two `401` errors also have a stable `code`, to test instead of the message: `INVALID_CREDENTIALS` (wrong password, on login and password change) and `REFRESH_RACE` (see [Refresh Session](#refresh-session)).
 
 | Status | Error message | Cause |
 |--------|---------------|-------|
