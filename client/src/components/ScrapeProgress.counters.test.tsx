@@ -1,11 +1,11 @@
 import { act, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import ScrapeProgress from './ScrapeProgress';
-import { subscribeToProgress } from '../api/client';
-import type { ProgressEvent } from '../types';
+import ScrapeProgress from './ScrapeProgress.js';
+import { subscribeToProgress } from '../api/client.js';
+import type { ProgressEvent } from '../types/index.js';
 
 // Runs the real useScrapeProgress hook: only the SSE subscription is mocked
-vi.mock('../api/client', () => ({
+vi.mock('../api/client.js', () => ({
   subscribeToProgress: vi.fn(),
 }));
 
