@@ -29,7 +29,7 @@ async function waitForDisconnection(admin: pg.Client, databaseName: string, time
  * closed: dropping the database earlier would terminate them, an error the pool
  * emits and nothing handles.
  *
- * The database is dropped even when the cleanup fails; the failure is then thrown.
+ * The database is dropped even when the cleanup fails; every failure is then reported.
  */
 export async function dropTestDatabase(
   admin: pg.Client,
@@ -48,5 +48,6 @@ export async function dropTestDatabase(
   // WITH (FORCE) is the last resort for a connection that is still open.
   await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`).catch(collect);
 
-  if (errors.length > 0) throw errors[0];
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, errors.map(String).join('; '));
 }

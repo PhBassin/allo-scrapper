@@ -87,4 +87,18 @@ describe.skipIf(!databaseUrl)('dropTestDatabase (PostgreSQL)', () => {
 
     expect(await databaseExists()).toBe(false);
   });
+
+  it('reports the database left behind along with the connection still open', async () => {
+    // PostgreSQL refuses to drop the database this connection is on.
+    const inside = new pg.Client({ connectionString });
+    await inside.connect();
+
+    try {
+      await expect(dropTestDatabase(inside, databaseName, [], 50)).rejects.toThrow(
+        /still open.*cannot drop the currently open database/
+      );
+    } finally {
+      await inside.end();
+    }
+  });
 });
