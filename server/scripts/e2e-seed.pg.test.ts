@@ -5,7 +5,7 @@
  * create and drop databases (see src/db/migrations.pg.test.ts).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import pg from 'pg';
+import type pg from 'pg';
 import type { DB } from '../src/db/index.js';
 import { getMoviesByDate, getWeeklyMovies, searchMovies } from '../src/db/movie-queries.js';
 import { getValidationConstraints } from '../src/db/rate-limit-queries.js';
@@ -13,6 +13,7 @@ import { getScrapeReports } from '../src/db/report-queries.js';
 import { getTheaterConfigs } from '../src/db/theater-queries.js';
 import { getUserByUsername } from '../src/db/user-queries.js';
 import { DEFAULT_CONFIG } from '../src/services/rate-limit-source.js';
+import { connectClient, dropTestDatabase } from '../src/test-utils/pg-database.js';
 import { comparePassword } from '../src/utils/password.js';
 import { seedE2e } from './e2e-seed.js';
 
@@ -33,8 +34,7 @@ describe.skipIf(!databaseUrl)('e2e seed (PostgreSQL)', () => {
   let db: DB;
 
   beforeAll(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
+    admin = await connectClient(databaseUrl!);
     await admin.query(`CREATE DATABASE ${databaseName}`);
     const url = new URL(databaseUrl!);
     url.pathname = `/${databaseName}`;
@@ -51,9 +51,11 @@ describe.skipIf(!databaseUrl)('e2e seed (PostgreSQL)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await db?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
-    await admin?.end();
+    try {
+      await dropTestDatabase(admin, databaseName, [db]);
+    } finally {
+      await admin?.end();
+    }
   });
 
   /** Every seeded row, without what differs between two runs (password salt, serial timestamps). */
