@@ -41,7 +41,7 @@ describe('MoviePage', () => {
       source_url: 'https://example.com/film/1',
       trailer_url: 'https://www.allocine.fr/video/player_gen_cmedia=1&cfilm=1.html',
       theaters: [],
-    } as any);
+    });
 
     renderPage('/movie/1');
 
@@ -60,7 +60,7 @@ describe('MoviePage', () => {
       actors: ['Acteur Test'],
       source_url: 'https://example.com/film/1',
       theaters: [],
-    } as any);
+    });
 
     renderPage('/movie/1');
 
