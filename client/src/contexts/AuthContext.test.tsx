@@ -515,6 +515,24 @@ describe('AuthContext', () => {
       });
     });
 
+    it('should keep the user when the stored user became corrupt during the check', async () => {
+      localStorage.setItem('user', JSON.stringify(adminUser));
+      const me = deferredFetch();
+      render(
+        <AuthProvider>
+          <ContextConsumer />
+        </AuthProvider>
+      );
+
+      localStorage.setItem('user', '{corrupt');
+      await act(async () => {
+        me.resolve(new Response(null, { status: 200 }));
+      });
+
+      expect(screen.getByTestId('isSessionLoading').textContent).toBe('false');
+      expect(screen.getByTestId('username').textContent).toBe('admin');
+    });
+
     it('should not report a pending session check when no user is stored', () => {
       render(
         <AuthProvider>
@@ -685,6 +703,8 @@ describe('AuthContext', () => {
       });
 
       expect(screen.getByTestId('auth').textContent).toBe('true');
+      // The Session check only validates a user stored by an earlier visit.
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('should clear auth after logout', async () => {
