@@ -641,6 +641,68 @@ describe('apiClient', () => {
     });
   });
 
+  describe('wrong password (INVALID_CREDENTIALS)', () => {
+    const body = { success: false, error: 'Current password is incorrect', code: 'INVALID_CREDENTIALS' };
+    const wrongPassword: MockResponse = { status: 401, body };
+    const expired: MockResponse = { status: 401, body: { success: false, error: 'Invalid or expired token.' } };
+    const renewed: MockResponse = { status: 200, body: { success: true } };
+    const listener = vi.fn();
+
+    // See `renewSession` above: start and end with an expiry not yet reported.
+    async function renewSession() {
+      mockFetchSequence([expired, renewed, { status: 200, body: {} }]);
+      await apiClient.get('/protected');
+    }
+
+    beforeEach(async () => {
+      await renewSession();
+      listener.mockClear();
+      window.addEventListener('auth:unauthorized', listener);
+    });
+
+    afterEach(async () => {
+      window.removeEventListener('auth:unauthorized', listener);
+      await renewSession();
+    });
+
+    it.each([
+      { name: 'at once', responses: [wrongPassword] },
+      { name: 'after a refresh', responses: [expired, renewed, wrongPassword] },
+      { name: 'after the last refresh', responses: [expired, renewed, expired, renewed, wrongPassword] },
+    ])('throws the server error without ending the session, when answered $name', async ({ responses }) => {
+      const { calls } = mockFetchSequence([...responses, { status: 500, body: { error: 'unexpected fetch' } }]);
+
+      await expect(apiClient.post('/auth/change-password', {})).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 401,
+        message: 'Current password is incorrect',
+        data: body,
+      });
+
+      expect(calls).toHaveLength(responses.length);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it.each<{ name: string; response: MockResponse }>([
+      { name: 'an empty body', response: { status: 401 } },
+      { name: 'a text body', response: { status: 401, body: 'Unauthorized', contentType: 'text/plain' } },
+      { name: 'invalid JSON', response: { status: 401, body: '{"code":"INVALID_CRED', contentType: 'application/json' } },
+      { name: 'a null JSON body', response: { status: 401, body: 'null', contentType: 'application/json' } },
+      { name: 'another code', response: { status: 401, body: { error: 'no', code: 'OTHER' } } },
+    ])('still handles a 401 with $name as an expired session', async ({ response }) => {
+      const { calls } = mockFetchSequence([response, { status: 401, body: { error: 'refresh failed' } }]);
+
+      await expect(apiClient.post('/auth/change-password', {})).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 401,
+        message: 'Unauthorized',
+      });
+
+      expect(calls.map((c) => c.url)).toEqual(['/api/auth/change-password', '/api/auth/refresh']);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('wraps network errors as ApiError with status 0', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new TypeError('Failed to fetch');

@@ -4,6 +4,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const REFRESH_TIMEOUT_MS = 10000;
 const REFRESH_LOCK_NAME = 'auth-refresh';
 const REFRESH_RACE_CODE = 'REFRESH_RACE';
+const INVALID_CREDENTIALS_CODE = 'INVALID_CREDENTIALS';
 const RACE_SETTLE_TIMEOUT_MS = 3000;
 const RACE_SETTLE_POLL_MS = 50;
 
@@ -22,19 +23,31 @@ function getCsrfToken(): string | null {
   return match ? match[1] : null;
 }
 
+/** Whether the JSON body carries this error `code`. The body stays readable. */
+async function hasErrorCode(response: Response, code: string): Promise<boolean> {
+  try {
+    const data = await response.clone().json();
+    return data?.code === code;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A 401 means "no valid session", unless the server says that a submitted
+ * password is wrong: that one is an ordinary error, which no refresh can fix.
+ */
+async function isSessionRefused(response: Response): Promise<boolean> {
+  return response.status === 401 && !(await hasErrorCode(response, INVALID_CREDENTIALS_CODE));
+}
+
 /**
  * A concurrent refresh (another tab, a retry) rotated the token first. The
  * server leaves our cookies alone in that case and the winner's response
  * carries the fresh ones.
  */
-async function isRefreshRace(response: Response): Promise<boolean> {
-  if (response.status !== 401) return false;
-  try {
-    const data = await response.json();
-    return data?.code === REFRESH_RACE_CODE;
-  } catch {
-    return false;
-  }
+function isRefreshRace(response: Response): Promise<boolean> {
+  return hasErrorCode(response, REFRESH_RACE_CODE);
 }
 
 /**
@@ -249,7 +262,7 @@ async function executeWithRefresh(
   let response = await fetch(url, config);
   let retried = false;
 
-  for (let attempt = 0; response.status === 401 && attempt < MAX_REFRESH_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < MAX_REFRESH_ATTEMPTS && (await isSessionRefused(response)); attempt++) {
     config.signal?.throwIfAborted();
     const outcome = await waitUnlessAborted(getRefreshedSession(csrfAtRequest), config.signal);
     if (outcome !== 'renewed') {
@@ -301,7 +314,7 @@ async function fetchClient<T>(
       throw new ApiError('Session refresh got no usable answer', 0);
     }
 
-    if (result.refreshFailure || response.status === 401) {
+    if (result.refreshFailure || (await isSessionRefused(response))) {
       if (!silentUnauthorized) dispatchUnauthorizedEvent();
       throw new ApiError('Unauthorized', 401);
     }
