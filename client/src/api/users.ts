@@ -118,9 +118,5 @@ export async function resetUserPassword(id: number, newPassword: string): Promis
  * @param id User ID
  */
 export async function deleteUser(id: number): Promise<void> {
-  const response = await apiClient.delete<ApiResponse<void>>(`/users/${id}`);
-
-  if (!response.success) {
-    throw new Error(response.error || 'Failed to delete user');
-  }
+  await apiClient.delete(`/users/${id}`);
 }
