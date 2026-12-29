@@ -169,6 +169,16 @@ describe('ScheduleModal', () => {
     expect(screen.getByText('15 7 * * *')).toBeInTheDocument();
   });
 
+  it('rebuilds from the controls a cron they cannot represent, as soon as one changes', async () => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 1-5' }) });
+
+    selectOption('00', '15');
+    expect(screen.getByText('15 3 * * 1')).toBeInTheDocument();
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: '15 3 * * 1' })));
+  });
+
   it('applies a preset to the cron and to the simple controls', () => {
     renderModal({ isOpen: true });
 
