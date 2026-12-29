@@ -17,6 +17,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { useTheme } from './hooks/useTheme';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ADMIN_PERMISSIONS } from './utils/adminPermissions';
+import type { UnauthorizedDetail } from './api/core.js';
 
 // Lazy load devtools only in development
 const ReactQueryDevtools = import.meta.env.DEV
@@ -67,23 +68,18 @@ export function AppRoutes() {
 
   useEffect(() => {
     const handleUnauthorized = (event: Event) => {
-      const customEvent = event as CustomEvent<{ originalPath: string; reason?: 'session_expired' }>;
-      const reason = customEvent.detail?.reason;
-      const isSessionExpired = reason === 'session_expired';
+      const { from, reason } = (event as CustomEvent<UnauthorizedDetail>).detail;
 
-      if (isSessionExpired) {
+      if (reason === 'session_expired') {
         sessionStorage.setItem('auth:expired', '1');
       }
       
       // Logout user
       logout();
       
-      // Navigate to login with original path
+      // Navigate to login, keeping the page to open again afterwards
       navigate('/login', { 
-        state: {
-          from: { pathname: customEvent.detail.originalPath },
-          reason,
-        },
+        state: { from, reason },
         replace: true 
       });
     };

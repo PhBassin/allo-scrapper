@@ -36,6 +36,7 @@ function renderLoginWithState(state?: { reason?: 'session_expired'; from?: { pat
     <AuthContext.Provider value={authValue}>
       <MemoryRouter initialEntries={[{ pathname: '/login', state }]}>
         <Routes>
+          <Route path="/" element={<p>Home</p>} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<p>Admin home</p>} />
         </Routes>
@@ -72,6 +73,20 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Admin home')).toBeInTheDocument();
     expect(apiClient.post).toHaveBeenCalledWith('/auth/login', { username: 'test', password: 'secret' });
     expect(authValue.login).toHaveBeenCalledWith(mockUser);
+  });
+
+  it.each([
+    { name: 'no location state', state: undefined },
+    { name: 'a state without a page', state: { reason: 'session_expired' as const } },
+    { name: 'an empty page', state: { from: {} } },
+    { name: 'an empty pathname', state: { from: { pathname: '' } } },
+  ])('goes to the home page after login with $name', async ({ state }) => {
+    vi.mocked(apiClient.post).mockResolvedValue({ success: true, data: { user: mockUser } });
+    renderLoginWithState(state);
+
+    submitCredentials();
+
+    expect(await screen.findByText('Home')).toBeInTheDocument();
   });
 
   it.each([

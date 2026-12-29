@@ -182,13 +182,21 @@ async function readBody(response: Response): Promise<unknown> {
   return response.text();
 }
 
+/** Detail of the `auth:unauthorized` event. */
+export interface UnauthorizedDetail {
+  /** The page on which the session expired, to open again after login. */
+  from: { pathname: string; search: string; hash: string };
+  reason: 'session_expired';
+}
+
 function dispatchUnauthorizedEvent(): void {
   if (unauthorizedDispatched) return;
   unauthorizedDispatched = true;
-  const event = new CustomEvent('auth:unauthorized', {
+  const { pathname, search, hash } = window.location;
+  const event = new CustomEvent<UnauthorizedDetail>('auth:unauthorized', {
     detail: {
-      originalPath: window.location.pathname,
-      reason: 'session_expired' as const,
+      from: { pathname, search, hash },
+      reason: 'session_expired',
     },
   });
   window.dispatchEvent(event);

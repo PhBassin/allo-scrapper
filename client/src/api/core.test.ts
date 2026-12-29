@@ -150,6 +150,33 @@ describe('apiClient', () => {
     window.removeEventListener('auth:unauthorized', listener);
   });
 
+  it('reports the full location of the page on which the session expired', async () => {
+    // An expiry is reported once until a session is renewed: renew it first.
+    mockFetchSequence([
+      { status: 401, body: { error: 'no' } },
+      { status: 200, body: { success: true } },
+      { status: 200, body: {} },
+      { status: 401, body: { error: 'no' } },
+      { status: 401, body: { error: 'refresh failed' } },
+    ]);
+    await apiClient.get('/renew');
+    window.history.replaceState(null, '', '/admin?tab=rapports&reportId=5#details');
+    const listener = vi.fn();
+    window.addEventListener('auth:unauthorized', listener);
+    try {
+      await expect(apiClient.get('/protected')).rejects.toMatchObject({ status: 401 });
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].detail).toEqual({
+        from: { pathname: '/admin', search: '?tab=rapports&reportId=5', hash: '#details' },
+        reason: 'session_expired',
+      });
+    } finally {
+      window.removeEventListener('auth:unauthorized', listener);
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('reuses a single in-flight refresh across concurrent 401s', async () => {
     setCookie('csrf_token', 'csrf-1');
     let refreshCalls = 0;

@@ -1,12 +1,11 @@
 import React, { useState, useContext } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, type Path } from 'react-router-dom';
 import { AuthContext, type User } from '../contexts/AuthContext';
 import apiClient from '../api/client';
 
 interface LoginLocationState {
-    from?: {
-        pathname?: string;
-    };
+    /** The page to open after login. */
+    from?: Partial<Path>;
     reason?: 'session_expired';
 }
 
@@ -25,7 +24,7 @@ const LoginPage: React.FC = () => {
     const location = useLocation();
     const locationState = location.state as LoginLocationState | null;
 
-    const from = locationState?.from?.pathname || '/';
+    const from = locationState?.from;
     const sessionExpired = locationState?.reason === 'session_expired';
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -40,7 +39,10 @@ const LoginPage: React.FC = () => {
                 // API returns { success: true, data: { user } }
                 const { user } = response.data;
                 login(user);
-                navigate(from, { replace: true });
+                navigate(
+                    { pathname: from?.pathname || '/', search: from?.search, hash: from?.hash },
+                    { replace: true }
+                );
             } else {
                 setError(response.error || 'Login failed');
             }
