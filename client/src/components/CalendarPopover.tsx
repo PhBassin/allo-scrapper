@@ -5,17 +5,20 @@ import { buildGoogleCalendarUrl, downloadIcsFile } from '../utils/calendar';
 
 interface CalendarPopoverProps {
   showtime: Showtime;
+  /** The list around the anchor button: when it changes, the button may have moved. */
+  showtimes: Showtime[];
   movie: Movie;
   theater: Theater;
   anchorRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }
 
-export default function CalendarPopover({ showtime, movie, theater, anchorRef, onClose }: CalendarPopoverProps) {
+export default function CalendarPopover({ showtime, showtimes, movie, theater, anchorRef, onClose }: CalendarPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<React.CSSProperties>({ visibility: 'hidden' });
 
-  // Position the popover below the anchor button using getBoundingClientRect
+  // Position the popover below the anchor button using getBoundingClientRect,
+  // again whenever the content of the page changes: the button may have moved.
   useEffect(() => {
     if (!anchorRef.current) return;
     const rect = anchorRef.current.getBoundingClientRect();
@@ -25,7 +28,7 @@ export default function CalendarPopover({ showtime, movie, theater, anchorRef, o
       left: rect.left,
       zIndex: 9999,
     });
-  }, [anchorRef]);
+  }, [anchorRef, showtimes, movie, theater]);
 
   // Close on outside click
   useEffect(() => {

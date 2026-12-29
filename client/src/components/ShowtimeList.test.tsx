@@ -25,11 +25,15 @@ const showtimes = [makeShowtime('a', '14:00', 'VF'), makeShowtime('b', '20:30', 
 const showtimeButton = (time: string) => screen.getByRole('button', { name: time });
 
 describe('ShowtimeList', () => {
+  /** Vertical shift of the page content. */
+  let offset = 0;
+
   beforeEach(() => {
+    offset = 0;
     // Each button gets its own position, taken from its time.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const hour = parseInt(this.textContent ?? '', 10) || 0;
-      return new DOMRect(hour * 10, 0, 50, hour);
+      return new DOMRect(hour * 10, offset, 50, hour);
     });
   });
 
@@ -54,6 +58,20 @@ describe('ShowtimeList', () => {
     expect(screen.getByRole('menu')).toHaveStyle({ position: 'fixed', top: '24px', left: '200px' });
     expect(showtimeButton('14:00')).toHaveAttribute('aria-expanded', 'false');
     expect(showtimeButton('20:30')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it.each([
+    { case: 'another date with the same time', next: showtimes.map((s) => ({ ...s, date: '2026-03-02' })) },
+    { case: 'the same showtimes, filtered again', next: [...showtimes] },
+  ])('moves the open menu with its button when the list changes ($case)', ({ next }) => {
+    const { rerender } = render(<ShowtimeList showtimes={showtimes} movie={movie} theater={theater} />);
+    fireEvent.click(showtimeButton('14:00'));
+
+    // The theater above has fewer showtimes: this one moves up.
+    offset = -100;
+    rerender(<ShowtimeList showtimes={next} movie={movie} theater={theater} />);
+
+    expect(screen.getByRole('menu')).toHaveStyle({ position: 'fixed', top: '-82px', left: '140px' });
   });
 
   it('closes the menu on a second click on its showtime', () => {

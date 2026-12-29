@@ -46,6 +46,7 @@ function ShowtimeList({ showtimes, movie, theater }: ShowtimeListProps) {
                 <ShowtimeButton
                   key={key}
                   showtime={showtime}
+                  showtimes={showtimes}
                   movie={movie}
                   theater={theater}
                   isOpen={openKey === key}
@@ -63,6 +64,7 @@ function ShowtimeList({ showtimes, movie, theater }: ShowtimeListProps) {
 
 interface ShowtimeButtonProps {
   showtime: Showtime;
+  showtimes: Showtime[];
   movie: Movie;
   theater: Theater;
   isOpen: boolean;
@@ -71,7 +73,7 @@ interface ShowtimeButtonProps {
 }
 
 /** One showtime, with the calendar menu anchored to its button. */
-function ShowtimeButton({ showtime, movie, theater, isOpen, onToggle, onClose }: ShowtimeButtonProps) {
+function ShowtimeButton({ showtime, showtimes, movie, theater, isOpen, onToggle, onClose }: ShowtimeButtonProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -94,6 +96,7 @@ function ShowtimeButton({ showtime, movie, theater, isOpen, onToggle, onClose }:
       {isOpen && (
         <CalendarPopover
           showtime={showtime}
+          showtimes={showtimes}
           movie={movie}
           theater={theater}
           anchorRef={buttonRef}
