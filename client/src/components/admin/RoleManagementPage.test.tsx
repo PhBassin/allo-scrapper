@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import RoleManagementPage from './RoleManagementPage';
 import { AuthContext } from '../../contexts/AuthContext';
+import { deferred } from '../../test/deferred';
 import type { PermissionName } from '../../types/role';
 
 // Mock API modules
@@ -341,5 +342,51 @@ describe('RoleManagementPage - View Permissions modal', () => {
 
     // Save button should be present
     expect(screen.getByText('Save')).toBeInTheDocument();
+  });
+});
+
+describe('RoleManagementPage - loading', () => {
+  beforeEach(() => {
+    vi.mocked(rolesApi.getAll).mockResolvedValue(mockRoles);
+    vi.mocked(rolesApi.getAllPermissions).mockResolvedValue(mockPermissions);
+    vi.mocked(rolesApi.getPermissionCategoryLabels).mockResolvedValue(mockCategoryLabels);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the loading, then the roles, with a single request', async () => {
+    renderWithAuth(<RoleManagementPage />);
+    expect(screen.getByText('Loading roles...')).toBeInTheDocument();
+
+    expect(await screen.findByText('custom_role')).toBeInTheDocument();
+    expect(screen.queryByText('Loading roles...')).not.toBeInTheDocument();
+    expect(rolesApi.getAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the loading with the error when a request fails', async () => {
+    vi.mocked(rolesApi.getAllPermissions).mockRejectedValue(new Error('Forbidden'));
+    renderWithAuth(<RoleManagementPage />);
+
+    expect(await screen.findByText('Forbidden')).toBeInTheDocument();
+    expect(screen.queryByText('Loading roles...')).not.toBeInTheDocument();
+  });
+
+  it('shows the loading again while the roles are refreshed after a deletion', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<RoleManagementPage />);
+    await user.click(await screen.findByTestId('delete-role-3'));
+    const answer = deferred<typeof mockRoles>();
+    vi.mocked(rolesApi.getAll).mockReturnValue(answer.promise);
+
+    // The last "Delete" is the one of the confirmation dialog, drawn after the table.
+    await user.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    expect(await screen.findByText('Loading roles...')).toBeInTheDocument();
+
+    await act(async () => answer.resolve(mockRoles.slice(0, 2)));
+    expect(screen.getByText('auditor')).toBeInTheDocument();
+    expect(screen.queryByText('custom_role')).not.toBeInTheDocument();
+    expect(rolesApi.delete).toHaveBeenCalledWith(3);
   });
 });

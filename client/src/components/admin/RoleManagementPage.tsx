@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import { rolesApi } from '../../api/roles';
 import type { RoleWithPermissions, Permission, PermissionCategoryLabel } from '../../types/role';
 import { groupPermissionsByCategory } from '../../utils/permission-grouping';
@@ -348,28 +348,34 @@ const RoleManagementPage: React.FC = () => {
   const [editingRole, setEditingRole] = useState<RoleWithPermissions | null>(null);
   const [deletingRole, setDeletingRole] = useState<RoleWithPermissions | null>(null);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [rolesData, permsData, categoriesData] = await Promise.all([
+  const loadData = useCallback(
+    () =>
+      Promise.all([
         rolesApi.getAll(),
         rolesApi.getAllPermissions(),
         rolesApi.getPermissionCategoryLabels(),
-      ]);
-      setRoles(rolesData);
-      setAllPermissions(permsData);
-      setCategoryLabels(categoriesData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load roles');
-    } finally {
-      setLoading(false);
-    }
+      ])
+        .then(([rolesData, permsData, categoriesData]) => {
+          setRoles(rolesData);
+          setAllPermissions(permsData);
+          setCategoryLabels(categoriesData);
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : 'Failed to load roles');
+        })
+        .finally(() => setLoading(false)),
+    []
+  );
+
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    await loadData();
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    void loadData();
+  }, [loadData]);
 
   const handleCreate = async (
     data: { name: string; description?: string },

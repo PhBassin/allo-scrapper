@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useContext } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { getUsers, createUser, updateUserRole, resetUserPassword, deleteUser } from '../../api/users';
 import type { UserPublic, UserCreate } from '../../api/users';
 import { rolesApi } from '../../api/roles';
@@ -120,26 +120,29 @@ const UsersPage: React.FC = () => {
   const [userForRoleChange, setUserForRoleChange] = useState<UserPublic | null>(null);
 
   // Fetch users and roles
+  const loadData = useCallback(
+    () =>
+      Promise.all([getUsers(), rolesApi.getAll()])
+        .then(([usersData, rolesData]) => {
+          setUsers(usersData);
+          setRoles(rolesData);
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : 'Failed to fetch users');
+        })
+        .finally(() => setLoading(false)),
+    []
+  );
+
   const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [usersData, rolesData] = await Promise.all([
-        getUsers(),
-        rolesApi.getAll(),
-      ]);
-      setUsers(usersData);
-      setRoles(rolesData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch users');
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setError(null);
+    await loadData();
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    void loadData();
+  }, [loadData]);
 
   // Create user
   const handleCreateUser = async (data: UserCreate) => {

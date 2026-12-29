@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState } from 'react';
 import type { ScrapeSchedule } from '../../types/index.js';
 import {
   parseCronToSimple,
@@ -34,6 +34,8 @@ interface SimpleScheduleState {
   monthDay: number;
 }
 
+const DEFAULT_CRON = '0 3 * * 3';
+
 const DEFAULT_SIMPLE_STATE: SimpleScheduleState = {
   frequency: 'weekly',
   hour: 3,
@@ -52,74 +54,75 @@ function cronPartsToState(parts: CronParts): SimpleScheduleState {
   };
 }
 
-function useSimpleSchedule(initialCron?: string) {
-  const [state, setState] = useState<SimpleScheduleState>(DEFAULT_SIMPLE_STATE);
+function cronToState(cron: string): SimpleScheduleState {
+  const parsed = parseCronToSimple(cron);
+  return parsed ? cronPartsToState(parsed) : DEFAULT_SIMPLE_STATE;
+}
 
-  const syncFromCron = useCallback((cron: string) => {
-    const parsed = parseCronToSimple(cron);
-    setState(parsed ? cronPartsToState(parsed) : DEFAULT_SIMPLE_STATE);
-  }, []);
-
-  useEffect(() => {
-    if (initialCron !== undefined) syncFromCron(initialCron);
-  }, [initialCron, syncFromCron]);
-
-  const cron = useMemo(() => buildCron(state.frequency, state.hour, state.minute, state.weekdays, state.monthDay), [state]);
-
-  return { state, setState, cron, syncFromCron };
+function stateToCron({ frequency, hour, minute, weekdays, monthDay }: SimpleScheduleState): string {
+  return buildCron(frequency, hour, minute, weekdays, monthDay);
 }
 
 const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, schedule }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [cronExpression, setCronExpression] = useState('0 3 * * 3');
+  const [cronExpression, setCronExpression] = useState(DEFAULT_CRON);
   const [enabled, setEnabled] = useState(true);
   const [errors, setErrors] = useState<{ name?: string; cron?: string }>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
 
-  const simple = useSimpleSchedule();
+  const [simple, setSimple] = useState<SimpleScheduleState>(DEFAULT_SIMPLE_STATE);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    if (schedule) {
-      setName(schedule.name);
-      setDescription(schedule.description || '');
-      setCronExpression(schedule.cron_expression);
-      setEnabled(schedule.enabled);
-      simple.syncFromCron(schedule.cron_expression);
-    } else {
-      setName('');
-      setDescription('');
-      setCronExpression('0 3 * * 3');
-      setEnabled(true);
-      simple.syncFromCron('0 3 * * 3');
-    }
-    setErrors({});
-    setSubmitError(null);
-    setMode('simple');
-  }, [schedule, isOpen]);
+  // What the form was last filled for: null while closed.
+  const [filledFor, setFilledFor] = useState<{ schedule: ScrapeSchedule | null | undefined } | null>(null);
 
-  useEffect(() => {
-    if (mode === 'simple') setCronExpression(simple.cron);
-  }, [simple.cron, mode]);
-
-  const handlePresetClick = (cron: string) => {
-    setCronExpression(cron);
-    simple.syncFromCron(cron);
+  /** Show a cron in simple mode. */
+  const loadCron = (cron: string) => {
+    const next = cronToState(cron);
+    const nextCron = stateToCron(next);
+    // The simple controls rewrite the cron as soon as they change, even one
+    // they cannot represent, such as "every 6 hours".
+    const controlsUnchanged = mode === 'simple' && nextCron === stateToCron(simple);
+    setSimple(next);
+    setCronExpression(controlsUnchanged ? cron : nextCron);
     setMode('simple');
   };
 
-  const handleCronChange = (value: string) => {
-    setCronExpression(value);
-    if (mode === 'simple') simple.syncFromCron(value);
+  // Fill the form during the render that opens the modal or changes its
+  // schedule, so that the previous values are never shown.
+  if (isOpen && (!filledFor || filledFor.schedule !== schedule)) {
+    setFilledFor({ schedule });
+    setName(schedule?.name ?? '');
+    setDescription(schedule?.description ?? '');
+    setEnabled(schedule?.enabled ?? true);
+    loadCron(schedule?.cron_expression ?? DEFAULT_CRON);
+    setErrors({});
+    setSubmitError(null);
+  } else if (!isOpen && filledFor) {
+    setFilledFor(null);
+  }
+
+  const updateSimple = (changes: Partial<SimpleScheduleState>) => {
+    const next = { ...simple, ...changes };
+    setSimple(next);
+    setCronExpression(stateToCron(next));
+  };
+
+  const changeMode = (next: 'simple' | 'advanced') => {
+    // A click on the current tab must not queue an update: React could replay it
+    // over the reset made while rendering, when the schedule changes.
+    if (next === mode) return;
+    // Leaving the advanced mode goes back to the cron of the simple controls.
+    if (next === 'simple') setCronExpression(stateToCron(simple));
+    setMode(next);
   };
 
   const toggleWeekday = (day: number) => {
-    const current = simple.state.weekdays;
-    const next = current.includes(day) ? current.filter((d) => d !== day) : [...current, day].sort();
-    simple.setState({ ...simple.state, weekdays: next });
+    const current = simple.weekdays;
+    const weekdays = current.includes(day) ? current.filter((d) => d !== day) : [...current, day].sort();
+    updateSimple({ weekdays });
   };
 
   if (!isOpen) return null;
@@ -173,16 +176,16 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({ isOpen, onClose, onSave, 
 
             <ScheduleEditor
               mode={mode}
-              onChangeMode={setMode}
+              onChangeMode={changeMode}
               cronExpression={cronExpression}
-              onCronChange={handleCronChange}
-              simple={simple.state}
-              onFrequencyChange={(frequency) => simple.setState({ ...simple.state, frequency })}
-              onHourChange={(hour) => simple.setState({ ...simple.state, hour })}
-              onMinuteChange={(minute) => simple.setState({ ...simple.state, minute })}
+              onCronChange={setCronExpression}
+              simple={simple}
+              onFrequencyChange={(frequency) => updateSimple({ frequency })}
+              onHourChange={(hour) => updateSimple({ hour })}
+              onMinuteChange={(minute) => updateSimple({ minute })}
               onToggleWeekday={toggleWeekday}
-              onMonthDayChange={(monthDay) => simple.setState({ ...simple.state, monthDay })}
-              onPresetClick={handlePresetClick}
+              onMonthDayChange={(monthDay) => updateSimple({ monthDay })}
+              onPresetClick={loadCron}
               cronError={errors.cron}
               disabled={isSubmitting}
             />
