@@ -56,6 +56,8 @@ const operatorUser: User = {
     'theaters:create',
     'theaters:update',
     'theaters:delete',
+    'theaters:read',
+    'users:read',
     'reports:list',
     'reports:view',
   ] as PermissionName[],
@@ -70,6 +72,16 @@ const fakeAdminUser: User = {
   is_system_role: false,
   permissions: ['theaters:create', 'reports:list'] as PermissionName[],
 };
+
+// A custom role that holds only the given permissions
+const userWith = (...permissions: PermissionName[]): User => ({
+  id: 30,
+  username: 'custom',
+  role_id: 30,
+  role_name: 'custom',
+  is_system_role: false,
+  permissions,
+});
 
 const makeAuthContext = (user: User) => ({
   isAuthenticated: true,
@@ -379,15 +391,6 @@ describe('AdminPage', () => {
   });
 
   describe('Schedules tab - requires scraper:schedules:list', () => {
-    const userWith = (...permissions: PermissionName[]): User => ({
-      id: 30,
-      username: 'scheduler',
-      role_id: 30,
-      role_name: 'scheduler',
-      is_system_role: false,
-      permissions,
-    });
-
     it('should show the tab and its page with scraper:schedules:list', () => {
       renderWithRouter('/admin?tab=schedules', userWith('scraper:schedules:list'));
 
@@ -406,6 +409,28 @@ describe('AdminPage', () => {
       expect(screen.getByTestId('reports-content')).toBeInTheDocument();
       expect(window.location.search).toBe('?tab=rapports');
     });
+  });
+
+  describe('Users tab - requires users:list', () => {
+    it('should show the tab and its page with users:list', () => {
+      renderWithRouter('/admin?tab=users', userWith('reports:list', 'users:list'));
+
+      expect(screen.getByRole('tab', { name: 'Users' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('users-content')).toBeInTheDocument();
+      expect(window.location.search).toBe('?tab=users');
+    });
+
+    it.each<PermissionName>(['users:read', 'users:create', 'users:update', 'users:delete'])(
+      'should hide the tab and leave ?tab=users with %s but not users:list',
+      (permission) => {
+        renderWithRouter('/admin?tab=users', userWith('reports:list', permission));
+
+        expect(screen.queryByRole('tab', { name: 'Users' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('users-content')).not.toBeInTheDocument();
+        expect(screen.getByTestId('reports-content')).toBeInTheDocument();
+        expect(window.location.search).toBe('?tab=rapports');
+      }
+    );
   });
 
   describe('System tab - requires at least one system permission', () => {

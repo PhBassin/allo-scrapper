@@ -17,12 +17,8 @@ export const ADMIN_PERMISSIONS: PermissionName[] = [
   'theaters:delete',
   'theaters:read',
   
-  // User permissions
+  // User permissions (the others open no tab without the list)
   'users:list',
-  'users:create',
-  'users:update',
-  'users:delete',
-  'users:read',
   
   // Role permissions
   'roles:read',

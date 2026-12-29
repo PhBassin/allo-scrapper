@@ -158,10 +158,6 @@ describe('App.tsx - Phase 5: Route refactoring', () => {
       expect(ADMIN_PERMISSIONS).toContain('theaters:update');
       expect(ADMIN_PERMISSIONS).toContain('theaters:delete');
       expect(ADMIN_PERMISSIONS).toContain('users:list');
-      expect(ADMIN_PERMISSIONS).toContain('users:read');
-      expect(ADMIN_PERMISSIONS).toContain('users:create');
-      expect(ADMIN_PERMISSIONS).toContain('users:update');
-      expect(ADMIN_PERMISSIONS).toContain('users:delete');
       expect(ADMIN_PERMISSIONS).toContain('settings:read');
       expect(ADMIN_PERMISSIONS).toContain('settings:update');
       expect(ADMIN_PERMISSIONS).toContain('settings:reset');
@@ -172,6 +168,11 @@ describe('App.tsx - Phase 5: Route refactoring', () => {
       expect(ADMIN_PERMISSIONS).toContain('system:migrations');
       expect(ADMIN_PERMISSIONS).toContain('scraper:trigger');
       expect(ADMIN_PERMISSIONS).toContain('scraper:trigger_single');
+    });
+
+    it('should open /admin with users:list, but not with the other user permissions alone', () => {
+      // The other ones open no tab by themselves: /admin would show the Theaters page instead
+      expect(ADMIN_PERMISSIONS.filter((p) => p.startsWith('users:'))).toEqual(['users:list']);
     });
 
     it('should open /admin with scraper:schedules:list, but not with the other schedule permissions alone', () => {

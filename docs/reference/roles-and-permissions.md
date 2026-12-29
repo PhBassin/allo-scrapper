@@ -734,8 +734,8 @@ The system defines which permissions grant access to the `/admin` panel via the 
 **Definition**:
 ```typescript
 export const ADMIN_PERMISSIONS: PermissionName[] = [
-  // Users (5)
-  'users:list', 'users:create', 'users:update', 'users:delete', 'users:read',
+  // Users (1): the others open no tab without the list
+  'users:list',
   
   // Scraper (2)
   'scraper:trigger', 'scraper:trigger_single',
@@ -757,7 +757,7 @@ export const ADMIN_PERMISSIONS: PermissionName[] = [
 ];
 ```
 
-**Total**: All 26 permissions are included
+The list holds only the permissions that open at least one admin tab.
 
 #### Usage in Routing
 
@@ -776,15 +776,15 @@ The admin panel route uses this constant to determine access:
 ```
 
 **Access Logic**:
-- User needs **at least one** of the 26 permissions to access `/admin`
+- User needs **at least one** of the permissions in `ADMIN_PERMISSIONS` to access `/admin`
 - Admin users (via admin bypass) automatically have access
-- Users with no admin permissions are redirected to home page
+- Users with none of these permissions are redirected to home page, even if they hold others such as `users:read`
 
 #### Why This Matters
 
-This ensures that **any** administrative permission grants access to the admin panel UI, while specific pages within the panel still require their respective permissions. For example:
+This ensures that **any** permission in `ADMIN_PERMISSIONS` grants access to the admin panel UI, while specific pages within the panel still require their respective permissions. For example:
 - User with `theaters:update` can access `/admin` (can see the panel)
-- But they cannot access `/admin/users` (requires user management permissions)
+- But they cannot access `/admin?tab=users` (requires `users:list`)
 - Individual admin pages use their own `<RequirePermission>` checks
 
 ---

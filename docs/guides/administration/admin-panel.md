@@ -66,7 +66,7 @@ The admin panel is organized into **7 main tabs**, each controlling different as
 | **Theaters** | Manage theater locations | `theaters:*` or `scraper:*` | Add, edit, delete theaters; view showtimes |
 | **Schedules** | Manage scraping schedules | `scraper:schedules:list` | Create and manage automated scraping schedules |
 | **Rapports** | View scrape reports | `reports:list` or `reports:view` | Review scraping session history and status |
-| **Users** | User account management | `users:*` | Create users, manage accounts, reset passwords |
+| **Users** | User account management | `users:list` | Create users, manage accounts, reset passwords |
 | **Roles** | Role and permission management | `roles:*` | Create custom roles, assign permissions |
 | **Settings** | Application branding & configuration | `settings:*` | Customize site name, colors, fonts, footer, theme |
 | **System** | System diagnostics | `system:*` | View system health, database status, migrations |
