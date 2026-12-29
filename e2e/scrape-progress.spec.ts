@@ -81,7 +81,7 @@ test.describe('Scrape Progress Visibility', () => {
     await expect(progressPanel(page)).toContainText(`Cinémas traités0 / ${SEEDED_THEATERS}`);
   });
 
-  test('clicking the scrape button during an active scrape keeps the progress, without error', async ({ page }) => {
+  test('clicking the scrape button during an active scrape still follows it to the end, without error', async ({ page }) => {
     await startScrape(page);
     await expect(runningPanel(page)).toBeVisible();
     // The button shows its success message for 3 seconds
@@ -90,7 +90,10 @@ test.describe('Scrape Progress Visibility', () => {
     await page.getByTestId('scrape-all-button').click();
 
     expect((await secondTrigger).ok()).toBeTruthy();
-    await expect(runningPanel(page)).toBeVisible();
     await expect(page.getByText('Erreur lors du démarrage du scraping')).toHaveCount(0);
+    // The second trigger ends the event stream, and only the end of a scrape closes the
+    // panel: it stays there for good unless the browser gets the events again.
+    // "Scraping terminé" is too brief to check here: the queued scrape starts at once.
+    await expect(progressPanel(page)).toHaveCount(0, { timeout: 30_000 });
   });
 });
