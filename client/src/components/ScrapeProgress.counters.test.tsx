@@ -86,6 +86,15 @@ describe('ScrapeProgress counters', () => {
     expectCounters('3 / 3', '2 / 2');
   });
 
+  // The scraper publishes again a message that Redis did not acknowledge
+  it('keeps the counters of the run when `completed` is received twice', () => {
+    emit(started(1), movieStarted(1), movieCompleted(1), theaterCompleted('A'), completed(1), completed(1));
+    waitForAllDelays();
+
+    expect(screen.getByText('Scraping terminé')).toBeInTheDocument();
+    expectCounters('1 / 1', '1 / 1');
+  });
+
   it('does not count failed theaters and movies as processed at the end', () => {
     emit(
       started(3),
@@ -121,6 +130,14 @@ describe('ScrapeProgress counters', () => {
 
     expect(screen.getByText('Scraping en cours')).toBeInTheDocument();
     expectCounters('0 / 0', '1 / 1');
+  });
+
+  it('starts again from zero when a run that fails before `started` follows a completed run', () => {
+    emit(started(1), movieStarted(1), movieCompleted(1), theaterCompleted('A'), completed(1));
+    emit({ type: 'failed', error: 'boom' });
+
+    expect(screen.getByText('Scraping échoué')).toBeInTheDocument();
+    expectCounters('0 / 0', '0 / 0');
   });
 
   it('does not count twice the events replayed by the server on reconnection', () => {
