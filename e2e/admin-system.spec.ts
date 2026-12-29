@@ -1,189 +1,120 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { expectLoginPage, loginAsAdmin } from './helpers/auth';
 
-// Helper function to login (reuse across tests to avoid rate limits)
-async function loginAsAdmin(page: any) {
-  await page.goto('/login');
-  await page.fill('#username', 'admin');
-  await page.fill('#password', 'admin');
-  await page.click('button[type="submit"]');
-  await page.waitForURL('/');
+const SYSTEM_TAB = '/admin?tab=system';
+
+/** One card of the information grid, found by its title. */
+function infoCard(page: Page, title: string) {
+  const heading = page.getByRole('heading', { name: title, exact: true });
+  return page.getByTestId('system-info-grid').locator('> div').filter({ has: heading });
 }
 
-test.describe('Admin System Information Page', () => {
-  // Use serial mode to avoid rate limiting issues with multiple logins
-  test.describe.configure({ mode: 'serial' });
+/** The value next to a label of an information card. */
+function infoValue(page: Page, cardTitle: string, label: string) {
+  const row = infoCard(page, cardTitle)
+    .locator('dl > div')
+    .filter({ has: page.getByText(label, { exact: true }) });
+  return row.getByRole('definition');
+}
 
+async function openSystemTab(page: Page): Promise<void> {
+  await loginAsAdmin(page);
+  await page.goto(SYSTEM_TAB);
+  await expect(page.getByTestId('system-info-grid')).toBeVisible();
+}
+
+async function expectAllCards(page: Page): Promise<void> {
+  await expect(page.getByTestId('health-status-card')).toBeVisible();
+  for (const title of ['Application', 'Server', 'Database']) {
+    await expect(infoCard(page, title)).toBeVisible();
+  }
+  await expect(page.getByTestId('migrations-table')).toBeVisible();
+}
+
+test.describe('Admin System Information', () => {
   test.describe('Access Control', () => {
-    test.skip('should redirect unauthenticated users to login', async ({ page }) => {
-      // TODO: Fix this test - RequireAdmin redirect may not work in E2E context
-      // The redirect works in production but may need special handling in tests
-      await page.goto('/admin/system');
-      await page.waitForURL(/\/login/, { timeout: 10000 });
-      await expect(page).toHaveURL(/\/login/);
+    test('should redirect unauthenticated users to login', async ({ page }) => {
+      await page.goto(SYSTEM_TAB);
+
+      await expectLoginPage(page);
     });
 
-    test('should allow access to admin users', async ({ page }) => {
+    test('should open from the admin tabs', async ({ page }) => {
       await loginAsAdmin(page);
+      await page.getByRole('link', { name: 'Admin', exact: true }).click();
+      await page.getByRole('tab', { name: 'System' }).click();
 
-      // Navigate to system page
-      await page.click('[data-testid="user-menu-button"]');
-      await page.click('text=System');
-
-      // Should load system page successfully
-      await expect(page).toHaveURL('/admin/system');
-      await expect(page.locator('h1')).toContainText('System Information');
+      await expect(page).toHaveURL(SYSTEM_TAB);
+      await expect(page.getByRole('heading', { name: 'System Information' })).toBeVisible();
     });
   });
 
   test.describe('System Information Display', () => {
-    // Share login state across all tests in this block
-    test.beforeAll(async ({ browser }) => {
-      const page = await browser.newPage();
-      await loginAsAdmin(page);
-      await page.close();
-    });
-
-    test('should display all information cards', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      // Check all main cards are visible
-      await expect(page.locator('text=Health Status')).toBeVisible();
-      await expect(page.locator('text=Application Info')).toBeVisible();
-      await expect(page.locator('text=Server Health')).toBeVisible();
-      await expect(page.locator('text=Database Statistics')).toBeVisible();
-      await expect(page.locator('text=Database Migrations')).toBeVisible();
+    test.beforeEach(async ({ page }) => {
+      await openSystemTab(page);
     });
 
     test('should display health status with correct information', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
+      const healthCard = page.getByTestId('health-status-card');
 
-      const healthCard = page.locator('text=Health Status').locator('..');
-      
-      // Should show status badge
-      await expect(healthCard.locator('text=/healthy|degraded|error/i')).toBeVisible();
-      
-      // Should show checks
-      await expect(healthCard).toContainText(/Database/i);
-      await expect(healthCard).toContainText(/Migrations/i);
+      await expect(healthCard.getByText('HEALTHY', { exact: true })).toBeVisible();
+      await expect(healthCard.getByText('Connected', { exact: true })).toBeVisible();
+      await expect(healthCard.getByText('Up to date', { exact: true })).toBeVisible();
     });
 
     test('should display app information', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      const appCard = page.locator('text=Application Info').locator('..');
-      
-      // Should display version
-      await expect(appCard).toContainText(/Version/i);
-      await expect(appCard).toContainText(/\d+\.\d+\.\d+/);
-      
-      // Should display environment
-      await expect(appCard).toContainText(/Environment/i);
-      
-      // Should display Node version
-      await expect(appCard).toContainText(/Node/i);
+      await expect(infoValue(page, 'Application', 'Version')).toHaveText(/^\d+\.\d+\.\d+/);
+      await expect(infoValue(page, 'Application', 'Environment')).toHaveText('production');
+      await expect(infoValue(page, 'Application', 'Node Version')).toHaveText(/^v\d+\./);
     });
 
     test('should display server metrics', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      const serverCard = page.locator('text=Server Health').locator('..');
-      
-      // Should show uptime
-      await expect(serverCard).toContainText(/Uptime/i);
-      
-      // Should show memory usage in MB
-      await expect(serverCard).toContainText(/Memory/i);
-      await expect(serverCard).toContainText(/MB/i);
+      await expect(infoValue(page, 'Server', 'Uptime')).toHaveText(/\d/);
+      await expect(infoValue(page, 'Server', 'Heap Used')).toHaveText(/\d.*MB/);
+      await expect(infoValue(page, 'Server', 'Heap Total')).toHaveText(/\d.*MB/);
     });
 
     test('should display database statistics', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      const dbCard = page.locator('text=Database Statistics').locator('..');
-      
-      // Should show counts
-      await expect(dbCard).toContainText(/Theaters/i);
-      await expect(dbCard).toContainText(/Movies/i);
-      await expect(dbCard).toContainText(/Showtimes/i);
-      
-      // Should show numbers
-      await expect(dbCard).toContainText(/\d+/);
+      // The seed: 3 theaters, 4 movies, 2 screenings a day for 7 days
+      await expect(infoValue(page, 'Database', 'Theaters')).toHaveText('3');
+      await expect(infoValue(page, 'Database', 'Films')).toHaveText('4');
+      await expect(infoValue(page, 'Database', 'Showtimes')).toHaveText('168');
     });
 
     test('should display migrations table', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
+      const migrations = page.getByTestId('migrations-table');
 
-      // Check migrations section
-      const migrationsSection = page.locator('text=Database Migrations').locator('..');
-      await expect(migrationsSection).toBeVisible();
-      
-      // Should show count
-      await expect(migrationsSection).toContainText(/Applied:/i);
-      await expect(migrationsSection).toContainText(/\d+/);
-      
-      // Should show table headers
-      await expect(migrationsSection).toContainText(/Migration/i);
-      await expect(migrationsSection).toContainText(/Applied At/i);
-      await expect(migrationsSection).toContainText(/Status/i);
-      
-      // Should list migrations
-      await expect(migrationsSection).toContainText(/\.sql/i);
-    });
-
-    test('should have auto-refresh toggle', async ({ page }) => {
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      // Find auto-refresh checkbox
-      const checkbox = page.locator('input[type="checkbox"]').first();
-      await expect(checkbox).toBeVisible();
-      
-      // Should be able to toggle
-      const isChecked = await checkbox.isChecked();
-      await checkbox.click();
-      await expect(checkbox).toHaveAttribute('checked', isChecked ? null : '');
+      await expect(migrations.getByRole('heading', { name: /^Database Migrations \(\d+ total\)$/ })).toBeVisible();
+      await expect(migrations.getByRole('columnheader')).toHaveText(['Version', 'Status', 'Applied At']);
+      await expect(migrations.getByRole('row').filter({ hasText: '000_baseline.sql' })).toContainText('Applied');
     });
   });
 
+  test('should reload the data every 30 seconds once auto-refresh is on', async ({ page }) => {
+    await page.clock.install();
+    await openSystemTab(page);
+    const autoRefresh = page.getByRole('checkbox', { name: 'Auto-refresh (30s)' });
+    await expect(autoRefresh).not.toBeChecked();
+
+    await autoRefresh.check();
+    const reload = page.waitForRequest('**/api/system/info');
+    await page.clock.fastForward(30_000);
+
+    await reload;
+    await expect(autoRefresh).toBeChecked();
+  });
+
   test.describe('Responsive Layout', () => {
-    test('should display correctly on desktop', async ({ page }) => {
-      await page.setViewportSize({ width: 1920, height: 1080 });
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
+    for (const [device, viewport] of Object.entries({
+      desktop: { width: 1920, height: 1080 },
+      mobile: { width: 375, height: 667 },
+    })) {
+      test(`should display all information cards on ${device}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await openSystemTab(page);
 
-      // Verify cards are visible
-      await expect(page.locator('text=Health Status')).toBeVisible();
-      await expect(page.locator('text=Application Info')).toBeVisible();
-      await expect(page.locator('text=Server Health')).toBeVisible();
-      await expect(page.locator('text=Database Statistics')).toBeVisible();
-    });
-
-    test('should display correctly on mobile', async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
-      await loginAsAdmin(page);
-      await page.goto('/admin/system');
-      await page.waitForLoadState('networkidle');
-
-      // Cards should still be visible (just stacked)
-      await expect(page.locator('text=Health Status')).toBeVisible();
-      
-      // Scroll to see migrations table
-      await page.locator('text=Database Migrations').scrollIntoViewIfNeeded();
-      await expect(page.locator('text=Database Migrations')).toBeVisible();
-    });
+        await expectAllCards(page);
+      });
+    }
   });
 });

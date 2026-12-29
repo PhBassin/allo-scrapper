@@ -1,154 +1,104 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { loginAsAdmin } from './helpers/auth';
+import { waitForIdleScraper } from './helpers/scrape';
 
 /**
- * E2E Tests for Scrape Progress Feature
- * 
- * These tests verify the SSE-based scrape progress window behavior
- * with real scrape operations (not mocked).
+ * E2E tests for the scrape progress panel of the "Theaters" admin tab, fed by
+ * the server-sent events of a real scrape. The scraper of the e2e stack cannot
+ * reach the source site: the scrape fails for each theater, one every few
+ * seconds, then completes.
  */
 
-async function startScrape(page: any) {
-  const scrapeButton = page.locator('button').filter({ hasText: /lancer le scraping manuel/i }).first();
-  await expect(scrapeButton).toBeEnabled({ timeout: 5000 });
-  await scrapeButton.click();
-}
+const SEEDED_THEATERS = 3;
 
-async function waitForProgressWindow(page: any, timeout = 10000) {
-  const progressWindow = page.getByTestId('scrape-progress');
-  await expect(progressWindow).toBeVisible({ timeout });
-  return progressWindow;
-}
+const progressPanel = (page: Page) => page.getByTestId('scrape-progress');
+const runningPanel = (page: Page) => progressPanel(page).filter({ hasText: 'Scraping en cours' });
 
-async function waitForTheaterProgress(page: any) {
-  await expect(page.getByText(/theaters traités/i)).toBeVisible({ timeout: 30000 });
+async function startScrape(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Scraper tous les cinémas' }).click();
 }
 
 test.describe('Scrape Progress Visibility', () => {
   test.beforeEach(async ({ page }) => {
-    // Listen for console messages
-    page.on('console', msg => console.log('BROWSER:', msg.text()));
-    page.on('pageerror', err => console.error('BROWSER ERROR:', err.message));
-    
-    // Navigate to home page
-    await page.goto('/');
-    
-    // Wait for page to be fully loaded
-    await page.waitForLoadState('networkidle');
+    // The previous test may leave a scrape running: it comes on top of this one
+    test.setTimeout(90_000);
+    await loginAsAdmin(page);
+    await waitForIdleScraper(page);
+    await page.goto('/admin?tab=theaters');
   });
 
-  test('clicking scrape button triggers API call and shows response', async ({ page }) => {
+  test('clicking the scrape button queues a scrape and says so', async ({ page }) => {
+    await expect(progressPanel(page)).toHaveCount(0);
+    const triggered = page.waitForResponse('**/api/scraper/trigger');
+
     await startScrape(page);
 
-    // Wait for button to show success state (confirms API call succeeded)
-    await expect(page.locator('button').filter({ hasText: /scraping démarré/i }).first()).toBeVisible({ timeout: 5000 });
+    expect((await triggered).status()).toBe(200);
+    await expect(page.getByRole('button', { name: 'Scraping démarré !' })).toBeVisible();
+    await expect(progressPanel(page)).toBeVisible();
   });
 
-  test('progress window appears after clicking scrape button', async ({ page }) => {
+  test('progress panel shows a loading state before the first event', async ({ page }) => {
+    // Hold the event stream back: the first event may come at once
+    let connect = () => {};
+    const held = new Promise<void>((resolve) => { connect = resolve; });
+    await page.route('**/api/scraper/progress', async (route) => {
+      await held;
+      await route.continue();
+    });
+
     await startScrape(page);
+    await expect(progressPanel(page)).toHaveText('Connexion en cours...');
 
-    // Wait for button to show success state
-    await expect(page.locator('button').filter({ hasText: /scraping démarré/i }).first()).toBeVisible({ timeout: 5000 });
-
-    // Now check for progress window using data-testid
-    const progressWindow = await waitForProgressWindow(page, 5000);
-    
-    // Verify it shows loading state initially
-    await expect(progressWindow).toContainText(/connexion en cours|scraping en cours/i);
+    connect();
+    await expect(runningPanel(page)).toBeVisible();
   });
 
-  test('progress window stays visible during entire scrape and 5s after completion', async ({ page }) => {
+  test('progress panel shows the theaters and movies counters', async ({ page }) => {
     await startScrape(page);
 
-    // Progress window should appear with loading state or first event using data-testid
-    const progressWindow = await waitForProgressWindow(page);
+    await expect(runningPanel(page)).toBeVisible();
+    await expect(progressPanel(page)).toContainText(`Cinémas traités0 / ${SEEDED_THEATERS}`);
+    await expect(progressPanel(page)).toContainText('Films traités0 / 0');
+  });
 
-    // Verify loading state appears first
-    await expect(progressWindow).toContainText(/connexion en cours|scraping en cours/i, { timeout: 5000 });
+  test('progress panel stays until the end of the scrape, then closes', async ({ page }) => {
+    await startScrape(page);
+    await expect(runningPanel(page)).toBeVisible();
 
-    // Wait for scrape to progress - check for "Theaters traités" indicator
-    await waitForTheaterProgress(page);
+    await expect(progressPanel(page)).toContainText('Scraping terminé', { timeout: 60_000 });
 
-    // Wait for completion (with generous timeout for real scrape)
-    // Look for either "Scraping terminé" or completion indicators
-    await expect(page.getByText(/scraping terminé/i)).toBeVisible({ timeout: 120000 });
-
-    // Progress window should still be visible immediately after completion
-    await expect(progressWindow).toBeVisible();
-
-    // Wait 3 seconds and verify still visible
-    await page.waitForTimeout(3000);
-    await expect(progressWindow).toBeVisible();
-
-    // After 6+ seconds total (accounting for potential delays), window may close
-    // This verifies the "stays visible for ~5s after" requirement
-    await page.waitForTimeout(3000);
-    // We don't assert hidden here since the 5s is approximate
+    await expect(progressPanel(page)).toHaveCount(0);
   });
 
   test('progress resumes on page refresh during active scrape', async ({ page }) => {
     await startScrape(page);
+    await expect(runningPanel(page)).toBeVisible();
 
-    const progressWindow = await waitForProgressWindow(page);
-
-    await waitForTheaterProgress(page);
-
-    // Refresh the page
     await page.reload();
 
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Progress window should auto-appear because scrape is still running
-    // The HomePage should detect isRunning=true and show progress
-    await waitForProgressWindow(page);
-    await waitForTheaterProgress(page);
+    await expect(runningPanel(page)).toBeVisible();
+    await expect(progressPanel(page)).toContainText(`Cinémas traités0 / ${SEEDED_THEATERS}`);
   });
 
-  test('clicking scrape button during active scrape resumes progress without error', async ({ page }) => {
+  test('clicking the scrape button during an active scrape still follows it to the end, without error', async ({ page }) => {
     await startScrape(page);
+    await expect(runningPanel(page)).toBeVisible();
+    // The button shows its success message for 3 seconds
+    const secondTrigger = page.waitForResponse('**/api/scraper/trigger');
+    // The stream of the first scrape is already open: this is the next one
+    const reopenedStream = page.waitForResponse('**/api/scraper/progress', { timeout: 15_000 });
 
-    const progressWindow = await waitForProgressWindow(page);
-    await waitForTheaterProgress(page);
+    await page.getByTestId('scrape-all-button').click();
 
-    // Click the scrape button again while scrape is running (find by success text now)
-    const activeButton = page.locator('button').filter({ hasText: /scraping/i }).first();
-    await activeButton.click();
-
-    // Should NOT show an error message in the scrape button area
-    const errorMessage = page.locator('.text-red-600').filter({ hasText: /erreur|error/i });
-    await expect(errorMessage).not.toBeVisible();
-
-    // Progress window should still be visible
-    await expect(progressWindow).toBeVisible();
-
-    // Progress should continue (theaters counter should still be present)
-    await expect(page.getByText(/theaters traités/i)).toBeVisible();
-  });
-
-  test('progress window shows loading state before first SSE event', async ({ page }) => {
-    await startScrape(page);
-
-    const progressWindow = await waitForProgressWindow(page, 5000);
-    
-    // This tests the Bug 1 fix: should show "Connexion en cours..." not null
-    await expect(progressWindow).toContainText(/connexion en cours/i, { timeout: 2000 });
-  });
-
-  test('progress window shows detailed progress information', async ({ page }) => {
-    await startScrape(page);
-
-    const progressWindow = await waitForProgressWindow(page);
-    await waitForTheaterProgress(page);
-
-    // Check for theater progress elements (format: "0 / 3" or similar)
-    const theaterProgress = progressWindow.getByText(/\d+ \/ \d+/).first();
-    await expect(theaterProgress).toBeVisible();
-
-    // Check for movies progress section
-    await expect(page.getByText(/movies traités/i)).toBeVisible();
-
-    // Verify progress bars are present within the progress window
-    const progressBars = progressWindow.locator('.h-2.rounded-full');
-    expect(await progressBars.count()).toBeGreaterThanOrEqual(2); // Theater and movie progress bars
+    expect((await secondTrigger).ok()).toBeTruthy();
+    await expect(page.getByText('Erreur lors du démarrage du scraping')).toHaveCount(0);
+    // The second trigger ends the event stream: the browser opens it again after a few
+    // seconds, and the next event clears the "Connection lost" error shown meanwhile
+    expect((await reopenedStream).ok()).toBeTruthy();
+    await expect(runningPanel(page).filter({ hasNotText: 'Erreur:' })).toBeVisible();
+    // Only the end of a scrape closes the panel. "Scraping terminé" is too brief to
+    // check here: the queued scrape starts at once.
+    await expect(progressPanel(page)).toHaveCount(0, { timeout: 30_000 });
   });
 });

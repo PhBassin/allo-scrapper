@@ -1,241 +1,150 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * E2E Tests for Day Filter Feature
- * 
- * These tests verify the day selector functionality on the home page,
- * ensuring users can filter movies by specific dates.
+ * E2E tests for the day filter of the home page: one button per day of the
+ * program week, "Maintenant" for what is still to come today, and a reset.
  */
 
+const SELECTED = /bg-primary/;
+
+const dayButtons = (page: Page) => page.getByTestId(/^day-selector-\d{4}-\d{2}-\d{2}$/);
+const nowButton = (page: Page) => page.getByTestId('filter-bar').getByRole('button', { name: 'Maintenant' });
+const resetButton = (page: Page) => page.getByRole('button', { name: 'Réinitialiser les filtres' });
+const pageTitle = (page: Page) => page.getByRole('heading', { level: 1 });
+
+/** The YYYY-MM-DD date a day button stands for. */
+async function dateOf(dayButton: Locator): Promise<string> {
+  return (await dayButton.getAttribute('data-testid'))!.replace('day-selector-', '');
+}
+
+interface ListedMovie {
+  theaters: { showtimes: { date: string }[] }[];
+}
+
+/** Every date the showtimes of these movies fall on. */
+function datesOf(movies: ListedMovie[]): string[] {
+  const showtimes = movies.flatMap((movie) => movie.theaters).flatMap((theater) => theater.showtimes);
+  return [...new Set(showtimes.map((showtime) => showtime.date))].sort();
+}
+
+/** "17 février 2025" for "2025-02-17", as the page writes it. */
+function inFrench(date: string): string {
+  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
 test.describe('Day Filter', () => {
-  test.beforeEach(async ({ page }) => {
-    // Listen for console messages
-    page.on('console', msg => console.log('BROWSER:', msg.text()));
-    page.on('pageerror', err => console.error('BROWSER ERROR:', err.message));
-    
-    // Navigate to home page
+  // The app takes "today" in UTC but the time of day from the browser
+  test.use({ timezoneId: 'UTC' });
+
+  test('shows "Maintenant", the 7 days of the week and the reset button', async ({ page }) => {
     await page.goto('/');
-    
-    // Wait for page to be fully loaded
-    await page.waitForLoadState('networkidle');
+
+    await expect(dayButtons(page)).toHaveCount(7);
+    await expect(nowButton(page)).toBeEnabled();
+    await expect(resetButton(page)).toBeVisible();
   });
 
-  test('day selector is visible on home page', async ({ page }) => {
-    // Wait for day selector to be visible
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Verify "Tous les jours" button is present
-    const allDaysButton = page.getByTestId('day-selector-all');
-    await expect(allDaysButton).toBeVisible();
-    
-    // Verify individual day buttons are present (at least one)
-    const dayButtons = page.locator('[data-testid^="day-selector-2"]');
-    expect(await dayButtons.count()).toBeGreaterThan(0);
+  test('shows the whole week by default, with no day selected', async ({ page }) => {
+    await page.goto('/');
+
+    await expect(pageTitle(page)).toHaveText('Au programme cette semaine');
+    await expect(dayButtons(page)).toHaveCount(7);
+    for (const button of await dayButtons(page).all()) {
+      await expect(button).not.toHaveClass(SELECTED);
+    }
   });
 
-  test('default state shows all days with "Tous les jours" selected', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // "Tous les jours" button should be selected (has bg-primary class)
-    const allDaysButton = page.getByTestId('day-selector-all');
-    await expect(allDaysButton).toHaveClass(/bg-primary/);
-    
-    // Page title should show "Au programme cette semaine"
-    await expect(page.getByText(/au programme cette semaine/i)).toBeVisible();
+  test('clicking a day asks for its movies and shows the date', async ({ page }) => {
+    await page.goto('/');
+    // The seed has showtimes from today on, and the week may have started before
+    const date = new Date().toISOString().slice(0, 10);
+    const day = page.getByTestId(`day-selector-${date}`);
+    const moviesOfTheDay = page.waitForResponse((response) => response.url().endsWith(`/api/movies?date=${date}`));
+
+    await day.click();
+
+    const { data } = await (await moviesOfTheDay).json();
+    expect(datesOf(data.movies)).toEqual([date]);
+    await expect(pageTitle(page)).toHaveText('Films du jour');
+    await expect(page.getByText('Date sélectionnée')).toBeVisible();
+    await expect(page.getByText(inFrench(date), { exact: true })).toBeVisible();
+    await expect(day).toHaveClass(SELECTED);
   });
 
-  test('clicking a specific day filters movies and updates title', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Get the first day button (should be a date like 2025-02-17)
-    const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-    await expect(firstDayButton).toBeVisible();
-    
-    // Click the first day
-    await firstDayButton.click();
-    
-    // Wait for page to reload with filtered data
-    await page.waitForLoadState('networkidle');
-    
-    // Title should change to "Movies du jour"
-    await expect(page.getByText(/movies du jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // The clicked button should now be selected (has bg-primary class)
-    await expect(firstDayButton).toHaveClass(/bg-primary/);
-    
-    // "Tous les jours" should no longer be selected
-    const allDaysButton = page.getByTestId('day-selector-all');
-    await expect(allDaysButton).not.toHaveClass(/bg-primary/);
+  test('clicking a day only lists the movies of that day', async ({ page }) => {
+    // The seed shows the same movies every day: keep a single one for a given day
+    await page.route('**/api/movies?date=*', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const movies = body.data.movies.filter((movie: { title: string }) => movie.title === 'Matrix');
+      await route.fulfill({ response, json: { ...body, data: { ...body.data, movies } } });
+    });
+    await page.goto('/');
+    const movieTitles = page.getByTestId('movie-card').getByRole('heading');
+    await expect(movieTitles).toHaveCount(4);
+
+    await page.getByTestId(`day-selector-${new Date().toISOString().slice(0, 10)}`).click();
+    await expect(movieTitles).toHaveText(['Matrix']);
+
+    await resetButton(page).click();
+    await expect(movieTitles).toHaveCount(4);
   });
 
-  test('clicking "Tous les jours" resets filter to show all movies', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Click a specific day first
-    const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-    await firstDayButton.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Verify we're in filtered state
-    await expect(page.getByText(/movies du jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Click "Tous les jours" to reset
-    const allDaysButton = page.getByTestId('day-selector-all');
-    await allDaysButton.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Title should return to "Au programme cette semaine"
-    await expect(page.getByText(/au programme cette semaine/i)).toBeVisible({ timeout: 5000 });
-    
-    // "Tous les jours" should be selected again
-    await expect(allDaysButton).toHaveClass(/bg-primary/);
-  });
-
-  test('selected date displays in the header', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Click a specific day
-    const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-    await firstDayButton.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Should show "Date sélectionnée" label
-    await expect(page.getByText(/date sélectionnée/i)).toBeVisible({ timeout: 5000 });
-    
-    // Should show a formatted date in the header next to "Date sélectionnée"
-    // Look specifically within the header section for the date
-    const headerSection = page.locator('.flex.items-center.gap-2.text-gray-500');
-    await expect(headerSection).toContainText(/\d{1,2}\s+[a-zéèêàù]+\s+\d{4}/i);
-  });
-
-  test('day filter persists state when navigating between days', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Get day buttons
-    const dayButtons = page.locator('[data-testid^="day-selector-2"]');
-    const dayCount = await dayButtons.count();
-    
-    // Ensure we have at least 2 days to test navigation
-    expect(dayCount).toBeGreaterThanOrEqual(2);
-    
-    // Click first day
-    const firstDay = dayButtons.nth(0);
+  test('clicking another day moves the selection', async ({ page }) => {
+    await page.goto('/');
+    const firstDay = dayButtons(page).nth(0);
+    const secondDay = dayButtons(page).nth(1);
     await firstDay.click();
-    await page.waitForLoadState('networkidle');
-    await expect(firstDay).toHaveClass(/bg-primary/);
-    
-    // Click second day
-    const secondDay = dayButtons.nth(1);
+    await expect(firstDay).toHaveClass(SELECTED);
+
     await secondDay.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Second day should be selected
-    await expect(secondDay).toHaveClass(/bg-primary/);
-    
-    // First day should no longer be selected
-    await expect(firstDay).not.toHaveClass(/bg-primary/);
-    
-    // Title should still show "Movies du jour"
-    await expect(page.getByText(/movies du jour/i)).toBeVisible();
+
+    await expect(secondDay).toHaveClass(SELECTED);
+    await expect(firstDay).not.toHaveClass(SELECTED);
+    await expect(pageTitle(page)).toHaveText('Films du jour');
+    await expect(page.getByText(inFrench(await dateOf(secondDay)), { exact: true })).toBeVisible();
   });
 
-  test('day selector shows 7 day buttons plus "Tous les jours"', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Count day buttons (should be 7 days)
-    const dayButtons = page.locator('[data-testid^="day-selector-2"]');
-    expect(await dayButtons.count()).toBe(7);
-    
-    // Plus the "Tous les jours" button
-    await expect(page.getByTestId('day-selector-all')).toBeVisible();
+  test('the reset button brings the whole week back', async ({ page }) => {
+    await page.goto('/');
+    const day = dayButtons(page).first();
+    await day.click();
+    await expect(pageTitle(page)).toHaveText('Films du jour');
+
+    await resetButton(page).click();
+
+    await expect(pageTitle(page)).toHaveText('Au programme cette semaine');
+    await expect(day).not.toHaveClass(SELECTED);
   });
 
-  test('empty state message updates based on filter', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-    
-    // If there are no movies, we should see the empty state
-    // This test checks that the empty message changes based on filter state
-    
-    // Check if movies are present first
-    const moviesPresent = await page.locator('[data-testid="movie-card"]').count() > 0;
-    
-    if (!moviesPresent) {
-      // In "all days" mode, should show generic empty message
-      await expect(page.getByText(/aucun movie programmé pour le moment/i)).toBeVisible();
-      
-      // Click a specific day
-      const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-      await firstDayButton.click();
-      await page.waitForLoadState('networkidle');
-      
-      // In filtered mode, should show date-specific empty message
-      await expect(page.getByText(/aucun movie programmé pour cette date/i)).toBeVisible();
-    }
+  test('"Maintenant" hides the showtimes of today that have started', async ({ page }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    // Every seeded movie is shown at 14:00 and 20:30
+    await page.clock.setFixedTime(new Date(`${today}T15:00:00Z`));
+    await page.goto('/');
+
+    await nowButton(page).click();
+
+    await expect(page.getByText(inFrench(today), { exact: true })).toBeVisible();
+    const matrix = page.getByTestId('movie-card').filter({ hasText: 'Matrix' });
+    await matrix.getByRole('button', { name: 'Voir les horaires' }).click();
+    await expect(matrix.getByRole('button', { name: '20:30' }).first()).toBeVisible();
+    await expect(matrix.getByRole('button', { name: '14:00' })).toHaveCount(0);
   });
 
-  test('day selector buttons have proper hover states', async ({ page }) => {
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Get day buttons
-    const allDaysButton = page.getByTestId('day-selector-all');
-    const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-    
-    // Click first day to make "Tous les jours" non-selected
-    await firstDayButton.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Non-selected button ("Tous les jours") should have specific styling
-    // Check that it has the non-selected background color
-    await expect(allDaysButton).toHaveClass(/bg-gray-50/);
-    
-    // Verify the selected button has the primary background
-    await expect(firstDayButton).toHaveClass(/bg-primary/);
-  });
+  test('empty state message depends on the filter', async ({ page }) => {
+    // The seed has movies for the whole week: serve an empty program instead
+    await page.route(/\/api\/movies(\?date=.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, data: { ...body.data, movies: [] } } });
+    });
+    await page.goto('/');
+    await expect(page.getByText('Aucun film programmé pour le moment.')).toBeVisible();
 
-  test('day filter works with scrape operation', async ({ page }, testInfo) => {
-    // Increase test timeout for this specific test
-    testInfo.setTimeout(60000); // 1 minute
-    
-    // Wait for day selector
-    await expect(page.getByText(/filtrer par jour/i)).toBeVisible({ timeout: 5000 });
-    
-    // Select a specific day
-    const firstDayButton = page.locator('[data-testid^="day-selector-2"]').first();
-    await firstDayButton.click();
-    await page.waitForLoadState('networkidle');
-    
-    // Verify filter is active
-    await expect(page.getByText(/movies du jour/i)).toBeVisible();
-    
-    // Start a scrape
-    const scrapeButton = page.locator('button').filter({ hasText: /lancer le scraping manuel/i }).first();
-    if (await scrapeButton.isVisible()) {
-      await scrapeButton.click();
-      
-      // Wait for scrape to start
-      const progressWindow = page.getByTestId('scrape-progress');
-      await expect(progressWindow).toBeVisible({ timeout: 10000 });
-      
-      // Day selector should still show selected day during scrape
-      await expect(firstDayButton).toHaveClass(/bg-primary/);
-      
-      // Wait a bit for scrape to progress
-      await page.waitForTimeout(3000);
-      
-      // Verify filter state is maintained during the scrape
-      // The button should still be selected
-      await expect(firstDayButton).toHaveClass(/bg-primary/);
-      
-      // Verify the title still shows the filtered view
-      await expect(page.getByText(/movies du jour/i)).toBeVisible();
-    }
+    await dayButtons(page).first().click();
+
+    await expect(page.getByText('Aucun film programmé pour cette date.')).toBeVisible();
   });
 });

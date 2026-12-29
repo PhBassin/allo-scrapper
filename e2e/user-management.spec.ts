@@ -1,390 +1,240 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { adminApi, uniqueName } from './helpers/admin-api';
+import { expectLoginPage, login, loginAsAdmin } from './helpers/auth';
+
+const USERS_TAB = '/admin?tab=users';
+const PASSWORD = 'first cinema passphrase';
+
+const usersHeading = (page: Page) => page.getByRole('heading', { name: 'User Management' });
+const userRow = (page: Page, username: string) =>
+  page.getByRole('row').filter({ has: page.getByRole('cell', { name: username, exact: true }) });
+
+/** The dialogs have no dialog role: find them by their backdrop and their title. */
+function dialog(page: Page, title: string): Locator {
+  return page
+    .getByTestId(/^(modal|dialog)-backdrop$/)
+    .filter({ has: page.getByRole('heading', { name: title }) });
+}
+
+async function openUsersTab(page: Page): Promise<void> {
+  await loginAsAdmin(page);
+  await page.goto(USERS_TAB);
+  await expect(userRow(page, 'admin')).toBeVisible();
+}
+
+async function openCreateUserModal(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Create User' }).click();
+  const modal = dialog(page, 'Create New User');
+  await expect(modal).toBeVisible();
+  return modal;
+}
+
+async function submitNewUser(page: Page, username: string, password: string, role = 'operator'): Promise<Locator> {
+  const modal = await openCreateUserModal(page);
+  await modal.getByLabel('Username').fill(username);
+  await modal.getByRole('textbox', { name: 'Password' }).fill(password);
+  await modal.getByLabel('Role').selectOption(role);
+  await modal.getByRole('button', { name: 'Create' }).click();
+  return modal;
+}
 
 test.describe('User Management', () => {
-  // Helper function to login as admin
-  async function loginAsAdmin(page: any) {
-    await page.goto('/login');
-    await page.fill('#username', 'admin');
-    await page.fill('#password', 'admin');
-    await page.click('button[type="submit"]');
-    await page.waitForSelector('[data-testid="user-menu-button"]');
-  }
-
-  // Helper function to navigate to Users page
-  async function navigateToUsersPage(page: any) {
-    // Click user menu button
-    await page.click('[data-testid="user-menu-button"]');
-    
-    // Wait for dropdown and click Users link
-    await page.waitForSelector('[data-testid="admin-users-link"]');
-    await page.click('[data-testid="admin-users-link"]');
-    
-    // Wait for Users page to load
-    await page.waitForSelector('text=User Management');
-  }
-
-  async function createTestUser(page: any, prefix: string) {
-    const timestamp = Date.now();
-    const username = `${prefix}${timestamp}`;
-
-    await page.click('button:has-text("Create User")');
-    await page.fill('input[name="username"]', username);
-    await page.fill('input[name="password"]', 'TestPass123!');
-    await page.click('button:has-text("Create")');
-    await page.waitForSelector(`text=${username}`);
-
-    return username;
-  }
-
   test.describe('Access Control', () => {
-    test('non-admin users cannot access users page', async ({ page }) => {
-      // Create and login as regular user first (assuming test database has a regular user)
-      // For now, we'll test that unauthenticated users get redirected
-      await page.goto('/admin/users');
-      await page.waitForLoadState('networkidle');
+    test('unauthenticated users are sent to the login page', async ({ page }) => {
+      await page.goto(USERS_TAB);
 
-      // Should be redirected to login
-      await expect(page.locator('h2').filter({ hasText: /login/i })).toBeVisible({ timeout: 10000 });
+      await expectLoginPage(page);
     });
 
-    test('admin users can access users page', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+    test('users without any admin permission cannot open the admin area', async ({ page, request }) => {
+      const admin = await adminApi(request);
+      const name = uniqueName('noperm');
+      const roleId = await admin.createRole(name);
+      const userId = await admin.createUser(name, PASSWORD, roleId);
 
-      // Should see User Management page
-      await expect(page.locator('h1').filter({ hasText: /user management/i })).toBeVisible();
+      try {
+        await login(page, name, PASSWORD);
+        await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+
+        await page.goto(USERS_TAB);
+
+        await expect(page).toHaveURL('/');
+        await expect(usersHeading(page)).toHaveCount(0);
+      } finally {
+        await admin.deleteUser(userId);
+        await admin.deleteRole(roleId);
+      }
     });
 
-    test('users link is visible only for admins', async ({ page }) => {
+    test('admin users can open the Users tab', async ({ page }) => {
       await loginAsAdmin(page);
+      await page.getByRole('link', { name: 'Admin', exact: true }).click();
 
-      // Click user menu
-      await page.click('[data-testid="user-menu-button"]');
+      await page.getByRole('tab', { name: 'Users' }).click();
 
-      // Should see Users link
-      await expect(page.locator('[data-testid="admin-users-link"]')).toBeVisible();
+      await expect(page).toHaveURL(USERS_TAB);
+      await expect(usersHeading(page)).toBeVisible();
     });
   });
 
   test.describe('User List Display', () => {
-    test('displays user table with correct columns', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+    test('displays the users with their role and actions', async ({ page }) => {
+      await openUsersTab(page);
 
-      // Wait for table to load
-      await page.waitForSelector('table');
-
-      // Check table headers
-      await expect(page.locator('th').filter({ hasText: /username/i })).toBeVisible();
-      await expect(page.locator('th').filter({ hasText: /role/i })).toBeVisible();
-      await expect(page.locator('th').filter({ hasText: /created/i })).toBeVisible();
-      await expect(page.locator('th').filter({ hasText: /actions/i })).toBeVisible();
+      await expect(page.getByRole('columnheader')).toHaveText(['Username', 'Role', 'Created', 'Actions']);
+      const admin = userRow(page, 'admin');
+      await expect(admin.getByText('👑 admin')).toBeVisible();
+      await expect(admin.getByRole('button')).toHaveText(['Change Role', 'Reset Password', 'Delete']);
     });
 
-    test('displays existing users', async ({ page }) => {
+    test('displays an error when the user list fails to load', async ({ page }) => {
       await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+      await page.route(/\/api\/users(\?.*)?$/, (route) =>
+        route.fulfill({ status: 500, json: { success: false, error: 'Simulated server error' } }),
+      );
 
-      // Wait for users to load
-      await page.waitForSelector('table tbody tr');
+      await page.goto(USERS_TAB);
 
-      // Should display at least the admin user
-      await expect(page.locator('text=admin')).toBeVisible();
-    });
-
-    test('displays role badges correctly', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Wait for table to load
-      await page.waitForSelector('table tbody tr');
-
-      // Admin role badge should be visible
-      await expect(page.locator('text=👑 Admin')).toBeVisible();
-    });
-
-    test('displays action buttons for each user', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Wait for table to load
-      await page.waitForSelector('table tbody tr');
-
-      // Should see action buttons
-      await expect(page.locator('button').filter({ hasText: /change role/i }).first()).toBeVisible();
-      await expect(page.locator('button').filter({ hasText: /reset password/i }).first()).toBeVisible();
-      await expect(page.locator('button').filter({ hasText: /delete/i }).first()).toBeVisible();
+      await expect(usersHeading(page)).toBeVisible();
+      await expect(page.getByText('Simulated server error')).toBeVisible();
     });
   });
 
   test.describe('Create User Flow', () => {
-    test('opens create user modal when button clicked', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+    test('creates new user successfully', async ({ page, request }) => {
+      const username = uniqueName('create');
+      await openUsersTab(page);
 
-      // Click Create User button
-      await page.click('button:has-text("Create User")');
+      try {
+        const modal = await submitNewUser(page, username, PASSWORD);
 
-      // Modal should appear
-      await expect(page.locator('h3').filter({ hasText: /create new user/i })).toBeVisible();
-      await expect(page.locator('label:has-text("Username")')).toBeVisible();
-      await expect(page.locator('label:has-text("Password")')).toBeVisible();
-    });
-
-    test('creates new user successfully', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'testuser');
-
-      // Verify user appears in table
-      await expect(page.locator(`text=${username}`)).toBeVisible();
+        await expect(modal).toHaveCount(0);
+        await expect(userRow(page, username)).toContainText('operator');
+      } finally {
+        await (await adminApi(request)).deleteUserNamed(username);
+      }
     });
 
     test('validates username format', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+      await openUsersTab(page);
 
-      // Click Create User button
-      await page.click('button:has-text("Create User")');
+      const modal = await submitNewUser(page, 'ab', PASSWORD);
 
-      // Try invalid username (too short)
-      await page.fill('input[name="username"]', 'ab');
-      await page.fill('input[name="password"]', 'TestPass123!');
-
-      // Create button should be disabled or show error
-      const createButton = page.locator('button:has-text("Create")');
-      
-      // Try to click and check if error appears
-      await createButton.click();
-      
-      // Error should appear (either validation message or button disabled)
-      // The exact behavior depends on implementation
-      await expect(page.locator('text=/username|invalid|3-15/i')).toBeVisible({ timeout: 5000 }).catch(() => {
-        // If no error message, button should be disabled
-        return expect(createButton).toBeDisabled();
-      });
+      await expect(modal.getByText('Username must be 3-15 characters')).toBeVisible();
     });
 
     test('validates password strength', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+      await openUsersTab(page);
 
-      // Click Create User button
-      await page.click('button:has-text("Create User")');
+      const modal = await submitNewUser(page, uniqueName('weak'), 'weak');
 
-      // Try weak password
-      await page.fill('input[name="username"]', 'testuser');
-      await page.fill('input[name="password"]', 'weak');
-
-      // Should show password strength indicator or error
-      await expect(page.locator('text=/weak|password|strength/i')).toBeVisible({ timeout: 5000 });
-    });
-
-    test('closes modal when cancel clicked', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Click Create User button
-      await page.click('button:has-text("Create User")');
-
-      // Modal should appear
-      await expect(page.locator('h3').filter({ hasText: /create new user/i })).toBeVisible();
-
-      // Click Cancel
-      await page.click('button:has-text("Cancel")');
-
-      // Modal should close
-      await expect(page.locator('h3').filter({ hasText: /create new user/i })).not.toBeVisible();
-    });
-  });
-
-  test.describe('Change Role Flow', () => {
-    test('changes user role from user to admin', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'roletest');
-
-      // Find the user row and click Change Role
-      const userRow = page.locator(`tr:has-text("${username}")`);
-      await userRow.locator('button:has-text("Change Role")').click();
-
-      // Wait for role to change
-      await page.waitForTimeout(1000); // Brief wait for API call
-
-      // Refresh or check if role badge changed to admin
-      await page.reload();
-      await page.waitForSelector('table tbody tr');
-
-      // The user should now be an admin (should have admin badge)
-      const updatedRow = page.locator(`tr:has-text("${username}")`);
-      await expect(updatedRow.locator('text=👑 Admin')).toBeVisible({ timeout: 10000 });
-    });
-
-    test('displays error when trying to change last admin role', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Find admin row and try to change role
-      const adminRow = page.locator('tr:has-text("admin")').first();
-      await adminRow.locator('button:has-text("Change Role")').click();
-
-      // Should show error message
-      await expect(page.locator('text=/cannot.*last admin|last admin.*role/i')).toBeVisible({ timeout: 10000 });
-    });
-  });
-
-  test.describe('Reset Password Flow', () => {
-    test('resets user password and displays new password', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'passreset');
-
-      // Find the user row and click Reset Password
-      const userRow = page.locator(`tr:has-text("${username}")`);
-      await userRow.locator('button:has-text("Reset Password")').click();
-
-      // Wait for password reset dialog
-      await expect(page.locator('h3').filter({ hasText: /password reset successful/i })).toBeVisible({ timeout: 10000 });
-
-      // Should display new password
-      await expect(page.locator('input[readonly]')).toBeVisible();
-
-      // Close dialog
-      await page.click('button:has-text("Close")');
-    });
-
-    test('copy button works in password reset dialog', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'copytest');
-
-      // Reset password
-      const userRow = page.locator(`tr:has-text("${username}")`);
-      await userRow.locator('button:has-text("Reset Password")').click();
-
-      // Wait for dialog
-      await page.waitForSelector('h3:has-text("Password Reset Successful")');
-
-      // Click copy button
-      await page.click('button:has-text("Copy")');
-
-      // Should show "Copied!" feedback
-      await expect(page.locator('text=Copied!')).toBeVisible({ timeout: 5000 });
-    });
-  });
-
-  test.describe('Delete User Flow', () => {
-    test('deletes user after confirmation', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'deletetest');
-
-      // Find the user row and click Delete
-      const userRow = page.locator(`tr:has-text("${username}")`);
-      await userRow.locator('button:has-text("Delete")').click();
-
-      // Confirmation dialog should appear
-      await expect(page.locator('h3').filter({ hasText: /delete user/i })).toBeVisible();
-
-      // Confirm deletion
-      const deleteButtons = page.locator('button:has-text("Delete")');
-      await deleteButtons.last().click(); // Click the confirmation button in dialog
-
-      // Wait for user to be removed
-      await page.waitForTimeout(1000);
-      await page.reload();
-
-      // User should no longer appear in table
-      await expect(page.locator(`text=${username}`)).not.toBeVisible();
-    });
-
-    test('cancels delete when cancel clicked', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      const username = await createTestUser(page, 'canceltest');
-
-      // Click delete
-      const userRow = page.locator(`tr:has-text("${username}")`);
-      await userRow.locator('button:has-text("Delete")').click();
-
-      // Dialog should appear
-      await expect(page.locator('h3').filter({ hasText: /delete user/i })).toBeVisible();
-
-      // Click Cancel
-      await page.click('button:has-text("Cancel")');
-
-      // Dialog should close
-      await expect(page.locator('h3').filter({ hasText: /delete user/i })).not.toBeVisible();
-
-      // User should still be in table
-      await expect(page.locator(`text=${username}`)).toBeVisible();
-    });
-
-    test('displays error when trying to delete last admin', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Try to delete admin user
-      const adminRow = page.locator('tr:has-text("admin")').first();
-      await adminRow.locator('button:has-text("Delete")').click();
-
-      // Confirmation dialog should appear
-      await expect(page.locator('h3').filter({ hasText: /delete user/i })).toBeVisible();
-
-      // Confirm deletion
-      const deleteButtons = page.locator('button:has-text("Delete")');
-      await deleteButtons.last().click();
-
-      // Should show error
-      await expect(page.locator('text=/cannot.*delete.*last admin/i')).toBeVisible({ timeout: 10000 });
-    });
-  });
-
-  test.describe('Error Handling', () => {
-    test('displays error when user list fails to load', async ({ page }) => {
-      // This test would require mocking the API to return an error
-      // For now, we'll test that the page handles empty state
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
-
-      // Page should load without crashing
-      await expect(page.locator('h1').filter({ hasText: /user management/i })).toBeVisible();
+      await expect(modal.getByText('Password must be at least 12 characters')).toBeVisible();
     });
 
     test('handles duplicate username error', async ({ page }) => {
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+      await openUsersTab(page);
 
-      // Try to create user with existing username "admin"
-      await page.click('button:has-text("Create User")');
-      await page.fill('input[name="username"]', 'admin');
-      await page.fill('input[name="password"]', 'TestPass123!');
-      await page.click('button:has-text("Create")');
+      const modal = await submitNewUser(page, 'admin', PASSWORD);
 
-      // Should show error about duplicate username
-      await expect(page.locator('text=/already exists|duplicate|username.*taken/i')).toBeVisible({ timeout: 10000 });
+      await expect(modal.getByText('Username already exists')).toBeVisible();
+    });
+
+    test('closes modal when cancel clicked', async ({ page }) => {
+      await openUsersTab(page);
+      const modal = await openCreateUserModal(page);
+
+      await modal.getByRole('button', { name: 'Cancel' }).click();
+
+      await expect(modal).toHaveCount(0);
     });
   });
 
-  test.describe('Pagination', () => {
-    test('displays pagination controls when many users exist', async ({ page }) => {
-      // This test assumes the system has pagination
-      // It may not apply if there aren't enough users
-      await loginAsAdmin(page);
-      await navigateToUsersPage(page);
+  test.describe('Actions on the admin account', () => {
+    test('displays error when trying to change last admin role', async ({ page }) => {
+      await openUsersTab(page);
+      // With another admin left by an interrupted run, this would really demote the shared account
+      await expect(page.getByRole('row').filter({ hasText: '👑 admin' })).toHaveCount(1);
+      await userRow(page, 'admin').getByRole('button', { name: 'Change Role' }).click();
 
-      // If pagination exists, it should be visible
-      // Otherwise this test will need adjustment based on actual implementation
-      await page.waitForSelector('table tbody tr');
-      
-      // Just verify page loads without errors for now
-      await expect(page.locator('h1').filter({ hasText: /user management/i })).toBeVisible();
+      await page.getByLabel('Select new role').selectOption('operator');
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await expect(page.getByText('Cannot demote the last admin user')).toBeVisible();
+    });
+
+    test('displays error when admins try to delete their own account', async ({ page }) => {
+      await openUsersTab(page);
+      await userRow(page, 'admin').getByRole('button', { name: 'Delete' }).click();
+
+      const confirmation = dialog(page, 'Delete User');
+      await confirmation.getByRole('button', { name: 'Delete' }).click();
+
+      await expect(confirmation.getByText('Cannot delete your own account')).toBeVisible();
+    });
+  });
+
+  test.describe('Actions on another user', () => {
+    let username: string;
+
+    test.beforeEach(async ({ page, request }) => {
+      const admin = await adminApi(request);
+      username = uniqueName('target');
+      await admin.createUser(username, PASSWORD, await admin.roleId('operator'));
+      await openUsersTab(page);
+    });
+
+    test.afterEach(async ({ request }) => {
+      await (await adminApi(request)).deleteUserNamed(username);
+    });
+
+    test('changes user role from operator to admin', async ({ page }) => {
+      await expect(userRow(page, username)).toContainText('operator');
+      await userRow(page, username).getByRole('button', { name: 'Change Role' }).click();
+
+      await page.getByLabel('Select new role').selectOption('admin');
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await expect(userRow(page, username).getByText('👑 admin')).toBeVisible();
+    });
+
+    test('resets the password to the one displayed, which can be copied', async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await userRow(page, username).getByRole('button', { name: 'Reset Password' }).click();
+      const resetDialog = dialog(page, 'Password Reset Successful');
+      const newPassword = await resetDialog.getByRole('textbox').inputValue();
+
+      await resetDialog.getByRole('button', { name: 'Copy Password' }).click();
+
+      await expect(resetDialog.getByRole('button', { name: 'Copied!' })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(newPassword);
+
+      await resetDialog.getByRole('button', { name: 'Close' }).click();
+      await expect(resetDialog).toHaveCount(0);
+
+      await context.clearCookies();
+      await login(page, username, newPassword);
+    });
+
+    test('deletes user after confirmation', async ({ page }) => {
+      await userRow(page, username).getByRole('button', { name: 'Delete' }).click();
+      const confirmation = dialog(page, 'Delete User');
+      await expect(confirmation).toContainText(username);
+
+      await confirmation.getByRole('button', { name: 'Delete' }).click();
+
+      await expect(confirmation).toHaveCount(0);
+      await expect(userRow(page, 'admin')).toBeVisible();
+      await expect(userRow(page, username)).toHaveCount(0);
+    });
+
+    test('cancels delete when cancel clicked', async ({ page }) => {
+      await userRow(page, username).getByRole('button', { name: 'Delete' }).click();
+      const confirmation = dialog(page, 'Delete User');
+
+      await confirmation.getByRole('button', { name: 'Cancel' }).click();
+
+      await expect(confirmation).toHaveCount(0);
+      await expect(userRow(page, username)).toBeVisible();
     });
   });
 });

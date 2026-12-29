@@ -1,119 +1,90 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Dialog, type Page } from '@playwright/test';
+import { loginAsAdmin } from './helpers/auth';
 
 /**
- * E2E Tests for the "Ajouter un theater" flow.
+ * E2E tests for the "+ Ajouter un cinéma" flow of the home page.
  *
- * Migrated from verification/verify_add_theater.py (Python Playwright script).
- *
- * All external API calls are intercepted so the tests run without a live
- * backend.  The mocked /api/theaters handler is stateful: a POST switches the
- * GET response so the new theater appears after the page reloads.
+ * Adding a theater scrapes it, which the e2e stack cannot do: the theaters and
+ * movies API is intercepted. The mocked /api/theaters handler is stateful: a
+ * POST switches the GET response, so the new theater appears once the page
+ * refetches the list.
  */
 
-const INITIAL_THEATERS = JSON.stringify({
-  success: true,
-  data: [{ id: 'C0001', name: 'Theater One', url: 'http://allocine.fr/C0001' }],
-});
-
-const UPDATED_THEATERS = JSON.stringify({
-  success: true,
-  data: [
-    { id: 'C0001', name: 'Theater One', url: 'http://allocine.fr/C0001' },
-    { id: 'C0002', name: 'Theater Two', url: 'http://allocine.fr/C0002' },
-  ],
-});
-
+const THEATER_ONE = { id: 'C0001', name: 'Theater One', url: 'http://allocine.fr/C0001' };
+const THEATER_TWO = { id: 'C0002', name: 'Theater Two', url: 'http://allocine.fr/C0002' };
 const NEW_THEATER_URL = 'https://www.allocine.fr/seance/salle_gen_csalle=C0002.html';
 
+const addButton = (page: Page) => page.getByRole('button', { name: 'Ajouter un cinéma' });
+
+/** Clicks the button and answers its prompt, which blocks the page until then. */
+async function clickAndAnswerPrompt(page: Page, answer: (dialog: Dialog) => Promise<void>): Promise<Dialog> {
+  const dialogOpened = page.waitForEvent('dialog');
+  const click = addButton(page).click();
+  const dialog = await dialogOpened;
+  await answer(dialog);
+  await click;
+  return dialog;
+}
+
 test.describe('Add Theater flow', () => {
+  /** Bodies of the POST /api/theaters requests of the current test. */
+  let addRequests: unknown[];
+
   test.beforeEach(async ({ page }) => {
-    // Mock /api/movies — empty programme
-    await page.route('**/api/movies', route =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { movies: [], weekStart: '2023-10-25' },
-        }),
-      })
+    addRequests = [];
+    let theaters = [THEATER_ONE];
+
+    await page.route('**/api/movies', (route) =>
+      route.fulfill({ json: { success: true, data: { movies: [], weekStart: '2023-10-25' } } }),
     );
-
-    // Mock /api/scraper/status — not running
-    await page.route('**/api/scraper/status', route =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: true, data: { isRunning: false } }),
-      })
-    );
-
-    // Stateful theaters mock: GET returns current list, POST adds a theater
-    let theatersBody = INITIAL_THEATERS;
-
-    await page.route('**/api/theaters', route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: theatersBody,
-        });
-      } else if (route.request().method() === 'POST') {
-        // Switch GET response for subsequent calls (simulates DB write + reload)
-        theatersBody = UPDATED_THEATERS;
-        route.fulfill({
-          status: 201,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            success: true,
-            data: { id: 'C0002', name: 'Theater Two', url: 'http://allocine.fr/C0002' },
-          }),
-        });
-      } else {
-        route.continue();
+    await page.route('**/api/theaters', (route) => {
+      if (route.request().method() === 'POST') {
+        addRequests.push(route.request().postDataJSON());
+        theaters = [THEATER_ONE, THEATER_TWO];
+        return route.fulfill({ status: 201, json: { success: true, data: THEATER_TWO } });
       }
+      return route.fulfill({ json: { success: true, data: theaters } });
     });
+  });
 
+  test('visitors do not see the "Ajouter un cinéma" button', async ({ page }) => {
     await page.goto('/');
+
+    await expect(page.getByRole('link', { name: THEATER_ONE.name })).toBeVisible();
+    await expect(addButton(page)).toHaveCount(0);
   });
 
-  test('"Ajouter un theater" button is visible on the home page', async ({ page }) => {
-    const addButton = page.getByRole('button', { name: /ajouter un theater/i });
-    await expect(addButton).toBeVisible();
+  test('admins see the "Ajouter un cinéma" button', async ({ page }) => {
+    await loginAsAdmin(page);
+
+    await expect(addButton(page)).toBeVisible();
   });
 
-  test('clicking the button opens a prompt dialog', async ({ page }) => {
-    let dialogSeen = false;
+  test('clicking the button asks for the theater URL', async ({ page }) => {
+    await loginAsAdmin(page);
 
-    page.once('dialog', async dialog => {
-      dialogSeen = true;
-      await dialog.dismiss();
-    });
+    const dialog = await clickAndAnswerPrompt(page, (prompt) => prompt.dismiss());
 
-    await page.getByRole('button', { name: /ajouter un theater/i }).click();
-    await page.waitForTimeout(500);
-
-    expect(dialogSeen).toBe(true);
+    expect(dialog.type()).toBe('prompt');
+    expect(dialog.message()).toContain("Entrez l'URL Allociné du cinéma à ajouter");
   });
 
-  test('accepting the dialog with a valid URL adds the theater to the list', async ({ page }) => {
-    // Accept the prompt with a valid AlloCiné URL
-    page.once('dialog', dialog => dialog.accept(NEW_THEATER_URL));
+  test('accepting the prompt with a valid URL adds the theater to the list', async ({ page }) => {
+    await loginAsAdmin(page);
 
-    await page.getByRole('button', { name: /ajouter un theater/i }).click();
+    await clickAndAnswerPrompt(page, (prompt) => prompt.accept(NEW_THEATER_URL));
 
-    // The new theater must appear in the page after the POST + reload
-    await expect(page.getByText('Theater Two')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('link', { name: THEATER_TWO.name })).toBeVisible();
+    expect(addRequests).toEqual([{ url: NEW_THEATER_URL }]);
   });
 
-  test('dismissing the dialog does not add a new theater', async ({ page }) => {
-    page.once('dialog', dialog => dialog.dismiss());
+  test('dismissing the prompt does not add a theater', async ({ page }) => {
+    await loginAsAdmin(page);
 
-    await page.getByRole('button', { name: /ajouter un theater/i }).click();
-    await page.waitForTimeout(500);
+    await clickAndAnswerPrompt(page, (prompt) => prompt.dismiss());
 
-    // Only the initial theater should be present
-    await expect(page.getByText('Theater Two')).not.toBeVisible();
-    await expect(page.getByText('Theater One')).toBeVisible();
+    await expect(page.getByRole('link', { name: THEATER_ONE.name })).toBeVisible();
+    await expect(page.getByRole('link', { name: THEATER_TWO.name })).toHaveCount(0);
+    expect(addRequests).toEqual([]);
   });
 });
