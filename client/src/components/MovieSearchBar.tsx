@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { searchMovies } from '../api/client';
 import { useDebounce } from '../hooks/useDebounce';
 import { highlightText } from '../utils/highlight';
@@ -26,6 +26,7 @@ export default function MovieSearchBar({
   const [lastResetKey, setLastResetKey] = useState(resetKey);
   const debouncedQuery = useDebounce(query, 300);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
 
   // Reset internal state when parent bumps resetKey (e.g. FilterBar reset click).
   // Canonical "adjust state during render when a prop changes" pattern — see
@@ -83,7 +84,8 @@ export default function MovieSearchBar({
 
   // Handle keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!isOpen || results.length === 0) return;
+    // While loading, the list is hidden but still holds the previous results
+    if (!isOpen || isLoading || results.length === 0) return;
 
     switch (e.key) {
       case 'ArrowDown':
@@ -99,7 +101,8 @@ export default function MovieSearchBar({
       case 'Enter':
         e.preventDefault();
         if (selectedIndex >= 0 && selectedIndex < results.length) {
-          handleResultClick();
+          navigate(`/movie/${results[selectedIndex].id}`);
+          clearSearch();
         }
         break;
       case 'Escape':
@@ -110,7 +113,7 @@ export default function MovieSearchBar({
     }
   };
 
-  const handleResultClick = () => {
+  const clearSearch = () => {
     setIsOpen(false);
     setQuery('');
     setResults([]);
