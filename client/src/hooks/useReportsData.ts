@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { getScrapeReports, getScrapeReportById, getReportDetails, resumeScrape } from '../api/client.js';
@@ -40,6 +40,18 @@ export function useReportsData(): UseReportsDataResult {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
+  /** Set one URL param, keeping the others (the admin `tab`). */
+  const setParam = useCallback(
+    (name: string, value: number) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(name, value.toString());
+        return next;
+      });
+    },
+    [setSearchParams]
+  );
+
   const reportId = searchParams.get('reportId');
   const page = parseInt(searchParams.get('page') || '1', 10);
   const pageSize = 10;
@@ -65,12 +77,8 @@ export function useReportsData(): UseReportsDataResult {
   const resumeMutation = useMutation({
     mutationFn: resumeOrFindChild,
     onSuccess: (childReportId: number) => {
-      // Open the child report, keeping the other params (the admin `tab`).
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('reportId', childReportId.toString());
-        return next;
-      });
+      // Open the child report.
+      setParam('reportId', childReportId);
     },
     // A refused resume also means that the page shows an outdated report.
     onSettled: () => {
@@ -108,7 +116,7 @@ export function useReportsData(): UseReportsDataResult {
       error: errorMessage,
       isResuming: resumeMutation.isPending,
       resumeError: resumeMutation.error,
-      setPage: (next: number) => setSearchParams({ page: next.toString() }),
+      setPage: (next: number) => setParam('page', next),
       resume: (id: number) => resumeMutation.mutate(id),
     }),
     [
@@ -125,7 +133,7 @@ export function useReportsData(): UseReportsDataResult {
       resumeMutation.isPending,
       resumeMutation.error,
       resumeMutation,
-      setSearchParams,
+      setParam,
     ]
   );
 }

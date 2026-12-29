@@ -103,6 +103,27 @@ describe('ReportsPage - URL params adaptation', () => {
         expect(client.getScrapeReports).toHaveBeenCalledWith({ page: 2, pageSize: 10 });
       });
     });
+
+    it.each([
+      { button: 'Suivant', from: 2, to: 3 },
+      { button: 'Précédent', from: 2, to: 1 },
+    ])('should open page $to and stay on the Reports tab when clicking "$button"', async ({ button, from, to }) => {
+      vi.mocked(client.getScrapeReports).mockImplementation(async ({ page = 1 } = {}) => ({
+        ...mockReportsList,
+        page,
+        total: 30,
+        totalPages: 3,
+      }));
+
+      renderWithRouter(`/admin?tab=rapports&page=${from}`);
+      fireEvent.click(await screen.findByRole('button', { name: button }));
+
+      expect(await screen.findByText(`Page ${to} sur 3`)).toBeInTheDocument();
+      expect(client.getScrapeReports).toHaveBeenLastCalledWith({ page: to, pageSize: 10 });
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get('page')).toBe(String(to));
+      expect(params.get('tab')).toBe('rapports');
+    });
   });
 
   describe('Detail view', () => {
