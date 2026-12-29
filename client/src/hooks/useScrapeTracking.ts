@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { triggerScrape, triggerTheaterScrape, getScrapeStatus } from '../api/client';
+import { getScrapeTriggerError } from '../utils/scrapeError.js';
+
+/** Where the last single-theater scrape request of a theater stands. */
+export interface SingleScrapeState {
+  isPending: boolean;
+  /** Message to show when the scrape was refused. */
+  error: string | null;
+}
+
+/** By theater id; a theater without any request has no entry. */
+export type SingleScrapes = Partial<Record<string, SingleScrapeState>>;
+
+function withoutErrors(scrapes: SingleScrapes): SingleScrapes {
+  return Object.fromEntries(Object.entries(scrapes).filter(([, scrape]) => scrape?.isPending));
+}
 
 /**
  * Tracks the visibility of the scrape progress panel and orchestrates the
@@ -12,6 +27,7 @@ import { triggerScrape, triggerTheaterScrape, getScrapeStatus } from '../api/cli
 export function useScrapeTracking() {
   const queryClient = useQueryClient();
   const [showProgress, setShowProgress] = useState(false);
+  const [singleScrapes, setSingleScrapes] = useState<SingleScrapes>({});
 
   // Restore panel if a scrape is already running when the page mounts
   useEffect(() => {
@@ -36,11 +52,24 @@ export function useScrapeTracking() {
   }, [queryClient]);
 
   const triggerAll = async () => {
+    setSingleScrapes(withoutErrors);
     await triggerScrape();
   };
 
+  /** Never rejects: a refusal is reported through `singleScrapes`. */
   const triggerSingle = async (theaterId: string) => {
-    await triggerTheaterScrape(theaterId).then(() => handleScrapeStart());
+    const update = (state: SingleScrapeState) =>
+      setSingleScrapes((current) => ({ ...current, [theaterId]: state }));
+
+    update({ isPending: true, error: null });
+    let error: string | null = null;
+    try {
+      await triggerTheaterScrape(theaterId);
+    } catch (err) {
+      error = getScrapeTriggerError(err);
+    }
+    update({ isPending: false, error });
+    if (error === null) handleScrapeStart();
   };
 
   return {
@@ -50,5 +79,6 @@ export function useScrapeTracking() {
     handleScrapeComplete,
     triggerAll,
     triggerSingle,
+    singleScrapes,
   };
 }

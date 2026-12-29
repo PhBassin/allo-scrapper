@@ -93,6 +93,19 @@ describe('ScrapeButton', () => {
     });
   });
 
+  it.each([
+    { name: 'a server error without a message', error: new ApiError('HTTP 500', 500) },
+    { name: 'a network error', error: new ApiError('Failed to fetch', 0) },
+    { name: 'an unexpected error', error: new Error('boom') },
+  ])('should show the default message for $name', async ({ error }) => {
+    mockOnTrigger.mockRejectedValue(error);
+    renderWithAuth(<ScrapeButton onTrigger={mockOnTrigger} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Lancer le scraping manuel/i }));
+
+    expect(await screen.findByText('Erreur lors du démarrage du scraping')).toBeInTheDocument();
+  });
+
   it('should have cursor-pointer class when enabled', () => {
     mockOnTrigger.mockResolvedValue(undefined);
     renderWithAuth(<ScrapeButton onTrigger={mockOnTrigger} testId="scrape-button" />);

@@ -1,3 +1,4 @@
+import type { SingleScrapes, SingleScrapeState } from '../../hooks/useScrapeTracking.js';
 import type { Theater } from '../../types';
 import LinkButton from '../ui/LinkButton';
 import { AdminTable, type AdminTableColumn } from './AdminTable.js';
@@ -7,6 +8,7 @@ interface TheatersTableProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  singleScrapes: SingleScrapes;
   onScrapeSingle: (theaterId: string) => Promise<void>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
@@ -24,6 +26,7 @@ export function TheatersTable({
   canScrapeSingle,
   canUpdate,
   canDelete,
+  singleScrapes,
   onScrapeSingle,
   onEdit,
   onDelete,
@@ -37,6 +40,7 @@ export function TheatersTable({
           canScrapeSingle={canScrapeSingle}
           canUpdate={canUpdate}
           canDelete={canDelete}
+          singleScrape={singleScrapes[theater.id]}
           onScrapeSingle={onScrapeSingle}
           onEdit={onEdit}
           onDelete={onDelete}
@@ -51,6 +55,7 @@ interface TheaterRowProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  singleScrape?: SingleScrapeState;
   onScrapeSingle: (theaterId: string) => Promise<void>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
@@ -61,6 +66,7 @@ function TheaterRow({
   canScrapeSingle,
   canUpdate,
   canDelete,
+  singleScrape,
   onScrapeSingle,
   onEdit,
   onDelete,
@@ -82,6 +88,7 @@ function TheaterRow({
             <LinkButton
               variant="success"
               onClick={() => { onScrapeSingle(theater.id); }}
+              disabled={singleScrape?.isPending}
               data-testid={`scrape-theater-${theater.id}`}
             >
               Scraper
@@ -105,6 +112,11 @@ function TheaterRow({
             </LinkButton>
           )}
         </div>
+        {singleScrape?.error && (
+          <p className="mt-1 ml-auto max-w-xs whitespace-normal break-words text-red-600">
+            {singleScrape.error}
+          </p>
+        )}
       </td>
     </tr>
   );

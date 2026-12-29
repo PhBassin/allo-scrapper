@@ -1,9 +1,10 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import TheatersPage from './TheatersPage';
 import * as theatersApi from '../../api/theaters';
 import * as clientApi from '../../api/client';
+import { ApiError } from '../../api/core.js';
 import { AuthContext } from '../../contexts/AuthContext';
 import type { PermissionName } from '../../types/role';
 
@@ -246,6 +247,207 @@ describe('TheatersPage - Per-theater scrape button', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('scrape-progress')).toBeInTheDocument();
+    });
+  });
+});
+
+describe('TheatersPage - refused per-theater scrape', () => {
+  const DEFAULT_ERROR = 'Erreur lors du démarrage du scraping';
+
+  beforeEach(() => {
+    vi.mocked(theatersApi.getTheaters).mockResolvedValue(mockTheaters);
+    vi.mocked(clientApi.getScrapeStatus).mockResolvedValue({ isRunning: false });
+    vi.mocked(clientApi.triggerScrape).mockResolvedValue({ reportId: 1, message: 'ok' });
+    vi.mocked(clientApi.triggerTheaterScrape).mockResolvedValue({ reportId: 2, message: 'ok' });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    {
+      name: "the server's message",
+      error: new ApiError('HTTP 500', 500, { error: 'Simulated server error' }),
+      expected: 'Simulated server error',
+    },
+    { name: 'a default message when the server gives none', error: new ApiError('HTTP 500', 500), expected: DEFAULT_ERROR },
+    {
+      name: 'a default message when the server gives an empty one',
+      error: new ApiError('HTTP 500', 500, { error: '' }),
+      expected: DEFAULT_ERROR,
+    },
+    { name: 'a default message on a network error', error: new ApiError('Failed to fetch', 0), expected: DEFAULT_ERROR },
+    { name: 'a default message on an unexpected error', error: new Error('boom'), expected: DEFAULT_ERROR },
+  ])('shows $name', async ({ error, expected }) => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(error);
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await screen.findByTestId('scrape-theater-C0153'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByTestId('scrape-progress')).not.toBeInTheDocument();
+  });
+
+  it('opens the progress panel without an error on a 409 (already running)', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(
+      new ApiError('Already running', 409, { error: 'Already running' })
+    );
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await screen.findByTestId('scrape-theater-C0153'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.queryByText('Already running')).not.toBeInTheDocument();
+    expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
+  const findScrapeButton = (theaterId: string) => screen.findByTestId(`scrape-theater-${theaterId}`);
+  const getRow = (theaterId: string) => screen.getByTestId(`scrape-theater-${theaterId}`).closest('tr')!;
+
+  it('shows the error in the row of the refused theater only', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(new ApiError('HTTP 500', 500));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0002'));
+
+    await screen.findByText(DEFAULT_ERROR);
+    expect(within(getRow('C0002')).getByText(DEFAULT_ERROR)).toBeInTheDocument();
+    expect(within(getRow('C0153')).queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
+  it('disables the button during the request, and enables it again after a refusal', async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(clientApi.triggerTheaterScrape).mockReturnValue(
+      new Promise((_, reject) => { refuse = reject; })
+    );
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+
+    expect(screen.getByTestId('scrape-theater-C0153')).toBeDisabled();
+    expect(screen.getByTestId('scrape-theater-C0002')).toBeEnabled();
+
+    await act(async () => refuse(new ApiError('HTTP 500', 500)));
+
+    expect(screen.getByTestId('scrape-theater-C0153')).toBeEnabled();
+  });
+
+  it('enables the button again after an accepted scrape', async () => {
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('scrape-theater-C0153')).toBeEnabled());
+  });
+
+  it('keeps a late refusal in its own row when another theater was accepted meanwhile', async () => {
+    let refuseFirst!: (error: Error) => void;
+    vi.mocked(clientApi.triggerTheaterScrape).mockReturnValueOnce(
+      new Promise((_, reject) => { refuseFirst = reject; })
+    );
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    fireEvent.click(screen.getByTestId('scrape-theater-C0002'));
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    await act(async () => refuseFirst(new ApiError('HTTP 500', 500)));
+
+    expect(within(getRow('C0153')).getByText(DEFAULT_ERROR)).toBeInTheDocument();
+    expect(within(getRow('C0002')).queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
+  it('still shows the error of a failed reload of the theaters', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(clientApi.triggerTheaterScrape)
+        .mockResolvedValueOnce({ reportId: 2, message: 'ok' })
+        .mockRejectedValueOnce(new ApiError('HTTP 500', 500));
+      renderWithAuth(<TheatersPage />);
+
+      fireEvent.click(await findScrapeButton('C0002'));
+      await screen.findByTestId('scrape-progress');
+      fireEvent.click(screen.getByTestId('scrape-theater-C0153'));
+      await screen.findByText(DEFAULT_ERROR);
+
+      // The end of the running scrape reloads the theaters
+      vi.mocked(theatersApi.getTheaters).mockRejectedValue(new Error('Reload failed'));
+      fireEvent.click(screen.getByText('Simulate Complete'));
+      act(() => { vi.advanceTimersByTime(2500); });
+
+      expect(await screen.findByText('Reload failed')).toBeInTheDocument();
+      expect(within(getRow('C0153')).getByText(DEFAULT_ERROR)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears the error of the row on its next attempt', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValueOnce(new ApiError('HTTP 500', 500));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    await screen.findByText(DEFAULT_ERROR);
+    fireEvent.click(screen.getByTestId('scrape-theater-C0153'));
+
+    expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+  });
+
+  it('clears the errors of the rows when all theaters are scraped', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(new ApiError('HTTP 500', 500));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    fireEvent.click(screen.getByTestId('scrape-theater-C0002'));
+    await waitFor(() => expect(screen.getAllByText(DEFAULT_ERROR)).toHaveLength(2));
+    fireEvent.click(screen.getByTestId('scrape-all-button'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
+  it('keeps the button of a pending row disabled when all theaters are scraped', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockReturnValue(new Promise(() => {}));
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await findScrapeButton('C0153'));
+    fireEvent.click(screen.getByTestId('scrape-all-button'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('scrape-theater-C0153')).toBeDisabled();
+  });
+
+  describe('when the search hides the row during the request', () => {
+    const search = (value: string) =>
+      fireEvent.change(screen.getByTestId('theater-search-input'), { target: { value } });
+
+    let refuse!: (error: Error) => void;
+
+    beforeEach(async () => {
+      vi.mocked(clientApi.triggerTheaterScrape).mockReturnValue(
+        new Promise((_, reject) => { refuse = reject; })
+      );
+      renderWithAuth(<TheatersPage />);
+      fireEvent.click(await findScrapeButton('C0153'));
+      search('Wepler');
+      expect(screen.queryByTestId('scrape-theater-C0153')).not.toBeInTheDocument();
+    });
+
+    it('shows a refusal received meanwhile once the row is back', async () => {
+      await act(async () => refuse(new ApiError('HTTP 500', 500)));
+      search('');
+
+      expect(within(getRow('C0153')).getByText(DEFAULT_ERROR)).toBeInTheDocument();
+      expect(screen.getByTestId('scrape-theater-C0153')).toBeEnabled();
+    });
+
+    it('keeps the button disabled when the row is back before the answer', () => {
+      search('');
+
+      expect(screen.getByTestId('scrape-theater-C0153')).toBeDisabled();
+      expect(screen.getByTestId('scrape-theater-C0002')).toBeEnabled();
     });
   });
 });

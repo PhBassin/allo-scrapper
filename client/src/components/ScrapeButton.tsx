@@ -1,5 +1,6 @@
 import { useState, useContext } from 'react';
 import { AuthContext } from '../contexts/AuthContext';
+import { getScrapeTriggerError } from '../utils/scrapeError.js';
 
 interface ScrapeButtonProps {
   onTrigger: () => Promise<void>;
@@ -45,15 +46,11 @@ export default function ScrapeButton({
       // Reset success message after 3 seconds
       setTimeout(() => setSuccess(false), 3000);
     } catch (err: unknown) {
-      if (err && typeof err === 'object' && ('status' in err || 'data' in err)) {
-        const apiError = err as import('../api/client').ApiError;
-        if (apiError.status === 409) {
-          onScrapeStart?.();
-        } else {
-          setError(apiError.data?.error || 'Erreur lors du démarrage du scraping');
-        }
+      const message = getScrapeTriggerError(err);
+      if (message === null) {
+        onScrapeStart?.();
       } else {
-        setError('Erreur lors du démarrage du scraping');
+        setError(message);
       }
     } finally {
       setIsLoading(false);
