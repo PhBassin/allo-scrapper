@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import pg from 'pg';
-import { dropTestDatabase } from './pg-database.js';
+import { connectClient, dropTestDatabase } from './pg-database.js';
 
 const databaseUrl = process.env.SERVER_TEST_DATABASE_URL;
 
@@ -24,8 +24,7 @@ describe.skipIf(!databaseUrl)('dropTestDatabase (PostgreSQL)', () => {
   let poolErrors: Error[];
 
   beforeEach(async () => {
-    admin = new pg.Client({ connectionString: databaseUrl });
-    await admin.connect();
+    admin = await connectClient(databaseUrl!);
     databaseName = `test_drop_${process.pid}_${Date.now()}`;
     await admin.query(`CREATE DATABASE ${databaseName}`);
     const url = new URL(databaseUrl!);
@@ -35,8 +34,8 @@ describe.skipIf(!databaseUrl)('dropTestDatabase (PostgreSQL)', () => {
   });
 
   afterEach(async () => {
-    await admin.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
-    await admin.end();
+    await admin?.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+    await admin?.end();
   });
 
   function createPool(config: pg.PoolConfig = {}): pg.Pool {
