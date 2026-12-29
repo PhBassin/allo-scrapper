@@ -734,8 +734,8 @@ The system defines which permissions grant access to the `/admin` panel via the 
 **Definition**:
 ```typescript
 export const ADMIN_PERMISSIONS: PermissionName[] = [
-  // Users (5)
-  'users:list', 'users:create', 'users:update', 'users:delete', 'users:read',
+  // Users (1): the others open no tab without the list
+  'users:list',
   
   // Scraper (2)
   'scraper:trigger', 'scraper:trigger_single',
@@ -757,7 +757,7 @@ export const ADMIN_PERMISSIONS: PermissionName[] = [
 ];
 ```
 
-**Total**: All 26 permissions are included
+The list holds only the permissions that open at least one admin tab.
 
 #### Usage in Routing
 
