@@ -49,7 +49,12 @@ export function useScrapeTracking() {
       await triggerTheaterScrape(theaterId);
       handleScrapeStart();
     } catch (error) {
-      setSingleScrapeError(getScrapeTriggerError(error));
+      const message = getScrapeTriggerError(error);
+      if (message === null) {
+        handleScrapeStart();
+      } else {
+        setSingleScrapeError(message);
+      }
     }
   };
 

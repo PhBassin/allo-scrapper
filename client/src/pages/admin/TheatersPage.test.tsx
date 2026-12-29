@@ -289,6 +289,19 @@ describe('TheatersPage - refused per-theater scrape', () => {
     expect(screen.queryByTestId('scrape-progress')).not.toBeInTheDocument();
   });
 
+  it('opens the progress panel without an error on a 409 (already running)', async () => {
+    vi.mocked(clientApi.triggerTheaterScrape).mockRejectedValue(
+      new ApiError('Already running', 409, { error: 'Already running' })
+    );
+    renderWithAuth(<TheatersPage />);
+
+    fireEvent.click(await screen.findByTestId('scrape-theater-C0153'));
+
+    expect(await screen.findByTestId('scrape-progress')).toBeInTheDocument();
+    expect(screen.queryByText('Already running')).not.toBeInTheDocument();
+    expect(screen.queryByText(DEFAULT_ERROR)).not.toBeInTheDocument();
+  });
+
   it.each(['scrape-theater-C0002', 'scrape-all-button'])(
     'clears the error on the next attempt, from %s',
     async (nextButton) => {
