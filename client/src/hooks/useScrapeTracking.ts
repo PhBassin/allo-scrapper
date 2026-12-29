@@ -13,7 +13,6 @@ import { getScrapeTriggerError } from '../utils/scrapeError';
 export function useScrapeTracking() {
   const queryClient = useQueryClient();
   const [showProgress, setShowProgress] = useState(false);
-  const [singleScrapeError, setSingleScrapeError] = useState<string | null>(null);
 
   // Restore panel if a scrape is already running when the page mounts
   useEffect(() => {
@@ -38,24 +37,19 @@ export function useScrapeTracking() {
   }, [queryClient]);
 
   const triggerAll = async () => {
-    setSingleScrapeError(null);
     await triggerScrape();
   };
 
-  // Never rejects: a refusal is reported through `singleScrapeError`
-  const triggerSingle = async (theaterId: string) => {
-    setSingleScrapeError(null);
+  /** Never rejects: resolves to the message to show when the scrape is refused, else to `null`. */
+  const triggerSingle = async (theaterId: string): Promise<string | null> => {
     try {
       await triggerTheaterScrape(theaterId);
-      handleScrapeStart();
     } catch (error) {
       const message = getScrapeTriggerError(error);
-      if (message === null) {
-        handleScrapeStart();
-      } else {
-        setSingleScrapeError(message);
-      }
+      if (message !== null) return message;
     }
+    handleScrapeStart();
+    return null;
   };
 
   return {
@@ -65,6 +59,5 @@ export function useScrapeTracking() {
     handleScrapeComplete,
     triggerAll,
     triggerSingle,
-    singleScrapeError,
   };
 }

@@ -61,7 +61,7 @@ const TheatersPage: React.FC = () => {
         </div>
       )}
 
-      <TheatersMessages successMessage={crud.successMessage} errorMessage={scrape.singleScrapeError ?? error} />
+      <TheatersMessages successMessage={crud.successMessage} errorMessage={error} />
 
       <TheaterSearch value={searchQuery} onChange={setSearchQuery} />
 
@@ -141,7 +141,7 @@ interface TheaterListProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  onScrapeSingle: (theaterId: string) => Promise<void>;
+  onScrapeSingle: (theaterId: string) => Promise<string | null>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }

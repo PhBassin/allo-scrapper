@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Theater } from '../../types';
 import LinkButton from '../ui/LinkButton';
 import { AdminTable, type AdminTableColumn } from './AdminTable.js';
@@ -7,7 +8,8 @@ interface TheatersTableProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  onScrapeSingle: (theaterId: string) => Promise<void>;
+  /** Resolves to the message to show in the row when the scrape is refused, else to `null`. */
+  onScrapeSingle: (theaterId: string) => Promise<string | null>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }
@@ -51,7 +53,8 @@ interface TheaterRowProps {
   canScrapeSingle: boolean;
   canUpdate: boolean;
   canDelete: boolean;
-  onScrapeSingle: (theaterId: string) => Promise<void>;
+  /** Resolves to the message to show in the row when the scrape is refused, else to `null`. */
+  onScrapeSingle: (theaterId: string) => Promise<string | null>;
   onEdit: (theater: Theater) => void;
   onDelete: (theater: Theater) => void;
 }
@@ -65,6 +68,16 @@ function TheaterRow({
   onEdit,
   onDelete,
 }: TheaterRowProps) {
+  const [isTriggering, setIsTriggering] = useState(false);
+  const [scrapeError, setScrapeError] = useState<string | null>(null);
+
+  const handleScrape = async () => {
+    setIsTriggering(true);
+    setScrapeError(null);
+    setScrapeError(await onScrapeSingle(theater.id));
+    setIsTriggering(false);
+  };
+
   return (
     <tr className="hover:bg-gray-50">
       <td className="px-6 py-4 whitespace-nowrap">
@@ -81,7 +94,8 @@ function TheaterRow({
           {canScrapeSingle && (
             <LinkButton
               variant="success"
-              onClick={() => { onScrapeSingle(theater.id); }}
+              onClick={handleScrape}
+              disabled={isTriggering}
               data-testid={`scrape-theater-${theater.id}`}
             >
               Scraper
@@ -105,6 +119,11 @@ function TheaterRow({
             </LinkButton>
           )}
         </div>
+        {scrapeError && (
+          <p className="mt-1 ml-auto max-w-xs whitespace-normal break-words text-red-600">
+            {scrapeError}
+          </p>
+        )}
       </td>
     </tr>
   );
