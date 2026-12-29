@@ -36,14 +36,6 @@ export function useScrapeProgress(onComplete?: (success: boolean) => void) {
         }));
 
         if (event.type === 'completed') {
-          // Reset events array to avoid accumulation
-          setTimeout(() => {
-            setState((prev) => ({
-              ...prev,
-              events: [event],
-            }));
-          }, 100);
-          
           onCompleteRef.current?.(true);
           
           // Close SSE connection after completion to avoid flickering

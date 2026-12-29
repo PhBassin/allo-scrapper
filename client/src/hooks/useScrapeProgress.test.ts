@@ -89,4 +89,37 @@ describe('useScrapeProgress', () => {
 
     expect(onComplete).toHaveBeenCalledWith(false);
   });
+
+  describe('events of the run', () => {
+    let emit: (...events: any[]) => void;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mockSubscribe.mockImplementation((cb) => {
+        emit = (...events) => act(() => events.forEach(cb));
+        return mockUnsubscribe;
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should keep the events of the run after completed, once all delays have elapsed', () => {
+      const run = [
+        { type: 'started', total_theaters: 1, total_dates: 1 },
+        { type: 'theater_completed', theater_name: 'A', total_movies: 1 },
+        { type: 'completed', summary: {} },
+      ];
+      const { result } = renderHook(() => useScrapeProgress());
+
+      emit(...run);
+      act(() => vi.advanceTimersByTime(5000));
+
+      expect(result.current.events).toEqual(run);
+      expect(result.current.latestEvent).toEqual(run[2]);
+      expect(result.current.isConnected).toBe(false);
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+  });
 });
