@@ -101,4 +101,8 @@ describe.skipIf(!databaseUrl)('dropTestDatabase (PostgreSQL)', () => {
       await inside.end();
     }
   });
+
+  it('has nothing to drop when the setup failed before it reached the server', async () => {
+    await expect(dropTestDatabase(undefined, databaseName, [undefined])).resolves.toBeUndefined();
+  });
 });

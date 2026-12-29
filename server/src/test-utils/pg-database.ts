@@ -32,11 +32,14 @@ async function waitForDisconnection(admin: pg.Client, databaseName: string, time
  * The database is dropped even when the cleanup fails; every failure is then reported.
  */
 export async function dropTestDatabase(
-  admin: pg.Client,
+  admin: pg.Client | undefined,
   databaseName: string,
   connections: (Closable | undefined)[],
   timeoutMs = 5_000
 ): Promise<void> {
+  // The setup failed before it could create the database.
+  if (!admin) return;
+
   const errors: unknown[] = [];
   const collect = (error: unknown) => { errors.push(error); };
 
