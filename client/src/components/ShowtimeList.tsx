@@ -10,7 +10,6 @@ interface ShowtimeListProps {
 
 function ShowtimeList({ showtimes, movie, theater }: ShowtimeListProps) {
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const showtimesByVersion = useMemo(() => showtimes.reduce((acc, showtime) => {
     const version = showtime.version || 'VF';
@@ -43,44 +42,64 @@ function ShowtimeList({ showtimes, movie, theater }: ShowtimeListProps) {
           <div className="flex flex-wrap gap-2">
             {versionShowtimes.map((showtime, index) => {
               const key = `${version}-${showtime.time}-${index}`;
-              const isOpen = openKey === key;
-              const anchorRef = { current: buttonRefs.current.get(key) ?? null };
-
               return (
-                <div key={key} className="relative">
-                  <button
-                    type="button"
-                    ref={(el) => {
-                      if (el) buttonRefs.current.set(key, el);
-                      else buttonRefs.current.delete(key);
-                    }}
-                    onClick={() => handleToggle(key)}
-                    aria-haspopup="menu"
-                    aria-expanded={isOpen}
-                    className={`px-3 py-1 rounded text-sm font-medium transition active:scale-95 cursor-pointer ${
-                      isOpen
-                        ? 'bg-primary text-black shadow-sm'
-                        : 'bg-gray-100 text-gray-700 hover:bg-yellow-100 hover:text-black'
-                    }`}
-                  >
-                    {showtime.time}
-                  </button>
-
-                  {isOpen && (
-                    <CalendarPopover
-                      showtime={showtime}
-                      movie={movie}
-                      theater={theater}
-                      anchorRef={anchorRef}
-                      onClose={handleClose}
-                    />
-                  )}
-                </div>
+                <ShowtimeButton
+                  key={key}
+                  showtime={showtime}
+                  movie={movie}
+                  theater={theater}
+                  isOpen={openKey === key}
+                  onToggle={() => handleToggle(key)}
+                  onClose={handleClose}
+                />
               );
             })}
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+interface ShowtimeButtonProps {
+  showtime: Showtime;
+  movie: Movie;
+  theater: Theater;
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}
+
+/** One showtime, with the calendar menu anchored to its button. */
+function ShowtimeButton({ showtime, movie, theater, isOpen, onToggle, onClose }: ShowtimeButtonProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        ref={buttonRef}
+        onClick={onToggle}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        className={`px-3 py-1 rounded text-sm font-medium transition active:scale-95 cursor-pointer ${
+          isOpen
+            ? 'bg-primary text-black shadow-sm'
+            : 'bg-gray-100 text-gray-700 hover:bg-yellow-100 hover:text-black'
+        }`}
+      >
+        {showtime.time}
+      </button>
+
+      {isOpen && (
+        <CalendarPopover
+          showtime={showtime}
+          movie={movie}
+          theater={theater}
+          anchorRef={buttonRef}
+          onClose={onClose}
+        />
+      )}
     </div>
   );
 }
