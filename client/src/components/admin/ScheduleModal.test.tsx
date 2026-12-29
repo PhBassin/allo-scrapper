@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ScheduleModal from './ScheduleModal';
+import { CRON_PRESETS } from '../../utils/cron';
 import type { ScrapeSchedule } from '../../types';
 
 const makeSchedule = (overrides: Partial<ScrapeSchedule> = {}): ScrapeSchedule => ({
@@ -76,19 +77,34 @@ describe('ScheduleModal', () => {
     });
   });
 
-  // The simple controls cannot represent these crons. What happens to them is
-  // the existing behavior, not a goal: the second one loses its meaning.
-  it.each([
-    { cron: '0 3 * * 3-5', saved: '0 3 * * 3-5', case: 'keeps, as the controls do not change' },
-    { cron: '0 */6 * * *', saved: '0 0 * * *', case: 'rewrites from the controls, which change' },
-  ])('$case, the cron $cron saved without any edit', async ({ cron, saved }) => {
+  // The simple controls cannot represent these crons: saving must not rebuild
+  // them from the controls.
+  it.each(['0 */6 * * *', '0 3 * * 1-5', '0 3 * * 3-5'])('keeps the cron %s saved without any edit', async (cron) => {
     const { onSave, update } = renderModal({ isOpen: false, schedule: null });
     update({ isOpen: true, schedule: makeSchedule({ cron_expression: cron }) });
-    expect(screen.getByText(saved)).toBeInTheDocument();
+    expect(screen.getByText(cron)).toBeInTheDocument();
 
     click('Save');
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: saved })));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: cron })));
+  });
+
+  it('keeps a cron the simple controls cannot represent when only the other fields change', async () => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule({ cron_expression: '0 3 * * 1-5' }) });
+    fireEvent.change(nameInput(), { target: { value: 'Weekdays' } });
+    fireEvent.change(descriptionInput(), { target: { value: 'Working days' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+
+    click('Save');
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        name: 'Weekdays',
+        description: 'Working days',
+        cron_expression: '0 3 * * 1-5',
+        enabled: true,
+      })
+    );
   });
 
   it('drops the unsaved input, the errors and the advanced mode when reopened', () => {
@@ -160,6 +176,15 @@ describe('ScheduleModal', () => {
 
     expect(screen.getByText('0 3 1 * *')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Monthly')).toBeInTheDocument();
+  });
+
+  it.each(CRON_PRESETS)('saves the exact cron of the preset "$label"', async ({ label, value }) => {
+    const { onSave } = renderModal({ isOpen: true, schedule: makeSchedule() });
+
+    click(label);
+    click('Save');
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cron_expression: value })));
   });
 
   it('saves the cron typed in advanced mode', async () => {
