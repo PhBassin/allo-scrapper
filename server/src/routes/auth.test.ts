@@ -147,7 +147,7 @@ describe('Auth Routes', () => {
                 .send({ username: 'admin', password: 'p'.repeat(passwordUtils.MAX_VERIFIABLE_PASSWORD_LENGTH + 1) });
 
             expect(response.status).toBe(401);
-            expect(response.body).toEqual({ success: false, error: 'Invalid credentials' });
+            expect(response.body).toEqual({ success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' });
         });
 
         it('should return a user and token for valid credentials', async () => {
@@ -221,6 +221,7 @@ describe('Auth Routes', () => {
             expect(response.status).toBe(401);
             expect(response.body.success).toBe(false);
             expect(response.body.error).toBe('Invalid credentials');
+            expect(response.body.code).toBe('INVALID_CREDENTIALS');
         });
 
         it('should execute constant-time comparison for unknown user', async () => {
@@ -234,6 +235,7 @@ describe('Auth Routes', () => {
             expect(response.status).toBe(401);
             expect(response.body.success).toBe(false);
             expect(response.body.error).toBe('Invalid credentials');
+            expect(response.body.code).toBe('INVALID_CREDENTIALS');
 
             // Verify that comparePassword was called even though user was not found
             expect(compareSpy).toHaveBeenCalled();
@@ -249,6 +251,7 @@ describe('Auth Routes', () => {
             expect(response.status).toBe(401);
             expect(response.body.success).toBe(false);
             expect(response.body.error).toBe('Invalid credentials');
+            expect(response.body.code).toBe('INVALID_CREDENTIALS');
         });
 
         it('should return 400 for missing credentials', async () => {
@@ -363,6 +366,7 @@ describe('Auth Routes', () => {
             expect(response.status).toBe(401);
             expect(response.body.success).toBe(false);
             expect(response.body.error).toBe('Current password is incorrect');
+            expect(response.body.code).toBe('INVALID_CREDENTIALS');
         });
 
         it('should change password successfully with valid inputs', async () => {

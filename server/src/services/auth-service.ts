@@ -10,7 +10,7 @@ import type { PermissionName } from '../types/role.js';
 import { getCurrentSecret } from '../utils/jwt-secrets.js';
 import type { AccessTokenPayload } from '../utils/access-token.js';
 import { revokeAllUserTokens } from '../repositories/refresh-token-repository.js';
-import { ValidationError, AuthError, NotFoundError } from '../utils/errors.js';
+import { ValidationError, InvalidCredentialsError, NotFoundError } from '../utils/errors.js';
 import { reserveLoginAttempt } from './login-throttle.js';
 
 // Pre-computed hash for 'dummy' (cost 10) to prevent timing attacks
@@ -116,7 +116,7 @@ export class AuthService {
     const isMatch = await comparePassword(password, hashToCompare);
 
     if (!user || !isMatch) {
-      throw new AuthError('Invalid credentials');
+      throw new InvalidCredentialsError('Invalid credentials');
     }
     await attempt.succeeded();
 
@@ -146,7 +146,7 @@ export class AuthService {
 
     const isMatch = await comparePassword(currentPassword, user.password_hash);
     if (!isMatch) {
-      throw new AuthError('Current password is incorrect');
+      throw new InvalidCredentialsError('Current password is incorrect');
     }
 
     const newPasswordHash = await hashPassword(newPassword);
