@@ -497,7 +497,8 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
       const { client, db } = await databaseAt029();
       const before = await linkedRows(client);
 
-      await runMigrations(db);
+      // 030 alone: a later migration changes the settings (031, the body font).
+      await applyMigration(db, MIGRATION);
 
       expect(await linkedRows(client)).toEqual(before);
     });
