@@ -185,7 +185,7 @@ export async function resetSettings(db: DB, userId: number): Promise<AppSettings
       color_success = '#10B981',
       color_error = '#EF4444',
       font_primary = 'Inter',
-      font_secondary = 'Roboto',
+      font_secondary = 'Inter',
       footer_text = NULL,
       footer_links = '[]'::jsonb,
       email_from_name = 'Allo-Scrapper',

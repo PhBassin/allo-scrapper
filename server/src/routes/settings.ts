@@ -29,8 +29,8 @@ const INPUT_LIMITS = {
   footer_text: 500,
   email_from_name: 100,
   email_from_address: 255,
-  font_family_heading: 100,
-  font_family_body: 100,
+  font_primary: 100,
+  font_secondary: 100,
 } as const;
 
 /**
@@ -115,6 +115,23 @@ function validateInputLengths(updates: AppSettingsUpdate): void {
     if (typeof value === 'string' && value.length > limit) {
       throw new ValidationError(`${field} exceeds maximum length of ${limit} characters`);
     }
+  }
+}
+
+/**
+ * Cut the over-long fonts of an import down to their limit, in place. Rejecting
+ * them would refuse the whole backup, which holds the stored fonts as they are.
+ * Keeps the whole families that fit, and Inter when not even the first one does.
+ */
+function shortenImportedFonts(settings: AppSettingsUpdate): void {
+  for (const field of ['font_primary', 'font_secondary'] as const) {
+    const value = settings[field];
+    const limit = INPUT_LIMITS[field];
+    if (typeof value !== 'string' || value.length <= limit) continue;
+
+    const lastComma = value.lastIndexOf(',', limit);
+    settings[field] = value.slice(0, Math.max(lastComma, 0)).trim() || 'Inter';
+    logger.warn(`Imported ${field} shortened to fit ${limit} characters`);
   }
 }
 
@@ -268,6 +285,7 @@ router.post('/import', protectedLimiter, requireAuth, requirePermission('setting
     if (!importData.version || !importData.settings) {
       return next(new ValidationError('Invalid import data format'));
     }
+    shortenImportedFonts(importData.settings);
 
     const importedSettings = await importSettings(db, importData, req.user!.id);
 

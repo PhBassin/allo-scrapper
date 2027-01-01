@@ -22,6 +22,7 @@ import type { DB } from './index.js';
 import { dropTestDatabase } from '../test-utils/pg-database.js';
 import { UserService } from '../services/user-service.js';
 import { getRateLimitAuditLog } from './rate-limit-queries.js';
+import { resetSettings } from './settings-queries.js';
 import { getAllSchedules, getScheduleById, updateSchedule } from './schedule-queries.js';
 import { applyMigration, createSchemaTable, MIGRATION_LOCK_KEY, runMigrations } from './migrations.js';
 
@@ -332,6 +333,83 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
     });
   });
 
+  describe('031: factory body font', () => {
+    const MIGRATION = '031_default_body_font_inter.sql';
+
+    async function fonts(client: pg.Client) {
+      const result = await client.query('SELECT font_primary, font_secondary FROM app_settings');
+      return result.rows;
+    }
+
+    async function fontDefaults(client: pg.Client) {
+      const result = await client.query(`
+        SELECT column_default FROM information_schema.columns
+        WHERE table_name = 'app_settings' AND column_name IN ('font_primary', 'font_secondary')
+        ORDER BY column_name`);
+      return result.rows.map((r) => r.column_default);
+    }
+
+    async function databaseAt030() {
+      const { client, db } = await emptyDatabase();
+      await createSchemaTable(db);
+      for (const file of (await migrationFiles()).filter((f) => f < '031')) {
+        await applyMigration(db, file);
+      }
+      return { client, db };
+    }
+
+    it('gives a fresh database Inter for the headings and the text', async () => {
+      const { client, db } = await emptyDatabase();
+
+      await runMigrations(db);
+
+      expect(await fonts(client)).toEqual([{ font_primary: 'Inter', font_secondary: 'Inter' }]);
+      expect(await fontDefaults(client)).toEqual([`'Inter'::text`, `'Inter'::text`]);
+    });
+
+    it('replaces the stored Roboto of a database at 030, and nothing else', async () => {
+      const { client, db } = await databaseAt030();
+      const { rows: [before] } = await client.query('SELECT * FROM app_settings');
+      expect(before.font_secondary).toBe('Roboto');
+
+      await runMigrations(db);
+
+      const after = await client.query('SELECT * FROM app_settings');
+      expect(after.rows).toEqual([{ ...before, font_secondary: 'Inter' }]);
+    });
+
+    it('keeps another body font, and a Roboto heading font', async () => {
+      const { client, db } = await databaseAt030();
+      await client.query(`UPDATE app_settings SET font_primary = 'Roboto', font_secondary = 'Lato'`);
+
+      await runMigrations(db);
+
+      expect(await fonts(client)).toEqual([{ font_primary: 'Roboto', font_secondary: 'Lato' }]);
+    });
+
+    it('re-applies as a no-op, a later choice of Roboto included', async () => {
+      const { client, db } = await databaseAt030();
+      await runMigrations(db);
+      await client.query(`UPDATE app_settings SET font_secondary = 'Roboto'`);
+      const schemaBefore = await schemaSnapshot(client);
+
+      await client.query(await fs.readFile(path.join(migrationsDir, MIGRATION), 'utf8'));
+
+      expect(await schemaSnapshot(client)).toEqual(schemaBefore);
+      expect(await fonts(client)).toEqual([{ font_primary: 'Inter', font_secondary: 'Roboto' }]);
+    });
+
+    it('resets the settings to Inter', async () => {
+      const { client, db } = await emptyDatabase();
+      await runMigrations(db);
+      await client.query(`UPDATE app_settings SET font_primary = 'Lora', font_secondary = 'Karla'`);
+
+      await resetSettings(db, 1);
+
+      expect(await fonts(client)).toEqual([{ font_primary: 'Inter', font_secondary: 'Inter' }]);
+    });
+  });
+
   describe('030: user deletion', () => {
     const MIGRATION = '030_set_null_on_user_deletion.sql';
     const SET_NULL_COLUMNS = [
@@ -419,7 +497,8 @@ describe.skipIf(!databaseUrl)('migration runner (PostgreSQL)', () => {
       const { client, db } = await databaseAt029();
       const before = await linkedRows(client);
 
-      await runMigrations(db);
+      // 030 alone: a later migration changes the settings (031, the body font).
+      await applyMigration(db, MIGRATION);
 
       expect(await linkedRows(client)).toEqual(before);
     });

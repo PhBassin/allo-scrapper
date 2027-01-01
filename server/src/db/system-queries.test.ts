@@ -113,6 +113,7 @@ describe('System Queries', () => {
             { version: '028_partial_scrape_attempts.sql' },
             { version: '029_queued_reports_and_heartbeat.sql' },
             { version: '030_set_null_on_user_deletion.sql' },
+            { version: '031_default_body_font_inter.sql' },
           ],
         }),
       } as unknown as DB;

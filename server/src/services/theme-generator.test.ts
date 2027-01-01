@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   extractGoogleFont,
@@ -425,5 +426,75 @@ describe('generateThemeCSS', () => {
 
     const css = await generateThemeCSS(mockDb);
     expect(css).toContain('@charset "UTF-8"');
+  });
+});
+
+/** The fonts the settings page offers, read from the client so that the two cannot drift apart. */
+function offeredFonts(): string[] {
+  const selector = readFileSync(
+    new URL('../../../client/src/components/admin/FontSelector.tsx', import.meta.url),
+    'utf8'
+  );
+  const names = ['heading', 'body'].flatMap((group) => {
+    const list = new RegExp(`\\b${group}: \\[([^\\]]*)\\]`).exec(selector)?.[1];
+    const fonts = [...(list ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    if (fonts.length === 0) throw new Error(`No ${group} font found in FontSelector.tsx`);
+    return fonts;
+  });
+  return [...new Set(names)];
+}
+
+describe('fonts of the settings page', () => {
+  it.each(offeredFonts())('loads %s from Google Fonts', (font) => {
+    expect(extractGoogleFont(font)).toBe(font);
+  });
+
+  it.each(['', '   '])('falls back to Inter when a saved font is blank (%j)', async (blank) => {
+    const db = {
+      query: vi.fn().mockResolvedValue({
+        rows: [{ id: 1, font_primary: blank, font_secondary: blank, footer_links: [] }],
+      }),
+    };
+
+    const css = await generateThemeCSS(db as any);
+
+    expect(css).toContain('--font-primary: Inter;');
+    expect(css).toContain('--font-secondary: Inter;');
+    expect(css).toContain('family=Inter:');
+  });
+
+  it('uses Inter for the headings and the text when there are no settings', async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+
+    const css = await generateThemeCSS(db as any);
+
+    expect(css).toContain('--font-primary: Inter;');
+    expect(css).toContain('--font-secondary: Inter;');
+    expect(css).not.toContain('Roboto');
+  });
+});
+
+describe('saved fonts that are not a valid CSS font list', () => {
+  const variables = (font: string) =>
+    generateCSSVariables({ font_primary: font, font_secondary: font } as Parameters<typeof generateCSSVariables>[0]);
+
+  // An invalid value would void the whole font-family declaration that reads the variable.
+  it.each([
+    ['Source Sans 3', '"Source Sans 3"'],
+    ['Arial,', 'Arial'],
+    ['"Times New Roman", serif', 'Times New Roman, serif'],
+    ["'Source Sans 3', -apple-system, BlinkMacSystemFont", '"Source Sans 3", -apple-system, BlinkMacSystemFont'],
+    ['inherit', '"inherit"'],
+    ['Lora;', '"Lora;"'],
+    ['x; } body { display: none', '"x; } body { display: none"'],
+    // Quotes and backslashes are dropped, a line break counts as a space.
+    ['a"b\\c\nd', 'abc d'],
+    ['"",', 'Inter'],
+    ['', 'Inter'],
+  ])('writes %j as %s', (saved, written) => {
+    const css = variables(saved);
+
+    expect(css).toContain(`--font-primary: ${written};`);
+    expect(css).toContain(`--font-secondary: ${written};`);
   });
 });

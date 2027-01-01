@@ -63,7 +63,8 @@ describe('App - Theme Endpoint', () => {
         .expect(200);
 
       expect(res.headers['content-type']).toContain('text/css');
-      expect(res.headers['cache-control']).toBe('public, max-age=3600');
+      // Revalidated on each load, so saved settings show after a reload.
+      expect(res.headers['cache-control']).toBe('public, no-cache');
       expect(res.headers['etag']).toBeDefined();
       expect(res.text).toBe(mockCSS);
       expect(themeGenerator.generateThemeCSS).toHaveBeenCalledWith(mockDb);

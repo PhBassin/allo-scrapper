@@ -138,12 +138,9 @@ Customize 9 color variables with live preview:
 All colors must be valid hex codes (e.g., `#FECC00`, `#1F2937`, `#FFF`).
 
 #### 3. Typography
-- **Heading Font**: Choose from 15+ Google Fonts for headings (h1-h6)
-- **Body Font**: Choose font for body text and UI elements
-- **Live Preview**: See font changes in real-time
-
-**Available Google Fonts:**
-Inter, Roboto, Open Sans, Lato, Montserrat, Poppins, Raleway, Nunito, PT Sans, Source Sans Pro, Work Sans, Archivo, Manrope, DM Sans, Plus Jakarta Sans
+- **Heading Font** (h1-h6): Inter, Playfair Display, Montserrat, Oswald, Raleway, Merriweather, Lora, Bebas Neue, Poppins, Roboto Slab
+- **Body Font** (body text and UI elements): Roboto, Open Sans, Lato, Source Sans Pro, Nunito, Inter, Work Sans, PT Sans, Karla
+- **Live Preview**: See each font before saving
 
 #### 4. Footer Customization
 - **Footer Text**: Custom message with dynamic placeholders:

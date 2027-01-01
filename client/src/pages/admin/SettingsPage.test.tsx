@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import SettingsPage from './SettingsPage';
 import { AuthContext } from '../../contexts/AuthContext';
@@ -47,8 +47,8 @@ const mockSettingsContext = {
     color_border: '#E5E7EB',
     color_success: '#10B981',
     color_error: '#EF4444',
-    font_family_heading: 'Playfair Display',
-    font_family_body: 'Roboto',
+    font_primary: 'Playfair Display',
+    font_secondary: 'Roboto',
     footer_text: '© 2024 Test Theater',
     footer_links: [],
   },
@@ -66,8 +66,8 @@ const mockSettingsContext = {
     color_border: '#E5E7EB',
     color_success: '#10B981',
     color_error: '#EF4444',
-    font_family_heading: 'Playfair Display',
-    font_family_body: 'Roboto',
+    font_primary: 'Playfair Display',
+    font_secondary: 'Roboto',
     footer_text: '© 2024 Test Theater',
     footer_links: [],
     email_from_name: 'Test Theater',
@@ -231,5 +231,55 @@ describe('SettingsPage - Permission-based button visibility', () => {
     // And all inputs should be disabled
     const siteNameInput = screen.getByPlaceholderText('My Theater Site') as HTMLInputElement;
     expect(siteNameInput.disabled).toBe(true);
+  });
+});
+
+describe('SettingsPage - fonts', () => {
+  beforeEach(() => {
+    // jsdom has no FontFaceSet; the font preview waits on it.
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { ready: Promise.resolve(), status: 'loaded', check: () => true },
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts');
+    vi.clearAllMocks();
+  });
+
+  it('saves the chosen fonts under the names the server knows', async () => {
+    const updateSettings = vi.fn().mockResolvedValue(mockSettingsContext.adminSettings);
+    renderWithContexts(<SettingsPage />, undefined, { updateSettings });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Typography' }));
+    const [heading, body] = screen.getAllByRole('combobox');
+    // The saved fonts reach the form.
+    expect(heading).toHaveValue('Playfair Display');
+    expect(body).toHaveValue('Roboto');
+    fireEvent.change(heading, { target: { value: 'Lora' } });
+    fireEvent.change(body, { target: { value: 'Karla' } });
+    fireEvent.click(screen.getByTestId('save-settings-button'));
+
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ font_primary: 'Lora', font_secondary: 'Karla' })
+    );
+  });
+
+  it('does not send back a font that was not changed', async () => {
+    const updateSettings = vi.fn().mockResolvedValue(mockSettingsContext.adminSettings);
+    // Longer than the server accepts: stored by an earlier release or an import.
+    const adminSettings = { ...mockSettingsContext.adminSettings, font_primary: 'a'.repeat(120) };
+    renderWithContexts(<SettingsPage />, undefined, { adminSettings, updateSettings });
+
+    fireEvent.change(screen.getByPlaceholderText('My Theater Site'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('save-settings-button'));
+
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    const [updates] = updateSettings.mock.calls[0];
+    expect(updates).toMatchObject({ site_name: 'Renamed' });
+    expect(updates).not.toHaveProperty('font_primary');
+    expect(updates).not.toHaveProperty('font_secondary');
   });
 });

@@ -16,7 +16,9 @@ export function useTheme() {
     // Inject theme.css stylesheet
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '/api/theme.css';
+    // Releases up to 4.10 let the browser keep /api/theme.css for an hour, with values
+    // this build now applies. Raise the version when that happens again.
+    link.href = '/api/theme.css?v=2';
     link.id = 'dynamic-theme';
     document.head.appendChild(link);
 

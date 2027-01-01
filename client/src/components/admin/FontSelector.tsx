@@ -10,6 +10,7 @@ interface FontSelectorProps {
 
 const POPULAR_FONTS = {
     heading: [
+        'Inter',
         'Playfair Display',
         'Montserrat',
         'Oswald',
@@ -44,10 +45,24 @@ function subscribeToFontLoad(callback: () => void): () => void {
     return () => clearInterval(interval);
 }
 
+/** The first family of a saved value: the API or an import may store a CSS list, with quotes. */
+function firstFamily(value: string): string {
+    return value.split(',')[0].replace(/["\\]/g, '').trim().replace(/^'|'$/g, '');
+}
+
+function isFontLoaded(fontFamily: string): boolean {
+    try {
+        return document.fonts.check(`12px "${fontFamily}"`);
+    } catch {
+        // Thrown while rendering: nothing to wait for, the preview uses its fallback.
+        return true;
+    }
+}
+
 function useFontLoaded(fontFamily: string): boolean {
     return useSyncExternalStore(
         subscribeToFontLoad,
-        () => document.fonts.check(`12px "${fontFamily}"`),
+        () => isFontLoaded(fontFamily),
         () => false
     );
 }
@@ -59,23 +74,27 @@ const FontSelector: React.FC<FontSelectorProps> = ({
     disabled = false,
     type = 'body'
 }) => {
-    const fonts = POPULAR_FONTS[type];
-    const fontLoaded = useFontLoaded(value);
+    // A font saved through the API or an import must not be shown as another one.
+    const fonts = POPULAR_FONTS[type].includes(value)
+        ? POPULAR_FONTS[type]
+        : [value, ...POPULAR_FONTS[type]];
+    const family = firstFamily(value);
+    const fontLoaded = useFontLoaded(family);
 
     useEffect(() => {
-        if (!value) return;
+        if (!family) return;
 
-        const linkId = `font-${value.replace(/\s+/g, '-')}`;
+        const linkId = `font-${family.replace(/\s+/g, '-')}`;
         let link = document.getElementById(linkId) as HTMLLinkElement;
 
         if (!link) {
             link = document.createElement('link');
             link.id = linkId;
             link.rel = 'stylesheet';
-            link.href = `https://fonts.googleapis.com/css2?family=${value.replace(/\s+/g, '+')}:wght@400;700&display=swap`;
+            link.href = `https://fonts.googleapis.com/css2?family=${family.replace(/\s+/g, '+')}:wght@400;700&display=swap`;
             document.head.appendChild(link);
         }
-    }, [value]);
+    }, [family]);
 
     return (
         <div className="flex flex-col gap-2">
@@ -97,7 +116,7 @@ const FontSelector: React.FC<FontSelectorProps> = ({
             <div 
                 className="p-4 border border-gray-300 rounded bg-gray-50 min-h-[80px] flex items-center justify-center"
                 style={{ 
-                    fontFamily: fontLoaded ? `"${value}", sans-serif` : 'sans-serif',
+                    fontFamily: fontLoaded ? `"${family}", sans-serif` : 'sans-serif',
                     fontSize: type === 'heading' ? '24px' : '16px',
                     fontWeight: type === 'heading' ? 700 : 400,
                 }}

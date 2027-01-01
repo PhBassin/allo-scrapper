@@ -265,6 +265,51 @@ describe('Settings Routes', () => {
     });
   });
 
+  describe('PUT /api/settings font lengths', () => {
+    it.each(['font_primary', 'font_secondary'])('should reject a %s longer than 100 characters', async (field) => {
+      const response = await request(app)
+        .put('/api/settings')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ [field]: 'a'.repeat(101) });
+
+      expect(response.status).toBe(400);
+      expect(settingsQueries.updateSettings).not.toHaveBeenCalled();
+    });
+
+    // An export holds the stored font as it is: the instance must be able to restore it.
+    it.each([
+      ['one over-long name', 'a'.repeat(101), 'Inter'],
+      ['a list of families', `Lora, ${'b'.repeat(90)}, Karla`, `Lora, ${'b'.repeat(90)}`],
+      ['a first family of exactly 100 characters', `${'c'.repeat(100)}, Karla`, 'c'.repeat(100)],
+      ['a font of exactly 100 characters', 'd'.repeat(100), 'd'.repeat(100)],
+    ])('should import %s within the limit', async (_case, saved, written) => {
+      vi.mocked(settingsQueries.importSettings).mockResolvedValue({ id: 1 } as any);
+
+      const response = await request(app)
+        .post('/api/settings/import')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ version: '1.0', settings: { site_name: 'Saved', font_primary: saved, font_secondary: saved } });
+
+      expect(response.status).toBe(200);
+      expect(settingsQueries.importSettings).toHaveBeenCalledWith(
+        expect.anything(),
+        { version: '1.0', settings: { site_name: 'Saved', font_primary: written, font_secondary: written } },
+        1
+      );
+    });
+
+    it('should accept a font of 100 characters', async () => {
+      vi.mocked(settingsQueries.updateSettings).mockResolvedValue({ id: 1 } as any);
+
+      const response = await request(app)
+        .put('/api/settings')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ font_primary: 'a'.repeat(100) });
+
+      expect(response.status).toBe(200);
+    });
+  });
+
   describe('POST /api/settings/reset (admin only)', () => {
     it('should reset settings to defaults', async () => {
       const defaultSettings = {

@@ -46,7 +46,8 @@ describe('useTheme', () => {
       stylesheetElement = document.querySelector('link[href*="theme.css"]');
       expect(stylesheetElement).not.toBeNull();
       expect(stylesheetElement?.rel).toBe('stylesheet');
-      expect(stylesheetElement?.href).toContain('/api/theme.css');
+      // Versioned: a copy kept from a release that cached it for an hour must not apply.
+      expect(stylesheetElement?.getAttribute('href')).toBe('/api/theme.css?v=2');
     });
   });
 
@@ -64,8 +65,8 @@ describe('useTheme', () => {
       color_border: '#E5E7EB',
       color_success: '#10B981',
       color_error: '#EF4444',
-      font_family_heading: 'Inter',
-      font_family_body: 'Inter',
+      font_primary: 'Inter',
+      font_secondary: 'Inter',
       footer_text: 'Footer',
       footer_links: [],
     };
@@ -93,8 +94,8 @@ describe('useTheme', () => {
       color_border: '#E5E7EB',
       color_success: '#10B981',
       color_error: '#EF4444',
-      font_family_heading: 'Inter',
-      font_family_body: 'Inter',
+      font_primary: 'Inter',
+      font_secondary: 'Inter',
       footer_text: 'Footer',
       footer_links: [],
     };

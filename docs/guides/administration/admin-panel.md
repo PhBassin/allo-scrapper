@@ -165,33 +165,15 @@ Choose fonts for headings and body text from Google Fonts library.
 
 #### Heading Font
 - **Applied to**: h1, h2, h3, h4, h5, h6 elements
-- **Available Fonts**: 15+ popular Google Fonts
-- **Default**: System fonts (`system-ui, -apple-system, sans-serif`)
+- **Available Fonts**: Inter, Playfair Display, Montserrat, Oswald, Raleway, Merriweather, Lora, Bebas Neue, Poppins, Roboto Slab
+- **Default**: Inter
 - **Live Preview**: See font rendered in preview area
 
 #### Body Font
 - **Applied to**: Paragraph text, UI elements, buttons
-- **Available Fonts**: Same as heading font
-- **Default**: System fonts
+- **Available Fonts**: Roboto, Open Sans, Lato, Source Sans Pro, Nunito, Inter, Work Sans, PT Sans, Karla
+- **Default**: Inter
 - **Performance**: Google Fonts loaded automatically, no manual setup
-
-#### Available Google Fonts
-
-- **Inter** - Modern, clean geometric sans-serif (recommended for body)
-- **Roboto** - Google's signature font, excellent readability
-- **Open Sans** - Friendly, professional
-- **Lato** - Warm, stable, serious but friendly
-- **Montserrat** - Urban, geometric (great for headings)
-- **Poppins** - Geometric sans with rounded terminals
-- **Raleway** - Elegant, thin, sophisticated
-- **Nunito** - Rounded, friendly
-- **PT Sans** - Designed for Cyrillic, universal
-- **Source Sans Pro** - Adobe's first open-source font
-- **Work Sans** - Optimized for screen display
-- **Archivo** - Grotesque sans-serif
-- **Manrope** - Modern, geometric
-- **DM Sans** - Low contrast geometric
-- **Plus Jakarta Sans** - Neo-grotesque, contemporary
 
 **Choosing Fonts**:
 1. **Pair complementary fonts**: Geometric heading + humanist body works well
