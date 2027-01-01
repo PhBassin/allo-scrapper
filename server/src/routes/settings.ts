@@ -33,6 +33,10 @@ const INPUT_LIMITS = {
   font_secondary: 100,
 } as const;
 
+type LimitedField = keyof typeof INPUT_LIMITS;
+
+const FONT_FIELDS: LimitedField[] = ['font_primary', 'font_secondary'];
+
 /**
  * Send a JSON success response, or pass NotFoundError to next() if data is falsy.
  */
@@ -109,9 +113,13 @@ async function validateFavicon(updates: AppSettingsUpdate): Promise<void> {
  * Validate input field lengths to prevent DoS via large payloads.
  * Throws ValidationError if any field exceeds its limit.
  */
-function validateInputLengths(updates: AppSettingsUpdate): void {
-  for (const [field, limit] of Object.entries(INPUT_LIMITS)) {
-    const value = updates[field as keyof AppSettingsUpdate];
+function validateInputLengths(
+  updates: AppSettingsUpdate,
+  fields = Object.keys(INPUT_LIMITS) as LimitedField[],
+): void {
+  for (const field of fields) {
+    const limit = INPUT_LIMITS[field];
+    const value = updates[field];
     if (typeof value === 'string' && value.length > limit) {
       throw new ValidationError(`${field} exceeds maximum length of ${limit} characters`);
     }
@@ -268,6 +276,7 @@ router.post('/import', protectedLimiter, requireAuth, requirePermission('setting
     if (!importData.version || !importData.settings) {
       return next(new ValidationError('Invalid import data format'));
     }
+    validateInputLengths(importData.settings, FONT_FIELDS);
 
     const importedSettings = await importSettings(db, importData, req.user!.id);
 

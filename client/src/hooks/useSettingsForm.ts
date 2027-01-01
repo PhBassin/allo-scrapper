@@ -13,6 +13,23 @@ export type SaveStatus = 'idle' | 'saving' | 'success' | 'error';
 
 const SUCCESS_DISMISS_MS = 3000;
 
+const FONT_FIELDS = ['font_primary', 'font_secondary'] as const;
+
+/**
+ * Leave out the fonts that were not changed: the server bounds their length, and
+ * a longer one stored by an earlier release or an import must not block the save.
+ */
+function withoutUnchangedFonts(
+  updates: AppSettingsUpdate,
+  stored: AppSettings | null
+): AppSettingsUpdate {
+  const result = { ...updates };
+  for (const field of FONT_FIELDS) {
+    if (result[field] === stored?.[field]) delete result[field];
+  }
+  return result;
+}
+
 /**
  * Pick the editable subset of AppSettings into an AppSettingsUpdate payload.
  * Shares the public-field extraction with SettingsProvider via `getPublicFields`.
@@ -86,7 +103,7 @@ export function useSettingsForm(): UseSettingsFormResult {
     setSaveStatus('saving');
     setErrorMessage(null);
     try {
-      await ctxUpdateSettings(formData);
+      await ctxUpdateSettings(withoutUnchangedFonts(formData, adminSettings));
       setSaveStatus('success');
       setHasChanges(false);
     } catch (error) {

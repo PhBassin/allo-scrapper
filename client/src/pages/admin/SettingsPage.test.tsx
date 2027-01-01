@@ -266,4 +266,20 @@ describe('SettingsPage - fonts', () => {
       expect.objectContaining({ font_primary: 'Lora', font_secondary: 'Karla' })
     );
   });
+
+  it('does not send back a font that was not changed', async () => {
+    const updateSettings = vi.fn().mockResolvedValue(mockSettingsContext.adminSettings);
+    // Longer than the server accepts: stored by an earlier release or an import.
+    const adminSettings = { ...mockSettingsContext.adminSettings, font_primary: 'a'.repeat(120) };
+    renderWithContexts(<SettingsPage />, undefined, { adminSettings, updateSettings });
+
+    fireEvent.change(screen.getByPlaceholderText('My Theater Site'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('save-settings-button'));
+
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    const [updates] = updateSettings.mock.calls[0];
+    expect(updates).toMatchObject({ site_name: 'Renamed' });
+    expect(updates).not.toHaveProperty('font_primary');
+    expect(updates).not.toHaveProperty('font_secondary');
+  });
 });

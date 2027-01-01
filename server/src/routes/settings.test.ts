@@ -276,6 +276,17 @@ describe('Settings Routes', () => {
       expect(settingsQueries.updateSettings).not.toHaveBeenCalled();
     });
 
+    it.each(['font_primary', 'font_secondary'])('should reject an import with a %s over 100 characters', async (field) => {
+      const response = await request(app)
+        .post('/api/settings/import')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ version: '1.0', settings: { [field]: 'a'.repeat(101) } });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toContain(`${field} exceeds maximum length`);
+      expect(settingsQueries.importSettings).not.toHaveBeenCalled();
+    });
+
     it('should accept a font of 100 characters', async () => {
       vi.mocked(settingsQueries.updateSettings).mockResolvedValue({ id: 1 } as any);
 
