@@ -427,3 +427,30 @@ describe('generateThemeCSS', () => {
     expect(css).toContain('@charset "UTF-8"');
   });
 });
+
+describe('fonts of the settings page', () => {
+  // The lists of client/src/components/admin/FontSelector.tsx.
+  const OFFERED = [
+    'Playfair Display', 'Montserrat', 'Oswald', 'Raleway', 'Merriweather', 'Lora', 'Bebas Neue',
+    'Poppins', 'Roboto Slab', 'Roboto', 'Open Sans', 'Lato', 'Source Sans Pro', 'Nunito', 'Inter',
+    'Work Sans', 'PT Sans', 'Karla',
+  ];
+
+  it.each(OFFERED)('loads %s from Google Fonts', (font) => {
+    expect(extractGoogleFont(font)).toBe(font);
+  });
+
+  it.each(['', '   '])('falls back to Inter when a saved font is blank (%j)', async (blank) => {
+    const db = {
+      query: vi.fn().mockResolvedValue({
+        rows: [{ id: 1, font_primary: blank, font_secondary: blank, footer_links: [] }],
+      }),
+    };
+
+    const css = await generateThemeCSS(db as any);
+
+    expect(css).toContain('--font-primary: Inter;');
+    expect(css).toContain('--font-secondary: Inter;');
+    expect(css).toContain('family=Inter:');
+  });
+});

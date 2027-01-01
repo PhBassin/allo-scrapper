@@ -265,6 +265,29 @@ describe('Settings Routes', () => {
     });
   });
 
+  describe('PUT /api/settings font lengths', () => {
+    it.each(['font_primary', 'font_secondary'])('should reject a %s longer than 100 characters', async (field) => {
+      const response = await request(app)
+        .put('/api/settings')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ [field]: 'a'.repeat(101) });
+
+      expect(response.status).toBe(400);
+      expect(settingsQueries.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('should accept a font of 100 characters', async () => {
+      vi.mocked(settingsQueries.updateSettings).mockResolvedValue({ id: 1 } as any);
+
+      const response = await request(app)
+        .put('/api/settings')
+        .set('Authorization', 'Bearer valid-token')
+        .send({ font_primary: 'a'.repeat(100) });
+
+      expect(response.status).toBe(200);
+    });
+  });
+
   describe('POST /api/settings/reset (admin only)', () => {
     it('should reset settings to defaults', async () => {
       const defaultSettings = {

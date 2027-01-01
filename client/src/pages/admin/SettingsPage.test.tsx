@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import SettingsPage from './SettingsPage';
 import { AuthContext } from '../../contexts/AuthContext';
@@ -231,5 +231,36 @@ describe('SettingsPage - Permission-based button visibility', () => {
     // And all inputs should be disabled
     const siteNameInput = screen.getByPlaceholderText('My Theater Site') as HTMLInputElement;
     expect(siteNameInput.disabled).toBe(true);
+  });
+});
+
+describe('SettingsPage - fonts', () => {
+  beforeEach(() => {
+    // jsdom has no FontFaceSet; the font preview waits on it.
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { ready: Promise.resolve(), status: 'loaded', check: () => true },
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts');
+    vi.clearAllMocks();
+  });
+
+  it('saves the chosen fonts under the names the server knows', async () => {
+    const updateSettings = vi.fn().mockResolvedValue(mockSettingsContext.adminSettings);
+    renderWithContexts(<SettingsPage />, undefined, { updateSettings });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Typography' }));
+    const [heading, body] = screen.getAllByRole('combobox');
+    fireEvent.change(heading, { target: { value: 'Lora' } });
+    fireEvent.change(body, { target: { value: 'Karla' } });
+    fireEvent.click(screen.getByTestId('save-settings-button'));
+
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ font_primary: 'Lora', font_secondary: 'Karla' })
+    );
   });
 });
