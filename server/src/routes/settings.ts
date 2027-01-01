@@ -33,10 +33,6 @@ const INPUT_LIMITS = {
   font_secondary: 100,
 } as const;
 
-type LimitedField = keyof typeof INPUT_LIMITS;
-
-const FONT_FIELDS: LimitedField[] = ['font_primary', 'font_secondary'];
-
 /**
  * Send a JSON success response, or pass NotFoundError to next() if data is falsy.
  */
@@ -113,16 +109,29 @@ async function validateFavicon(updates: AppSettingsUpdate): Promise<void> {
  * Validate input field lengths to prevent DoS via large payloads.
  * Throws ValidationError if any field exceeds its limit.
  */
-function validateInputLengths(
-  updates: AppSettingsUpdate,
-  fields = Object.keys(INPUT_LIMITS) as LimitedField[],
-): void {
-  for (const field of fields) {
-    const limit = INPUT_LIMITS[field];
-    const value = updates[field];
+function validateInputLengths(updates: AppSettingsUpdate): void {
+  for (const [field, limit] of Object.entries(INPUT_LIMITS)) {
+    const value = updates[field as keyof AppSettingsUpdate];
     if (typeof value === 'string' && value.length > limit) {
       throw new ValidationError(`${field} exceeds maximum length of ${limit} characters`);
     }
+  }
+}
+
+/**
+ * Cut the over-long fonts of an import down to their limit, in place. Rejecting
+ * them would refuse the whole backup, which holds the stored fonts as they are.
+ * Keeps the whole families that fit, and Inter when not even the first one does.
+ */
+function shortenImportedFonts(settings: AppSettingsUpdate): void {
+  for (const field of ['font_primary', 'font_secondary'] as const) {
+    const value = settings[field];
+    const limit = INPUT_LIMITS[field];
+    if (typeof value !== 'string' || value.length <= limit) continue;
+
+    const lastComma = value.lastIndexOf(',', limit);
+    settings[field] = value.slice(0, Math.max(lastComma, 0)).trim() || 'Inter';
+    logger.warn(`Imported ${field} shortened to fit ${limit} characters`);
   }
 }
 
@@ -276,7 +285,7 @@ router.post('/import', protectedLimiter, requireAuth, requirePermission('setting
     if (!importData.version || !importData.settings) {
       return next(new ValidationError('Invalid import data format'));
     }
-    validateInputLengths(importData.settings, FONT_FIELDS);
+    shortenImportedFonts(importData.settings);
 
     const importedSettings = await importSettings(db, importData, req.user!.id);
 

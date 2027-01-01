@@ -310,7 +310,7 @@ POST /api/settings/import
 
 **Authentication:** Required (Admin role only)
 
-**Description:** Import settings from a previously exported JSON file. Validates the structure before applying.
+**Description:** Import settings from a previously exported JSON file. Validates the structure before applying. A `font_primary` or `font_secondary` over 100 characters does not refuse the file: the families that fit are kept, or `Inter` if the first one is already too long.
 
 ⚠️ **Warning**: Import overwrites ALL current settings. This action cannot be undone. Export current settings before importing to create a backup.
 
