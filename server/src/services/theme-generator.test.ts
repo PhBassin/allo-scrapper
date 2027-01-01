@@ -464,3 +464,28 @@ describe('fonts of the settings page', () => {
     expect(css).not.toContain('Roboto');
   });
 });
+
+describe('saved fonts that are not a valid CSS font list', () => {
+  const variables = (font: string) =>
+    generateCSSVariables({ font_primary: font, font_secondary: font } as Parameters<typeof generateCSSVariables>[0]);
+
+  // An invalid value would void the whole font-family declaration that reads the variable.
+  it.each([
+    ['Source Sans 3', '"Source Sans 3"'],
+    ['Arial,', 'Arial'],
+    ['"Times New Roman", serif', 'Times New Roman, serif'],
+    ["'Source Sans 3', -apple-system, BlinkMacSystemFont", '"Source Sans 3", -apple-system, BlinkMacSystemFont'],
+    ['inherit', '"inherit"'],
+    ['Lora;', '"Lora;"'],
+    ['x; } body { display: none', '"x; } body { display: none"'],
+    // Quotes and backslashes are dropped, a line break counts as a space.
+    ['a"b\\c\nd', 'abc d'],
+    ['"",', 'Inter'],
+    ['', 'Inter'],
+  ])('writes %j as %s', (saved, written) => {
+    const css = variables(saved);
+
+    expect(css).toContain(`--font-primary: ${written};`);
+    expect(css).toContain(`--font-secondary: ${written};`);
+  });
+});

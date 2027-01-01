@@ -147,6 +147,36 @@ export function generateGoogleFontsImport(fonts: string[]): string {
   return `@import url('https://fonts.googleapis.com/css2?${fontParams}&display=swap');\n\n`;
 }
 
+/** A family name CSS accepts without quotes: identifiers separated by spaces. */
+const UNQUOTED_FAMILY = /^(?:(?:-?[\p{L}_]|--)[\p{L}\p{N}_-]*)(?: (?:-?[\p{L}_]|--)[\p{L}\p{N}_-]*)*$/u;
+
+const CSS_WIDE_KEYWORDS = ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default'];
+
+/**
+ * Rewrites a saved font, free text through the API or an import, as a valid
+ * `font-family` list: an invalid one voids the whole declaration that reads it,
+ * fallbacks included, and could close the :root block. Returns the factory font
+ * when no family is left.
+ */
+function toFontFamilyList(value: string): string {
+  const families = value
+    .split(',')
+    .map((family) =>
+      family
+        .replace(/\s+/g, ' ')
+        .replace(/["\\\p{Cc}]/gu, '')
+        .trim()
+        .replace(/^'|'$/g, '')
+        .trim()
+    )
+    .filter(Boolean)
+    .map((family) =>
+      UNQUOTED_FAMILY.test(family) && !CSS_WIDE_KEYWORDS.includes(family.toLowerCase()) ? family : `"${family}"`
+    );
+
+  return families.join(', ') || 'Inter';
+}
+
 /**
  * Generates CSS custom properties (:root variables) from app settings
  * 
@@ -178,8 +208,8 @@ export function generateCSSVariables(settings: AppSettingsPublic): string {
   --color-error: ${settings.color_error};
   
   /* Typography */
-  --font-primary: ${settings.font_primary};
-  --font-secondary: ${settings.font_secondary};
+  --font-primary: ${toFontFamilyList(settings.font_primary)};
+  --font-secondary: ${toFontFamilyList(settings.font_secondary)};
 }
 `;
 }
@@ -212,22 +242,15 @@ export async function generateThemeCSS(db: DB): Promise<string> {
       settings = DEFAULT_SETTINGS;
     }
 
-    // An empty variable would defeat the fallback of the stylesheet that reads it
-    settings = {
-      ...settings,
-      font_primary: settings.font_primary.trim() || DEFAULT_SETTINGS.font_primary,
-      font_secondary: settings.font_secondary.trim() || DEFAULT_SETTINGS.font_secondary,
-    };
-
     // Detect Google Fonts from primary and secondary font settings
     const googleFonts: string[] = [];
 
-    const primaryFont = extractGoogleFont(settings.font_primary);
+    const primaryFont = extractGoogleFont(toFontFamilyList(settings.font_primary));
     if (primaryFont) {
       googleFonts.push(primaryFont);
     }
 
-    const secondaryFont = extractGoogleFont(settings.font_secondary);
+    const secondaryFont = extractGoogleFont(toFontFamilyList(settings.font_secondary));
     if (secondaryFont) {
       googleFonts.push(secondaryFont);
     }
