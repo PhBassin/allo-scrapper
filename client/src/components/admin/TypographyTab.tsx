@@ -12,14 +12,14 @@ const TypographyTab: React.FC<TypographyTabProps> = ({ value, onChange, disabled
     <div className="space-y-6 max-w-2xl">
         <FontSelector
             label="Heading Font"
-            value={value.font_primary || 'Playfair Display'}
+            value={value.font_primary || 'Inter'}
             onChange={(val) => onChange('font_primary', val)}
             disabled={disabled}
             type="heading"
         />
         <FontSelector
             label="Body Font"
-            value={value.font_secondary || 'Roboto'}
+            value={value.font_secondary || 'Inter'}
             onChange={(val) => onChange('font_secondary', val)}
             disabled={disabled}
             type="body"

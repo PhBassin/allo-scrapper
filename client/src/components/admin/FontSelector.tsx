@@ -10,6 +10,7 @@ interface FontSelectorProps {
 
 const POPULAR_FONTS = {
     heading: [
+        'Inter',
         'Playfair Display',
         'Montserrat',
         'Oswald',
