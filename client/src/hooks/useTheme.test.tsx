@@ -46,7 +46,8 @@ describe('useTheme', () => {
       stylesheetElement = document.querySelector('link[href*="theme.css"]');
       expect(stylesheetElement).not.toBeNull();
       expect(stylesheetElement?.rel).toBe('stylesheet');
-      expect(stylesheetElement?.href).toContain('/api/theme.css');
+      // Versioned: a copy kept from a release that cached it for an hour must not apply.
+      expect(stylesheetElement?.getAttribute('href')).toBe('/api/theme.css?v=2');
     });
   });
 

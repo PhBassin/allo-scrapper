@@ -26,7 +26,7 @@ test.describe('White-Label Theme Application', () => {
 
       await expect(siteLink(page)).toContainText(DEFAULT_SITE_NAME);
       await expect(siteLink(page)).toContainText('🎬');
-      await expect(page.locator('link#dynamic-theme')).toHaveAttribute('href', '/api/theme.css');
+      await expect(page.locator('link#dynamic-theme')).toHaveAttribute('href', '/api/theme.css?v=2');
     });
 
     test('should display default footer text', async ({ page }) => {
@@ -176,7 +176,7 @@ test.describe('White-Label Theme Application', () => {
 
     test('should keep the default colors when the settings and the theme fail to load', async ({ page }) => {
       await page.route('**/api/settings', (route) => route.abort());
-      await page.route('**/api/theme.css', (route) => route.abort());
+      await page.route('**/api/theme.css*', (route) => route.abort());
 
       await page.goto('/');
 
