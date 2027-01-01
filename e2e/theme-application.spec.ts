@@ -7,6 +7,8 @@ const DEFAULT_FOOTER_TEXT = 'Données fournies par le site source';
 
 const siteLink = (page: Page) => page.getByRole('banner').getByRole('link').first();
 const footer = (page: Page) => page.getByRole('contentinfo');
+const pageTitle = (page: Page) => page.getByRole('heading', { level: 1 });
+const FALLBACK_FONTS = '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 /** The brand colors the page styles use, in lower case: the build may change their case. */
 function brandColors(page: Page) {
@@ -32,6 +34,13 @@ test.describe('White-Label Theme Application', () => {
 
       await expect(footer(page)).toContainText(DEFAULT_FOOTER_TEXT);
       await expect(footer(page)).toContainText(DEFAULT_SITE_NAME);
+    });
+
+    test('should show the text and the headings in Inter', async ({ page }) => {
+      await page.goto('/');
+
+      await expect(page.locator('body')).toHaveCSS('font-family', `Inter, ${FALLBACK_FONTS}`);
+      await expect(pageTitle(page)).toHaveCSS('font-family', `Inter, ${FALLBACK_FONTS}`);
     });
   });
 
@@ -84,6 +93,27 @@ test.describe('White-Label Theme Application', () => {
       await expect(siteLink(page)).not.toContainText('🎬');
     });
 
+    test('should apply the chosen fonts after a reload', async ({ page }) => {
+      await page.getByRole('button', { name: 'Typography', exact: true }).click();
+      // The labels of this form are not tied to their fields
+      const heading = page.getByRole('combobox').nth(0);
+      const body = page.getByRole('combobox').nth(1);
+      await heading.selectOption('Lora');
+      await body.selectOption('Karla');
+      await saveSettings(page);
+
+      // This browser already has theme.css: it must ask for it again
+      await page.goto('/');
+
+      await expect(pageTitle(page)).toHaveCSS('font-family', `Lora, ${FALLBACK_FONTS}`);
+      await expect(page.locator('body')).toHaveCSS('font-family', `Karla, ${FALLBACK_FONTS}`);
+
+      await page.goto('/admin?tab=settings');
+      await page.getByRole('button', { name: 'Typography', exact: true }).click();
+      await expect(heading).toHaveValue('Lora');
+      await expect(body).toHaveValue('Karla');
+    });
+
     test('should apply custom footer text from settings', async ({ page }) => {
       const customFooterText = 'Custom theater database - Updated daily';
       await page.getByRole('button', { name: 'Footer', exact: true }).click();
@@ -134,7 +164,7 @@ test.describe('White-Label Theme Application', () => {
       await (await adminApi(request)).resetSettings();
     });
 
-    // As a visitor: a browser that already has theme.css keeps it for an hour
+    // As a visitor
     test('should apply custom colors from settings', async ({ page, request }) => {
       await (await adminApi(request)).updateSettings({ color_primary: '#123456', color_secondary: '#654321' });
 
