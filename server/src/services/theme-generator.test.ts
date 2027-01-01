@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   extractGoogleFont,
@@ -428,15 +429,23 @@ describe('generateThemeCSS', () => {
   });
 });
 
-describe('fonts of the settings page', () => {
-  // The lists of client/src/components/admin/FontSelector.tsx.
-  const OFFERED = [
-    'Playfair Display', 'Montserrat', 'Oswald', 'Raleway', 'Merriweather', 'Lora', 'Bebas Neue',
-    'Poppins', 'Roboto Slab', 'Roboto', 'Open Sans', 'Lato', 'Source Sans Pro', 'Nunito', 'Inter',
-    'Work Sans', 'PT Sans', 'Karla',
-  ];
+/** The fonts the settings page offers, read from the client so that the two cannot drift apart. */
+function offeredFonts(): string[] {
+  const selector = readFileSync(
+    new URL('../../../client/src/components/admin/FontSelector.tsx', import.meta.url),
+    'utf8'
+  );
+  const names = ['heading', 'body'].flatMap((group) => {
+    const list = new RegExp(`\\b${group}: \\[([^\\]]*)\\]`).exec(selector)?.[1];
+    const fonts = [...(list ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    if (fonts.length === 0) throw new Error(`No ${group} font found in FontSelector.tsx`);
+    return fonts;
+  });
+  return [...new Set(names)];
+}
 
-  it.each(OFFERED)('loads %s from Google Fonts', (font) => {
+describe('fonts of the settings page', () => {
+  it.each(offeredFonts())('loads %s from Google Fonts', (font) => {
     expect(extractGoogleFont(font)).toBe(font);
   });
 
