@@ -23,8 +23,8 @@ export interface AppSettingsPublic {
   color_border: string;
   color_success: string;
   color_error: string;
-  font_family_heading: string;
-  font_family_body: string;
+  font_primary: string;
+  font_secondary: string;
   footer_text: string | null;
   footer_links: FooterLink[];
 }
@@ -51,8 +51,8 @@ export interface AppSettingsUpdate {
   color_border?: string;
   color_success?: string;
   color_error?: string;
-  font_family_heading?: string;
-  font_family_body?: string;
+  font_primary?: string;
+  font_secondary?: string;
   footer_text?: string | null;
   footer_links?: FooterLink[];
   email_from_name?: string;

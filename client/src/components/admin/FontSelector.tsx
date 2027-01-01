@@ -59,7 +59,10 @@ const FontSelector: React.FC<FontSelectorProps> = ({
     disabled = false,
     type = 'body'
 }) => {
-    const fonts = POPULAR_FONTS[type];
+    // A font saved through the API or an import must not be shown as another one.
+    const fonts = POPULAR_FONTS[type].includes(value)
+        ? POPULAR_FONTS[type]
+        : [value, ...POPULAR_FONTS[type]];
     const fontLoaded = useFontLoaded(value);
 
     useEffect(() => {

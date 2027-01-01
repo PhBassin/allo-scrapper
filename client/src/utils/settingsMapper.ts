@@ -20,8 +20,8 @@ export function getPublicFields(settings: AppSettings) {
     color_border: settings.color_border,
     color_success: settings.color_success,
     color_error: settings.color_error,
-    font_family_heading: settings.font_family_heading,
-    font_family_body: settings.font_family_body,
+    font_primary: settings.font_primary,
+    font_secondary: settings.font_secondary,
     footer_text: settings.footer_text,
     footer_links: settings.footer_links,
   };

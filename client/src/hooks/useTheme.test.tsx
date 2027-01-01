@@ -64,8 +64,8 @@ describe('useTheme', () => {
       color_border: '#E5E7EB',
       color_success: '#10B981',
       color_error: '#EF4444',
-      font_family_heading: 'Inter',
-      font_family_body: 'Inter',
+      font_primary: 'Inter',
+      font_secondary: 'Inter',
       footer_text: 'Footer',
       footer_links: [],
     };
@@ -93,8 +93,8 @@ describe('useTheme', () => {
       color_border: '#E5E7EB',
       color_success: '#10B981',
       color_error: '#EF4444',
-      font_family_heading: 'Inter',
-      font_family_body: 'Inter',
+      font_primary: 'Inter',
+      font_secondary: 'Inter',
       footer_text: 'Footer',
       footer_links: [],
     };
