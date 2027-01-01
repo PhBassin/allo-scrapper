@@ -2,11 +2,17 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import TypographyTab from './TypographyTab';
 
+// Like a browser, refuses a font shorthand it cannot parse.
+const check = vi.fn((font: string) => {
+  if (!/^12px "[^"\\\n]*"$/.test(font)) throw new SyntaxError(`Could not resolve '${font}' as a font.`);
+  return true;
+});
+
 // jsdom has no FontFaceSet; the font preview waits on it.
 beforeAll(() => {
   Object.defineProperty(document, 'fonts', {
     configurable: true,
-    value: { ready: Promise.resolve(), status: 'loaded', check: () => true },
+    value: { ready: Promise.resolve(), status: 'loaded', check },
   });
 });
 
@@ -59,5 +65,28 @@ describe('TypographyTab', () => {
     const { heading } = renderTab({ font_primary: 'Lora' });
 
     expect(within(heading).getByRole('option', { name: 'Inter' })).toBeInTheDocument();
+  });
+
+  it('previews the first family of a saved value that has quotes', () => {
+    const { body } = renderTab({ font_secondary: '"Times New Roman", serif' });
+
+    expect(body).toHaveValue('"Times New Roman", serif');
+    expect(check).toHaveBeenCalledWith('12px "Times New Roman"');
+  });
+
+  it('still shows the tab when the browser refuses a saved font', () => {
+    const accepting = check.getMockImplementation()!;
+    // Every time: React renders again after a first error.
+    check.mockImplementation(() => {
+      throw new SyntaxError('refused');
+    });
+
+    try {
+      const { heading } = renderTab({ font_primary: 'Lora' });
+
+      expect(heading).toHaveValue('Lora');
+    } finally {
+      check.mockImplementation(accepting);
+    }
   });
 });
