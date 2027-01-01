@@ -226,7 +226,8 @@ export function createApp() {
       // Set caching headers
       res.set({
         'Content-Type': 'text/css; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600', // Cache for 1 hour
+        // Revalidated with the ETag on each load, so saved settings show after a reload
+        'Cache-Control': 'public, no-cache',
         'ETag': etag,
       });
       

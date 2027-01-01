@@ -28,6 +28,10 @@ const GOOGLE_FONTS = [
   'Merriweather',
   'Oswald',
   'Noto Sans',
+  'Lora',
+  'Bebas Neue',
+  'Roboto Slab',
+  'Karla',
 ] as const;
 
 /**
@@ -64,8 +68,8 @@ const DEFAULT_SETTINGS: AppSettingsPublic = {
   color_text_secondary: '#6B7280',
   color_success: '#10B981',
   color_error: '#EF4444',
-  font_primary: 'system-ui, -apple-system, sans-serif',
-  font_secondary: 'system-ui, -apple-system, sans-serif',
+  font_primary: 'Inter',
+  font_secondary: 'Inter',
   footer_text: null,
   footer_links: [],
 };
@@ -207,6 +211,13 @@ export async function generateThemeCSS(db: DB): Promise<string> {
       logger.warn('No settings found in database, using defaults for theme CSS');
       settings = DEFAULT_SETTINGS;
     }
+
+    // An empty variable would defeat the fallback of the stylesheet that reads it
+    settings = {
+      ...settings,
+      font_primary: settings.font_primary.trim() || DEFAULT_SETTINGS.font_primary,
+      font_secondary: settings.font_secondary.trim() || DEFAULT_SETTINGS.font_secondary,
+    };
 
     // Detect Google Fonts from primary and secondary font settings
     const googleFonts: string[] = [];
