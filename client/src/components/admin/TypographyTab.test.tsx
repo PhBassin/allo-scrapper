@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import TypographyTab from './TypographyTab';
 
@@ -46,5 +46,18 @@ describe('TypographyTab', () => {
 
     expect(heading).toHaveValue('Georgia');
     expect(body).toHaveValue('Arial, sans-serif');
+  });
+
+  it('shows Inter, the factory font, when no font is set', () => {
+    const { heading, body } = renderTab({});
+
+    expect(heading).toHaveValue('Inter');
+    expect(body).toHaveValue('Inter');
+  });
+
+  it('offers Inter for the headings after another font is chosen', () => {
+    const { heading } = renderTab({ font_primary: 'Lora' });
+
+    expect(within(heading).getByRole('option', { name: 'Inter' })).toBeInTheDocument();
   });
 });

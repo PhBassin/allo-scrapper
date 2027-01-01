@@ -453,4 +453,14 @@ describe('fonts of the settings page', () => {
     expect(css).toContain('--font-secondary: Inter;');
     expect(css).toContain('family=Inter:');
   });
+
+  it('uses Inter for the headings and the text when there are no settings', async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+
+    const css = await generateThemeCSS(db as any);
+
+    expect(css).toContain('--font-primary: Inter;');
+    expect(css).toContain('--font-secondary: Inter;');
+    expect(css).not.toContain('Roboto');
+  });
 });
