@@ -175,24 +175,6 @@ Choose fonts for headings and body text from Google Fonts library.
 - **Default**: Inter
 - **Performance**: Google Fonts loaded automatically, no manual setup
 
-#### Available Google Fonts
-
-- **Inter** - Modern, clean geometric sans-serif (recommended for body)
-- **Roboto** - Google's signature font, excellent readability
-- **Open Sans** - Friendly, professional
-- **Lato** - Warm, stable, serious but friendly
-- **Montserrat** - Urban, geometric (great for headings)
-- **Poppins** - Geometric sans with rounded terminals
-- **Raleway** - Elegant, thin, sophisticated
-- **Nunito** - Rounded, friendly
-- **PT Sans** - Designed for Cyrillic, universal
-- **Source Sans Pro** - Adobe's first open-source font
-- **Work Sans** - Optimized for screen display
-- **Archivo** - Grotesque sans-serif
-- **Manrope** - Modern, geometric
-- **DM Sans** - Low contrast geometric
-- **Plus Jakarta Sans** - Neo-grotesque, contemporary
-
 **Choosing Fonts**:
 1. **Pair complementary fonts**: Geometric heading + humanist body works well
 2. **Limit to 2 fonts**: Heading + body (consistency is key)
