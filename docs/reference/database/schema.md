@@ -481,8 +481,8 @@ White-label branding configuration (singleton table - always 1 row).
 | `color_text_secondary` | `TEXT` | NOT NULL, DEFAULT '#6B7280' | Secondary text color (hex) |
 | `color_success` | `TEXT` | NOT NULL, DEFAULT '#10B981' | Success color (hex) |
 | `color_error` | `TEXT` | NOT NULL, DEFAULT '#EF4444' | Error color (hex) |
-| `font_primary` | `TEXT` | NOT NULL, DEFAULT 'Inter' | Primary font (Google Fonts) |
-| `font_secondary` | `TEXT` | NOT NULL, DEFAULT 'Roboto' | Secondary font (Google Fonts) |
+| `font_primary` | `TEXT` | NOT NULL, DEFAULT 'Inter' | Font of the headings |
+| `font_secondary` | `TEXT` | NOT NULL, DEFAULT 'Inter' | Font of the text |
 | `footer_text` | `TEXT` | DEFAULT '...' | Footer disclaimer text |
 | `footer_links` | `JSONB` | DEFAULT '[]' | JSON array of footer links |
 | `email_from_name` | `TEXT` | DEFAULT 'Allo-Scrapper' | Email sender name |

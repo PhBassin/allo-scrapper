@@ -165,14 +165,14 @@ Choose fonts for headings and body text from Google Fonts library.
 
 #### Heading Font
 - **Applied to**: h1, h2, h3, h4, h5, h6 elements
-- **Available Fonts**: 15+ popular Google Fonts
-- **Default**: System fonts (`system-ui, -apple-system, sans-serif`)
+- **Available Fonts**: Inter, Playfair Display, Montserrat, Oswald, Raleway, Merriweather, Lora, Bebas Neue, Poppins, Roboto Slab
+- **Default**: Inter
 - **Live Preview**: See font rendered in preview area
 
 #### Body Font
 - **Applied to**: Paragraph text, UI elements, buttons
-- **Available Fonts**: Same as heading font
-- **Default**: System fonts
+- **Available Fonts**: Roboto, Open Sans, Lato, Source Sans Pro, Nunito, Inter, Work Sans, PT Sans, Karla
+- **Default**: Inter
 - **Performance**: Google Fonts loaded automatically, no manual setup
 
 #### Available Google Fonts

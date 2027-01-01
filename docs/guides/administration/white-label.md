@@ -172,38 +172,21 @@ Customize your application's complete color palette with 9 theme variables.
 
 ## Typography
 
-Choose fonts for headings and body text from Google Fonts library.
+Choose a font for the headings and one for the text. Both are Inter by default.
 
 ### Font Categories
 
 **Heading Font:**
 - Applied to: h1, h2, h3, h4, h5, h6 elements
-- Use for: Page titles, section headers, navigation
+- Use for: Page titles, section headers
+- Choices: Inter, Playfair Display, Montserrat, Oswald, Raleway, Merriweather, Lora, Bebas Neue, Poppins, Roboto Slab
 
 **Body Font:**
 - Applied to: Paragraph text, UI elements, buttons
 - Use for: Main content, form labels, interface text
+- Choices: Roboto, Open Sans, Lato, Source Sans Pro, Nunito, Inter, Work Sans, PT Sans, Karla
 
-### Available Google Fonts
-
-The system includes 15+ carefully selected fonts:
-
-**Modern & Clean:**
-- **Inter** - Geometric sans-serif, excellent for body text
-- **Roboto** - Google's signature font, great readability
-- **Open Sans** - Friendly and professional
-- **Work Sans** - Optimized for screen display
-
-**Elegant & Sophisticated:**
-- **Montserrat** - Urban geometric, perfect for headings
-- **Raleway** - Thin and elegant
-- **Poppins** - Geometric with rounded terminals
-- **Lato** - Warm yet serious
-
-**Friendly & Approachable:**
-- **Nunito** - Rounded and friendly
-- **DM Sans** - Low contrast geometric
-- **Plus Jakarta Sans** - Contemporary neo-grotesque
+A page already open keeps its fonts until it is reloaded.
 
 ### How to Change Fonts
 

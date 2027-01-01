@@ -65,8 +65,8 @@ The white-label system allows administrators to **fully customize the branding**
 | `color_text_secondary` | VARCHAR(7) | Secondary text color (hex) | '#6B7280' |
 | `color_success` | VARCHAR(7) | Success color (hex) | '#10B981' |
 | `color_error` | VARCHAR(7) | Error color (hex) | '#EF4444' |
-| `font_primary` | VARCHAR(255) | Primary font family | 'system-ui, sans-serif' |
-| `font_secondary` | VARCHAR(255) | Secondary font family | 'system-ui, sans-serif' |
+| `font_primary` | VARCHAR(255) | Font of the headings | 'Inter' |
+| `font_secondary` | VARCHAR(255) | Font of the text | 'Inter' |
 | `footer_text` | TEXT | Custom footer text (HTML) | NULL |
 | `footer_links` | JSONB | Footer links array | `[]` |
 | `email_from_name` | VARCHAR(100) | Email sender name | 'Allo-Scrapper' |

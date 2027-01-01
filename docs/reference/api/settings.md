@@ -37,7 +37,7 @@ GET /api/settings
     "color_success": "#10B981",
     "color_error": "#EF4444",
     "font_primary": "Inter",
-    "font_secondary": "Roboto",
+    "font_secondary": "Inter",
     "footer_text": "Theater schedules updated weekly",
     "footer_copyright": "{site_name} © {year}",
     "footer_links": [
@@ -88,7 +88,7 @@ GET /api/settings/admin
     "color_success": "#10B981",
     "color_error": "#EF4444",
     "font_primary": "Inter",
-    "font_secondary": "Roboto",
+    "font_secondary": "Inter",
     "footer_text": "Theater schedules updated weekly",
     "footer_copyright": "{site_name} © {year}",
     "footer_links": [
@@ -157,7 +157,7 @@ PUT /api/settings
   - Logo: Max 2MB (before compression), formats: PNG/JPEG/WebP, max 500x500px
   - Favicon: Max 50KB, formats: ICO/PNG, 32x32 or 64x64px
 - **Footer links**: Array of `{label: string, url: string}` objects
-- **Fonts**: String values (Google Fonts or system fonts)
+- **Fonts**: `font_primary` (headings) and `font_secondary` (text), at most 100 characters each. Only the Google Fonts known to the server are downloaded; another name applies if the visitor's device has that font
 
 #### Image Processing
 
@@ -380,7 +380,7 @@ GET /api/theme.css
 **Response (200):**
 ```css
 /* Google Fonts Import */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 /* CSS Custom Properties */
 :root {
@@ -393,24 +393,14 @@ GET /api/theme.css
   --color-text-secondary: #6B7280;
   --color-success: #10B981;
   --color-error: #EF4444;
-  --font-primary: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-secondary: 'Roboto', system-ui, -apple-system, sans-serif;
-}
-
-body {
-  font-family: var(--font-primary);
-  background-color: var(--color-background);
-  color: var(--color-text-primary);
-}
-
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-secondary);
+  --font-primary: Inter;
+  --font-secondary: Inter;
 }
 ```
 
 **Response Headers:**
 - `Content-Type: text/css`
-- `Cache-Control: public, max-age=3600` (1 hour cache)
+- `Cache-Control: public, no-cache` (kept by the browser, revalidated on each load)
 - `ETag: "w/hash-of-settings"` (conditional caching)
 
 **Example:**

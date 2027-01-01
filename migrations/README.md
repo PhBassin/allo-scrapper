@@ -193,6 +193,12 @@ Migrations are numbered sequentially and should be applied in order. Each migrat
 
 **Breaking Change:** No - but `changed_by` can now be null in the rate limit history; `changed_by_username` and `changed_by_role` are always set.
 
+### 031_default_body_font_inter.sql
+**Issue:** #1424  
+**Description:** The fonts of the settings are now applied to the pages, which have always shown Inter. The factory value of `app_settings.font_secondary` becomes `Inter`: the column default changes and a stored `Roboto` is replaced. Running the file again changes nothing, so a later choice of Roboto is kept.
+
+**Breaking Change:** No - but a `Roboto` body font written through the API or an import, before this migration, is replaced too: choose it again in the settings.
+
 ## 🛠️ Manual Migrations (Legacy Method)
 
 **Note:** With `AUTO_MIGRATE=true` (default), manual migrations are NOT needed. This section is for troubleshooting or when `AUTO_MIGRATE=false`.
