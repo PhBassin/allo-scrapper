@@ -254,6 +254,9 @@ describe('SettingsPage - fonts', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Typography' }));
     const [heading, body] = screen.getAllByRole('combobox');
+    // The saved fonts reach the form.
+    expect(heading).toHaveValue('Playfair Display');
+    expect(body).toHaveValue('Roboto');
     fireEvent.change(heading, { target: { value: 'Lora' } });
     fireEvent.change(body, { target: { value: 'Karla' } });
     fireEvent.click(screen.getByTestId('save-settings-button'));
